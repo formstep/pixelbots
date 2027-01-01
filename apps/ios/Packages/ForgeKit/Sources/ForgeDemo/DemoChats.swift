@@ -98,7 +98,7 @@ struct DemoScript: Sendable {
                         .from_writer(out);
                     ```
 
-                    I put it on #83, where developer reads it when its run ends:
+                    I put it on #83, where backend-developer reads it when its run ends:
 
                     - The header row has them too.
                     - A name with a semicolon in it is quoted.
@@ -157,7 +157,7 @@ struct DemoChats: Sendable {
                 Int(number).map { ($0, steps) }
             })
         (self.bots, self.lead, self.seq) = (bots, lead, seq)
-        if bots.contains("qa") { messages["@qa"] = Self.old("qa") }
+        if bots.contains("tester") { messages["@tester"] = Self.old("tester") }
     }
 
     /// A bot's chat from before the lead had one for everyone, longer than

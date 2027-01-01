@@ -60,6 +60,13 @@ public struct Moment: Sendable {
         day(date(atMs))
     }
 
+    /// A quiet day label for results, without a time.
+    public func relativeDay(_ atMs: Int) -> String {
+        if isSameDay(atMs, ms) { return "today" }
+        if isYesterday(atMs) { return "yesterday" }
+        return day(atMs)
+    }
+
     /// `10:46`
     public func clock(_ atMs: Int) -> String {
         let parts = calendar.dateComponents([.hour, .minute], from: date(atMs))

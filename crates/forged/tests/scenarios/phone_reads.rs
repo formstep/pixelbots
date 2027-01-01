@@ -23,6 +23,7 @@ const REPLY: &str = "The orders are in orders.csv.";
 fn reads() -> Vec<(&'static str, Value)> {
     let reads = vec![
         (method::FACTORY_LIST, json!({})),
+        (method::FACTORY_WORK_STATE, json!({"factory": MAIN})),
         (method::BOT_LIST, json!({})),
         (method::PROJECT_LIST, json!({})),
         (
@@ -48,6 +49,11 @@ fn reads() -> Vec<(&'static str, Value)> {
         (method::SETTINGS_GET, json!({})),
         (method::APPROVAL_LIST, json!({ "all": true, "limit": 50 })),
         (method::APPROVAL_GET, json!({ "id": 1 })),
+        (method::RESULT_LIST, json!({ "factory": MAIN, "limit": 20 })),
+        (
+            method::RESULT_PICTURE,
+            json!({ "factory": MAIN, "card": 1, "side": "after" }),
+        ),
     ];
     let of_the_connection = [method::HELLO, method::SUBSCRIBE, method::PING];
     for name in phone::READS {
@@ -88,8 +94,8 @@ async fn a_phone_reads_what_the_mac_does_and_changes_nothing() {
     for (method, params) in reads() {
         let [at_the_mac, on_the_phone] = both(&client, &mut phone, method, params).await;
         assert_eq!(on_the_phone, at_the_mac, "{method}");
-        // There's no ask here to get.
-        let is_there = method != method::APPROVAL_GET;
+        // This chat run made no ask or result picture to get.
+        let is_there = ![method::APPROVAL_GET, method::RESULT_PICTURE].contains(&method);
         assert_eq!(on_the_phone.is_ok(), is_there, "{method}: {on_the_phone:?}");
     }
 
@@ -113,6 +119,12 @@ async fn a_phone_reads_what_the_mac_does_and_changes_nothing() {
         (method::BOTS_AT_ONCE_SET, json!({ "runs": 6 })),
         (method::PROJECT_DELETION, json!({ "name": "faq" })),
         (method::PROJECT_DELETE, json!({ "name": "faq" })),
+        (method::BOT_DELETION, json!({ "bot": "developer" })),
+        (method::BOT_DELETE, json!({ "bot": "developer" })),
+        (
+            method::BOT_RENAME,
+            json!({ "bot": "developer", "to": "backend-developer" }),
+        ),
         (method::EVENT_QUERY, json!({ "limit": 10 })),
     ] {
         let refused = phone.call(method, params).await;

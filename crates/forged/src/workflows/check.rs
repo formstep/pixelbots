@@ -95,6 +95,24 @@ pub fn spawn(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>, job: Job) {
             daemon: Arc::clone(&d),
             id: id.clone(),
         };
+        // It may have been claimed just before a pause and handed to us
+        // after the pause's suspension scan. Leave its attempt unfinished,
+        // as on shutdown; the next unpaused look takes it up.
+        match host
+            .store
+            .read({
+                let project = job.run.project.clone();
+                move |c| forge_store::pause::may_start(c, &project)
+            })
+            .await
+        {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(e) => {
+                tracing::error!(workflow_run = %id, error = %e, "check admission couldn't be read");
+                return;
+            }
+        }
         let checked = run(&d, &host, &job, &stop).await;
         if stop.is_cancelled() {
             return;

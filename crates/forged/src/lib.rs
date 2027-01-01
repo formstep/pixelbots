@@ -14,6 +14,7 @@ mod checks;
 mod context;
 mod copies;
 mod daemon;
+mod deleted_bots;
 mod erasing;
 mod files;
 mod findings;

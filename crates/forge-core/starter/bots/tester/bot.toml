@@ -1,0 +1,9 @@
+[bot]
+id = "tester"
+name = "Tester"
+description = "Tries out finished work and adds tests so that it keeps working"
+
+[permissions]
+files = { read = "always", write = "ask", delete = "never" }
+git = { read = "always", write = "ask", push = "never" }
+board = { comment = "always" }

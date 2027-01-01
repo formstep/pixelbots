@@ -14,39 +14,52 @@ import Testing
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(5))) struct DeskWindow {
     private nonisolated static let window = Setting(
-        name: "desk", screen: CGSize(width: 1_180, height: 780), foot: 0, head: 0)
+        name: "desk", screen: CGSize(width: 1_440, height: 900), foot: 0, head: 0)
     private nonisolated static let said = ProcessInfo.processInfo.environment
     private nonisolated static let places =
         said["FORGE_PLACES"]?.split(separator: " ").map(String.init)
         ?? [
-            "chat", "waiting", "results", "activity", "knowledge", "used", "settings", "project:shop",
-            "board:shop", "files:shop", "bot:developer", "memory:developer", "about:developer", "card:83", "run:145",
-            "routine:nightly-e2e",
+            "chat", "project:shop", "done:shop", "bot:backend-developer", "card:83", "card:80",
         ]
 
     @Test(.enabled(if: said["FORGE_SHOTS"] != nil), arguments: places, [ColorScheme.dark, .light])
     func aPlaceIsDrawn(_ place: String, _ scheme: ColorScheme) async throws {
         let stage = try await stage(place) { $0.scheme = scheme }
         let name = place.map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()
-        // The first one lacks some of the sidebar beside large pictures.
+        // Build the accessibility tree too, as the navigation tests do.
+        _ = try await stage.heard()
         _ = try stage.picture()
         try stage.picture().keep("w-\(name)-\(scheme)\(Self.isOver ? "-over" : "")")
+        if place == "settings" {
+            try await stage.scroll(widerThan: Desk.sidebar.most)
+            try stage.picture().keep("w-settings-groups-\(scheme)")
+        }
+        if place == "project:shop" {
+            let comparison = try await self.stage(place) {
+                $0.scheme = scheme
+                $0.screen = CGSize(width: 1_180, height: 780)
+            }
+            try comparison.picture().keep("w-project-comparison-\(scheme)")
+        }
     }
 
     private nonisolated static let isOver = said["FORGE_OVER"] != nil
 
-    @Test func everyPlaceIsAClickAway() async throws {
-        let heard = try await stage("waiting") { $0.screen.height = 1_000 }.heard()
-        for place in [
-            "Chat", "Waiting for you", "Results", "Activity", "Knowledge", "Used", "Settings", "New project",
-            "New bot",
-        ] {
-            #expect(heard.contains { $0.role == "AXButton" && $0.label.hasPrefix(place) }, "\(place)")
+    @Test func botsAndTheLeadStandAboveProjectsWithoutChatOrResultsRows() async throws {
+        let heard = try await stage("chat") { _ in }.heard()
+        let lead = try #require(heard.first { $0.role == "AXButton" && $0.label.hasPrefix("lead, chat,") })
+        let shop = try #require(heard.first { $0.role == "AXButton" && $0.label == "shop" })
+        #expect(lead.frame.minY < shop.frame.minY)
+        #expect(heard.filter { $0.role == "AXButton" && $0.label.hasPrefix("lead") }.count == 1)
+        for place in ["Chat", "Results", "Waiting for you", "Activity", "Knowledge", "Used", "Settings"] {
+            #expect(!heard.contains { $0.role == "AXButton" && $0.label == place }, "\(place)")
         }
     }
 
     private func stage(_ place: String, _ change: (inout Setting) -> Void) async throws -> Stage {
-        let session = Session(link: DemoLink(hasPast: true), clock: .demo())
+        let session = Session(
+            link: RevisedDeskLink(),
+            clock: .demo())
         let stage = try await Stage(
             DeskView(session: session, opening: place).environment(\.isAllPointedAt, Self.isOver),
             of: session, Self.window.with(change))

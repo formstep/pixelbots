@@ -12,7 +12,8 @@ metadata:
 These steps are binding for every check of a built screen. The measure is the mockup in
 [docs/design/ios/](../../../docs/design/ios/README.md) and
 [apps/ios/DESIGN.md](../../../apps/ios/DESIGN.md), and the words in
-[docs/spec-ios.md](../../../docs/spec-ios.md). Not your taste on the day.
+[docs/spec-ios.md](../../../docs/spec-ios.md). They're the least a screen must do, not the most: what
+bothers the person who uses it is a finding too, whether or not they mention it ("The small details").
 
 The mockups' README names the pages still in the old look. Where such a page and DESIGN.md
 differ, DESIGN.md holds.
@@ -70,12 +71,13 @@ that fails: what's under it will change anyway.
 4. **Words:** every sentence against the spec, letter for letter. Case too.
 5. **The exact checks** below.
 6. **The other variants,** each against its own mockup.
+7. **The small details,** below, on every picture once more.
 
 ## The exact checks
 
 [references/checks.md](references/checks.md) has each with how to see it in a picture. In short:
 
-- **Color:** the accent only on the tray of what waits for the person, its count and the send button when
+- **Color:** the accent only on the field of what waits for the person, its count and the send button when
   it's ready, never on a word or a tab's symbol. In a status only the mark has a color. No answer of an
   ask has it on the iPhone. A bot's hue on its face and name only.
 - **Type:** each line in the text style DESIGN.md gives it; three weights, with names in a list
@@ -106,6 +108,30 @@ that fails: what's under it will change anyway.
 `forge/skills/ios-design/references/measure.py` measures the mockups, not the app. Zero findings
 there say the page you compare with is sound. In the app you measure the picture.
 
+## The small details
+
+Onur, 2027-01-01: "Be picky about UI issues like this. Small details add up." Go through each picture as
+somebody who just picked up the phone or opened the window, and ask at every element:
+
+- **Can I read it at a glance?** Also with a list scrolled behind it. Words that stand over what scrolls have a
+  solid ground of their own; a fade alone isn't one. Grey on grey, two lines where one would do, and words
+  that touch the next thing are findings.
+- **Does it say what I want to know?** Who is it about, what happens next, do I have to do something?
+  "Waiting for answer from designer" says it; "is on it · its answer is in the factory's chat" makes me think.
+- **Does it follow what happens?** Something that waits shows the result in the same place once it's there.
+  Nothing I'd want to see goes while I look away, and nothing stays once it's of no use.
+- **Does a tap go to the thing itself?** To the message, not to its chat; to the card, not to its list. And
+  Back returns to where I was, scrolled as it was.
+- **Is there one step or button too many?** What can go by itself needs no x.
+- **Does it look made with care?** Edges that line up, equal gaps, corners that fit into each other, a face or
+  symbol in the middle of its line, nothing that jumps when something arrives.
+- **Is it the same everywhere?** The same thing looks, reads and behaves alike on each screen and in both apps.
+
+Two findings of the kind to look for, both missed until Onur saw them:
+
+- The line over the prompt stood straight on the page, so a list's rows ran through its words.
+- One question alone showed "1 of 1" between two arrows that did nothing.
+
 ## How to say what's off
 
 Answer "looks right", or a list. One finding is one line with four parts:
@@ -113,8 +139,8 @@ Answer "looks right", or a list. One finding is one line with four parts:
 > **Where** (screen, variant, part) · **what it is** · **what it should be** (DESIGN.md's or the
 > stylesheet's name, or the spec's section) · **how sure** (measured, or by eye)
 
-- "Bots, dark, developer's row: 'asks you' is in the accent. The word should be `text`, with only
-  `tray` in `accent-fill` (DESIGN.md, Status). By eye."
+- "Bots, dark, developer's row: 'needs you' is in the accent. The word should be `text`, with only
+  `field` in `accent-fill` (DESIGN.md, Status). By eye."
 - "Activity, dark, scrolled: the top half of 'nightly-e2e' shows at the prompt's edge. What
   scrolls is gone before the prompt begins (DESIGN.md, Bars and materials). By eye."
 - "Ask (command), dark: 'Allow once' is cut to 'Allow o…'. A button's label wraps and the button
@@ -140,11 +166,13 @@ tell ios-developer how to write the code. Say what the screen should show.
 - **Text that renders a point wider or narrower** than the browser drew it, and wraps one word
   differently, when nothing is cut.
 - **The safe area's size.**
-- **A better idea you had since.** That's a new card. Ask only for what the mockup, DESIGN.md
-  or the spec says.
+- **Another way to do what already works well.** Put it under "Ideas", at most three, a sentence each, for
+  the lead to make cards of. Something hard to read, unclear, easy to miss or a step too many isn't an
+  idea: it's a finding.
 - **What the mockup and DESIGN.md don't settle.** Say it's unsettled, decide it, and give the
   text for DESIGN.md, so the next check has it.
-- **Something the commit didn't touch,** unless it's an ask shown wrong. Note it for a card.
+- **Something the commit didn't touch** doesn't hold the card up, unless it's an ask shown wrong. Still say
+  it, under "Seen on the way", so that the lead makes a card of it.
 
 When the build is right and the mockup is wrong (iOS does it better, or the mockup broke a rule
 of DESIGN.md), say so and give the mockup's new text. The three stay in step: mockup, DESIGN.md,

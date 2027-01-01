@@ -50,11 +50,11 @@ private final class StagedOwner: OwnerCheck {
         var body: some View { EntryView(entry: entry).environment(\.scenePhase, phase.now) }
     }
 
-    /// Where the diamond of the app's mark is drawn.
+    /// Where the letter of the app's mark is drawn.
     private func mark(_ drawn: Drawn, _ setting: Setting) -> CGRect {
         let whole = CGRect(origin: .zero, size: setting.screen)
         return whole.insetBy(
-            dx: (whole.width - Fixed.diamond) / 2, dy: (whole.height - Fixed.diamond) / 2)
+            dx: whole.width / 2 - Fixed.markPixel * 6, dy: whole.height / 2 - Fixed.markPixel * 6)
     }
 
     @Test func aLockedAppShowsItsMarkAndTheWayInAndNothingElse() async throws {
@@ -70,7 +70,7 @@ private final class StagedOwner: OwnerCheck {
             try await stage.settle()
             #expect(entry.isLocked && link.calls.isEmpty)
             let heard = try await stage.heard()
-            #expect(heard.map(\.label) == ["Forge", "Unlock"])
+            #expect(heard.map(\.label) == ["Pixelbots", "Unlock"])
             let button = try #require(heard.last)
             #expect(button.isOn && button.frame.height == Space.control)
             let locked = try stage.picture()
@@ -90,7 +90,7 @@ private final class StagedOwner: OwnerCheck {
             phase.now = .inactive
             try await until { entry.isCovered }
             try await stage.settle()
-            #expect(try await stage.heard().map(\.label) == ["Forge"])
+            #expect(try await stage.heard().map(\.label) == ["Pixelbots"])
             let covered = try stage.picture()
             try covered.keep("cover-\(setting.name)")
             // The mark stands where it stood, and nothing else is seen.
@@ -117,7 +117,8 @@ private final class StagedOwner: OwnerCheck {
                 try stage.picture().keep(
                     "settings-\(hasPasscode ? "lock" : "no-passcode")-\(setting.name)")
                 let labels = heard.map(\.label)
-                #expect(labels.contains("This phone") && labels.contains("acme"), "\(labels)")
+                // A factory's own settings are the Mac's.
+                #expect(labels.contains("This phone") && !labels.contains("acme"), "\(labels)")
                 // A Mac's switch has no name in its tree, so only its row is
                 // here.
                 let its = try #require(
@@ -130,5 +131,6 @@ private final class StagedOwner: OwnerCheck {
         // The Mac app and the made-up factory have no lock.
         let bare = try await Stage(SettingsSheet(session: session), of: none).heard()
         #expect(!bare.contains { $0.label.contains("Face ID") || $0.label == "This phone" })
+        #expect(bare.contains { $0.label == "Nothing to set here. A factory's settings are on your Mac." })
     }
 }

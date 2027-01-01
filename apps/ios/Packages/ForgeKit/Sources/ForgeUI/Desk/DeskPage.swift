@@ -38,8 +38,7 @@ struct DeskChoiceLabel: View {
     var body: some View {
         HStack(spacing: Space.s) {
             Text(verbatim: words)
-            Image(systemName: "chevron.up.chevron.down")
-                .imageScale(.small)
+            Symbol.choices.drawn(Desk.icon)
                 .foregroundStyle(Paint.muted)
         }
         .contentShape(.rect)
@@ -88,7 +87,7 @@ struct DeskFold<Content: View>: View {
     var body: some View {
         Button { isOpen.toggle() } label: {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                Image(systemName: isOpen ? "chevron.down" : "chevron.right").imageScale(.small)
+                (isOpen ? Symbol.menu : .opens).drawn(Desk.icon).baselineOffset(-Space.xs)
                     .foregroundStyle(Paint.muted)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Space.xs) {

@@ -93,10 +93,10 @@ struct RecipientTests {
         let link = StagedLink(isWriting: false)
         let demo = try await Demo(link: link)
         let whereabouts = Whereabouts()
-        whereabouts.tap(.bots)
+        whereabouts.tap(.chats)
         whereabouts.draft = draft
         let place = Place.bot("qa")
-        let screen = PushedScreen(session: demo.session, place: place, tab: .bots)
+        let screen = PushedScreen(session: demo.session, place: place, tab: .chats)
         let stage = try await Stage(screen, of: demo.session, .dark, whereabouts, at: place)
         try await until { link.calls.contains(.channelPreview) }
         let send = try #require(try await stage.heard().first { $0.label == "Send" })

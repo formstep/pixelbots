@@ -22,6 +22,7 @@ struct AskView: View {
 
     @Environment(\.measures) private var measures
     @Environment(\.device) private var device
+    @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -36,34 +37,52 @@ struct AskView: View {
                     .accessibilityLabel(Text(verbatim: words.spoken))
             }
             if !hasAnswersUnder {
-                // A Mac that's paired with another shows none it can't take.
-                if let answers = page.answers, device == .phone || !page.isOff(giving.way) {
-                    AskAnswers(
-                        answers: answers, giving: giving,
-                        isOn: isOn && giving.standing.takesAnswers && !page.isOff(giving.way)
-                    )
-                    .allowsHitTesting(takesTaps)
-                }
-                if !isAway, let problem = giving.standing.problem {
-                    NotTaken(words: device.said(problem))
-                }
-                ForEach(under, id: \.self) { words in
-                    Text(verbatim: device.said(words))
-                        .type(.footnote)
-                        .foregroundStyle(Paint.muted)
-                }
+                AskReplies(page: page, giving: giving, isOn: isOn, takesTaps: takesTaps, isAway: isAway)
             }
             if case .mention(let chat) = page.answers, let talk {
                 OpensChat(name: chat, talk: talk)
             }
-            if !hasAnswersUnder, let onMac = page.onMac { OnMacView(onMac: onMac) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: whereabouts.answers, initial: true) { _, ask in
+            giving.interaction?.writingOn = ask
+        }
+    }
+
+}
+
+/// The same remote answers below an ask or below its scrolling prompt panel.
+/// Their eligibility and signing still belong to PhoneAnswers.
+struct AskReplies: View {
+    let page: AskPage
+    let giving: Giving
+    let isOn: Bool
+    var takesTaps = true
+    var isAway = false
+
+    @Environment(\.device) private var device
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            if let answers = page.answers, device == .phone || !page.isOff(giving.way) {
+                AskAnswers(
+                    answers: answers, giving: giving,
+                    isOn: isOn && giving.standing.takesAnswers && !page.isOff(giving.way)
+                )
+                .allowsHitTesting(takesTaps)
+            }
+            if !isAway, let problem = giving.standing.problem {
+                NotTaken(words: device.said(problem))
+            }
+            ForEach(under, id: \.self) { words in
+                Text(verbatim: device.said(words)).type(.footnote).foregroundStyle(Paint.muted)
+            }
+            if let onMac = page.onMac { OnMacView(onMac: onMac) }
+        }
     }
 
     private var under: [String] {
         [giving.standing.note].compactMap(\.self)
-            // One that's on its way needs nothing of you.
             + page.under(giving.way, isAway: isAway && giving.standing.going == nil)
     }
 }
@@ -75,14 +94,27 @@ struct Giving {
     var way = AskPage.Way.notYet
     var standing = PhoneAnswers.Standing()
     var give: @MainActor (PhoneAnswers.Given) -> Void = { _ in }
+    var wordsChanged: @MainActor (Bool) -> Void = { _ in }
+    var isInPrompt = false
+    var interaction: AnswerInteraction?
+
+    @MainActor func allows(_ answer: AnswerInteraction.Answer) -> Bool {
+        guard let ask else { return true }
+        return interaction?.allows(answer, to: ask) ?? true
+    }
 
     init() {}
 
     @MainActor init(_ ask: ApprovalInfo, in store: FactoryStore) {
         self.ask = ask.id
+        interaction = store.answerInteraction
+        wordsChanged = { store.answerInteraction.writing(!$0, on: ask.id) }
         way = store.answers.way
         standing = store.answers.standing(of: ask.id, in: store)
-        give = { answer in Task { await store.answers.give(answer, to: ask, in: store) } }
+        give = { answer in
+            guard store.answerInteraction.allows(answer.interaction, to: ask.id) else { return }
+            Task { await store.answers.give(answer, to: ask, in: store) }
+        }
     }
 }
 
@@ -120,7 +152,7 @@ private struct AskHead: View {
             if page.bot != nil {
                 FaceView(look: look, pixel: Pixel.row).padding(.top, Space.xs)
             } else {
-                LeadSymbol(symbol: .asks, paint: .accentFill)
+                LeadSymbol(symbol: .waits, paint: .accentFill)
                     .frame(height: measures.line + Space.xs + Fixed.askHead)
             }
             VStack(alignment: .leading, spacing: Space.xs) {
@@ -314,10 +346,15 @@ private struct AskAnswers: View {
                     Choice(words: choice, isGoing: isGoing(.choice(at + 1))) {
                         giving.give(.choice(at + 1))
                     }
+                    .disabled(!giving.allows(.button))
                 }
-                InWords(isField: choices.isEmpty, giving: giving, isOn: isOn)
+                InWords(isField: choices.isEmpty || giving.isInPrompt, giving: giving, isOn: isOn)
+                    .disabled(!giving.allows(.words))
             case .notYet(let card):
-                AnswerButton(words: "Not yet") { whereabouts.write(on: .card(card)) }
+                AnswerButton(words: "Not yet") {
+                    if giving.allows(.button) { whereabouts.write(on: .card(card)) }
+                }
+                .disabled(!giving.allows(.button))
             case .mention:
                 answer("Seen", .once)
                 answer("Dismiss it", .deny)
@@ -334,6 +371,7 @@ private struct AskAnswers: View {
         AnswerButton(words: words, isSigned: isSigned, isGoing: isGoing(given)) {
             giving.give(given)
         }
+        .disabled(!giving.allows(.button))
     }
 
     private func isGoing(_ given: PhoneAnswers.Given) -> Bool { giving.standing.going == given }
@@ -458,7 +496,8 @@ private struct InWords: View {
         // Before it's there, a phone gives it no keyboard.
         .onAppear { if isOpen { isWriting = true } }
         .onChange(of: isWriting) { tell(isWriting) }
-        .onDisappear { tell(false) }
+        .onChange(of: text.isEmpty, initial: true) { giving.wordsChanged(text.isEmpty) }
+        .onDisappear { tell(false); giving.wordsChanged(true) }
     }
 
     private var line: some View {
@@ -497,10 +536,11 @@ private struct InWords: View {
     }
 
     private var canSend: Bool {
-        isOn && !text.allSatisfy(\.isWhitespace) && text.unicodeScalars.count <= Answering.most
+        isOn && giving.allows(.words) && !text.allSatisfy(\.isWhitespace) && text.unicodeScalars.count <= Answering.most
     }
 
     private func send() {
+        guard canSend else { return }
         isWriting = false
         giving.give(.words(text.trimmingCharacters(in: .whitespacesAndNewlines)))
     }

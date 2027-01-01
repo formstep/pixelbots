@@ -18,6 +18,10 @@ public final class PhoneAnswers {
         /// One of a question's, the first being 1.
         case choice(Int)
         case words(String)
+
+        public var interaction: AnswerInteraction.Answer {
+            if case .words = self { .words } else { .button }
+        }
     }
 
     /// How an ask stands here, beside what the Mac says of it.
@@ -73,6 +77,13 @@ public final class PhoneAnswers {
     /// How often the Mac took an answer, and how often it or this device
     /// didn't.
     public private(set) var taken = 0
+    /// An acknowledged answer, not a disappearance or a local optimistic tap.
+    public struct Taken: Hashable, Sendable {
+        public let factory: String
+        public let ask: ApprovalInfo
+        public let answer: Given
+    }
+    public private(set) var lastTaken: Taken?
     public private(set) var refused = 0
     /// Whether iOS asks for your face, or did a moment ago: its dialog stands
     /// over the app, which isn't left by that.
@@ -122,12 +133,19 @@ public final class PhoneAnswers {
     /// What waits was read again: an ask that's still there may be another
     /// now.
     public func look(at new: [ApprovalInfo], after old: [ApprovalInfo], in factory: FactoryStore) {
+        let oneWent = old.contains { before in !new.contains { $0.id == before.id } }
         for ask in new {
-            guard let before = old.first(where: { $0.id == ask.id }), before != ask else { continue }
+            guard let before = old.first(where: { $0.id == ask.id }) else { continue }
             let key = Key(factory: factory.id, ask: ask.id)
-            entries[key, default: Entry()].standing.hasChanged = true
-            entries[key]?.standing.problem = nil
-            letRest(key)
+            if before != ask {
+                entries[key, default: Entry()].standing.hasChanged = true
+                entries[key]?.standing.problem = nil
+            }
+            // A disappearance can move another ask under the pointer too.
+            if before != ask || oneWent {
+                if entries[key] == nil { entries[key] = Entry() }
+                letRest(key)
+            }
         }
         for ask in old where !new.contains(where: { $0.id == ask.id }) {
             entries[Key(factory: factory.id, ask: ask.id)] = nil
@@ -149,13 +167,19 @@ public final class PhoneAnswers {
     public func give(_ answer: Given, to ask: ApprovalInfo, in factory: FactoryStore) async {
         let key = Key(factory: factory.id, ask: ask.id)
         let before = entries[key]?.standing ?? Standing()
-        guard factory.isConnected, brings(ask), before.takesAnswers, ask.takes(answer), !ask.holdsMore
+        guard factory.answerInteraction.allows(answer.interaction, to: ask.id),
+            factory.isConnected, brings(ask), before.takesAnswers, ask.takes(answer), !ask.holdsMore
         else { return }
         var now = before
         (now.going, now.problem) = (answer, nil)
         entries[key] = Entry(standing: now)
         do {
-            await carry(try await request(answer, to: ask, in: factory), in: factory)
+            let request = try await request(answer, to: ask, in: factory)
+            guard factory.answerInteraction.allows(answer.interaction, to: ask.id) else {
+                entries[key]?.standing.going = nil
+                return
+            }
+            await carry(request, in: factory)
         } catch SigningEnd.cancelled {
             entries[key]?.standing.going = nil
         } catch SigningEnd.gone {
@@ -180,6 +204,7 @@ public final class PhoneAnswers {
             guard factory.isConnected else { throw LinkError.notConnected }
             _ = try await writes.during { try await link.call(request.method, request.params) }
             taken += 1
+            lastTaken = Taken(factory: factory.id, ask: request.ask, answer: request.answer)
             await readAgain(factory)
             entries[key] = nil
         } catch let error as LinkError where error.isCut && link.writesOnce {
@@ -335,7 +360,7 @@ extension Ask {
     /// Whether a phone signs its answer (docs/spec-relay.md §6.1).
     var isSigned: Bool {
         switch self {
-        case .permission, .budget, .runStart, .gate: true
+        case .permission, .budget, .runStart, .gate, .done: true
         default: false
         }
     }
@@ -352,6 +377,9 @@ extension ApprovalInfo {
     func takes(_ answer: PhoneAnswers.Given) -> Bool {
         switch (ask, answer) {
         case (.mention, .once), (.mention, .deny): true
+        // A no needs words. Those go through card chat, not an unsigned
+        // addition to the yes/no signature (spec-relay §6.1).
+        case (.done, .deny): false
         case (_, .once), (_, .deny): ask.isSigned && shown != nil
         case (.question(let question), .choice(let choice)):
             (1...max(1, question.choices.count)).contains(choice) && !question.choices.isEmpty

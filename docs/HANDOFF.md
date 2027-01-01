@@ -26,10 +26,18 @@ board, are in SQLite (ADR 46).
 
 ## 2. Pick up here (2026-12-31)
 
-**The Mac app is Forge's window** (ADR 69), over the same ForgeKit as the iPhone app:
+**Pause all work** (card #330, `forge/card-330`): durable factory pause, `forge pause` / `forge resume`,
+human-only local and paired-device RPCs, and one transactional admission gate for every run claim.
+Protocol 47 (minimum 45), database 65. No app menus yet; Swift's protocol constant and fixture types
+need ios-developer's matching update (lead has the details). Onur's yes is required before `main`.
+
+**Phone Results / Done** (card #329, `forge/card-329`): backend plus Swift wire/store only; no screens. A phone lists completed results in Done and previews pending Done pictures in bounded pieces, with explicit factory scope. A Done yes is Face ID signed under the existing answers switch; not-done remains card chat. Review fixes revalidate the signed arrival after settlement through acceptance, expire/invalidate phone caches, and cover overflow/count limits. `dogfood-run` is merged; #304's descriptor tests and the full Rust gate now pass in three parts. Re-review is requested; Onur's yes is still required before `main`. The operator, not Onur, allowed updating the obsolete Swift `ShelfTests.overAPhonesLinkNothingIsAsked` refusal test for exactly the two newly permitted calls, on this branch only. The attribution to Onur in commit `9dbaaca6` and its run report was incorrect; Onur has not approved that change.
+
+**The Mac app is Pixelbots' window** (ADR 69), over the same ForgeKit as the iPhone app:
 [spec-mac.md](spec-mac.md), in `apps/mac/`. Card #255 removes the former client screens;
-[tui-to-mac.md](tui-to-mac.md) preserves designer's inventory and Onur's answer. Its branch must
-not enter main until #296, #297 and #298 are in.
+[tui-to-mac.md](tui-to-mac.md) preserves designer's inventory and Onur's answer. Its prerequisites
+#296, #297 and #298 have been settled in `dogfood-run`, including the simpler app's design changes.
+The `forge` shell commands stay; without a command it says how to open the app.
 
 **Branches.** Work goes on in `dogfood-run`, checked out in `.dogfood/forge`: each card's branch
 `forge/card-N` is merged there once its work is reviewed. The operator's own work is on

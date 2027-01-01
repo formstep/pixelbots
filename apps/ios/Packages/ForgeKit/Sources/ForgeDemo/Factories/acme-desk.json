@@ -46,6 +46,7 @@
     "kind": "product",
     "title": "Product",
     "path": "shop/PRODUCT.md",
+    "project": "shop",
     "pinned": false,
     "by": "designer",
     "run": null,
@@ -59,6 +60,7 @@
     "kind": "design",
     "title": "Design",
     "path": "shop/DESIGN.md",
+    "project": "shop",
     "pinned": false,
     "by": "designer",
     "run": null,
@@ -86,7 +88,7 @@
     "title": "2. A refund is a payment back",
     "path": "knowledge/decisions/0002-refunds.md",
     "pinned": false,
-    "by": "reviewer",
+    "by": "code-reviewer",
     "run": null,
     "at_ms": 1797331400000
    },
@@ -99,7 +101,7 @@
     "title": "3. Semicolons in exports",
     "path": "knowledge/decisions/0003-semicolons.md",
     "pinned": false,
-    "by": "developer",
+    "by": "backend-developer",
     "run": null,
     "at_ms": 1798098200000
    },
@@ -111,6 +113,7 @@
     "kind": "brief",
     "title": "Gift cards",
     "path": "knowledge/specs/gift-cards.md",
+    "project": "shop",
     "pinned": false,
     "by": "designer",
     "run": null,
@@ -132,7 +135,7 @@
      "bytes": 214,
      "tainted": false,
      "at_ms": 1798105400000,
-     "by": "reviewer",
+     "by": "code-reviewer",
      "run": null,
      "card": 80
     }
@@ -147,7 +150,7 @@
      "bytes": 214,
      "tainted": false,
      "at_ms": 1798105400000,
-     "by": "reviewer",
+     "by": "code-reviewer",
      "run": null,
      "card": 80
     },
@@ -156,7 +159,7 @@
      "bytes": 60,
      "tainted": false,
      "at_ms": 1798091000000,
-     "by": "reviewer",
+     "by": "code-reviewer",
      "run": null,
      "card": 80
     }
@@ -174,7 +177,7 @@
      "bytes": 114,
      "tainted": false,
      "at_ms": 1798101800000,
-     "by": "developer",
+     "by": "backend-developer",
      "run": null,
      "card": 83
     }
@@ -188,7 +191,7 @@
      "bytes": 114,
      "tainted": false,
      "at_ms": 1798101800000,
-     "by": "developer",
+     "by": "backend-developer",
      "run": null,
      "card": 83
     }
@@ -206,7 +209,7 @@
      "bytes": 183,
      "tainted": true,
      "at_ms": 1798022600000,
-     "by": "developer",
+     "by": "backend-developer",
      "run": null,
      "card": 88
     }
@@ -220,7 +223,7 @@
      "bytes": 183,
      "tainted": true,
      "at_ms": 1798022600000,
-     "by": "developer",
+     "by": "backend-developer",
      "run": null,
      "card": 88
     }
@@ -292,7 +295,7 @@
   }
  ],
  "memories": {
-  "developer": [
+  "backend-developer": [
    {
     "id": 31,
     "bot": "",
@@ -392,7 +395,7 @@
     "last_used_at_ms": null
    }
   ],
-  "qa": [
+  "tester": [
    {
     "id": 29,
     "bot": "",
@@ -413,7 +416,7 @@
   ]
  },
  "gone": {
-  "developer": [
+  "backend-developer": [
    {
     "memory": {
      "id": 9,
@@ -456,9 +459,9 @@
     "instructions": "Customers buy a gift card in the web shop and spend it at the till. Amounts are in kroner, and a card is never worth less than zero.",
     "new_bots": [],
     "bots": [
-     "developer",
+     "backend-developer",
      "mobile",
-     "qa"
+     "tester"
     ],
     "folder": "shop",
     "path": "~/code/shop",
@@ -466,10 +469,10 @@
      {
       "title": "Sell a gift card in the web shop",
       "text": "One amount to choose, 100 to 5,000 kr. The customer gets a code by mail.",
-      "bot": "developer",
+      "bot": "backend-developer",
       "after": [],
       "then": "starts",
-      "work": "a run of developer"
+      "work": "a run of backend-developer"
      },
      {
       "title": "Pay with a gift card at the till",
@@ -484,13 +487,13 @@
      {
       "title": "Try to spend a card twice",
       "text": "From two tills at once.",
-      "bot": "qa",
+      "bot": "tester",
       "after": [
        1,
        2
       ],
       "then": "waits",
-      "work": "a run of qa"
+      "work": "a run of tester"
      }
     ],
     "sets_off": [],
@@ -531,7 +534,7 @@
    "channel": null,
    "ask": {
     "kind": "trust",
-    "path": "bots/qa/bot.toml",
+    "path": "bots/tester/bot.toml",
     "change": "changed",
     "sha256": "9f2c",
     "more": 0,
@@ -570,7 +573,7 @@
    "store": "keychain",
    "used_by": [
     {
-     "bot": "qa",
+     "bot": "tester",
      "commands": [
       "npm run e2e"
      ]
@@ -584,7 +587,7 @@
    "store": "keychain",
    "used_by": [
     {
-     "bot": "developer",
+     "bot": "backend-developer",
      "commands": [
       "npm publish …"
      ]
@@ -728,7 +731,7 @@
    "card": 80,
    "title": "Refund a part of an order",
    "project": "shop",
-   "bot": "developer",
+   "bot": "backend-developer",
    "run": 147,
    "words": "You can now refund single things of an order, not only all of it.",
    "tried": [
@@ -752,7 +755,7 @@
    "card": 97,
    "title": "Gift cards",
    "project": "shop",
-   "bot": "developer",
+   "bot": "backend-developer",
    "run": 148,
    "words": "You can now buy a gift card on the shop's first page.",
    "tried": [
@@ -780,7 +783,7 @@
    "card": 75,
    "title": "A receipt by mail",
    "project": "shop",
-   "bot": "developer",
+   "bot": "backend-developer",
    "run": 121,
    "words": "Everybody who leaves an address gets the receipt by mail.",
    "tried": [
@@ -867,7 +870,7 @@
   "refused": []
  },
   "about": {
-    "developer": {
+    "backend-developer": {
       "told": "You write the code of acme's projects, one card at a time.\n\n## How you work\n\n- Read the card and what it links before you change a line.\n- Make the smallest change that does what the card says, with a test that fails without it.\n- Run the tests yourself. Say plainly what you didn't try.\n\n## When you're stuck\n\nAsk on the card. Never guess at what a customer paid.",
       "model": "opus",
       "skills": [

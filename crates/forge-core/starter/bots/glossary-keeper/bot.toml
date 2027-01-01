@@ -1,0 +1,9 @@
+[bot]
+id = "glossary-keeper"
+name = "Glossary keeper"
+description = "Keeps words and decisions clear, so everyone means the same thing"
+
+[permissions]
+files = { read = "always", write = "ask", delete = "never" }
+git = { read = "always", write = "never", push = "never" }
+board = { comment = "always", propose_glossary_term = "ask", propose_adr = "ask" }

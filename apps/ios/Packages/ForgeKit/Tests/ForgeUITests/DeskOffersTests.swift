@@ -19,7 +19,7 @@ struct DeskOffersTests {
         let demo = try await Demo(link: StagedLink(isWriting: false))
         let heard = Done()
         let offers = try #require(
-            Offers(for: text, bots: ["developer", "designer", "qa"], projects: ["shop"]))
+            Offers(for: text, bots: ["developer", "designer", "qa"], projects: ["shop"], cards: demo.store.referenceCards))
         let list = DeskOffers(offers: offers, store: demo.store) {
             heard.filled.append($0)
         } take: {
@@ -58,6 +58,12 @@ struct DeskOffersTests {
         #expect(try await press([enter], "/").taken == [.command(.newProject)])
         #expect(try await press([down, enter], "/").taken == [.command(.newBot)])
         #expect(try await press([down, down, tab], "@").filled == [.bot("qa")])
+    }
+
+    @Test func referencesTakeReturnAndTabWithoutChangingTheirMeaning() async throws {
+        #expect(try await press([enter], "#").taken == [.reference(.project("shop"))])
+        #expect(try await press([tab], "#83").filled == [.reference(.card(83))])
+        #expect(try await press([enter], "#83").taken == [.reference(.card(83))])
     }
 
     @Test func itGoesAroundAtItsEnds() async throws {

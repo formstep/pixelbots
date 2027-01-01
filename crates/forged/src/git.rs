@@ -212,6 +212,43 @@ pub async fn committed(dir: &Path, env: &[(String, String)], rel: &str) -> Commi
     }
 }
 
+/// How much of a folder a repository keeps once it's removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InHistory {
+    /// Some of it is in a commit that `HEAD` has.
+    pub committed: bool,
+    /// Something in it is in none as it is now, an ignored file too.
+    pub uncommitted: bool,
+}
+
+/// How much of `folder`, a path relative to `dir`, its repository keeps:
+/// nothing if there's none, or git can't say. `env` must come from
+/// [`safe_env`].
+pub async fn in_history(dir: &Path, env: &[(String, String)], folder: &str) -> InHistory {
+    let commits = [
+        "--literal-pathspecs",
+        "log",
+        "--max-count=1",
+        "--format=%H",
+        "--",
+        folder,
+    ];
+    let changes = [
+        "--literal-pathspecs",
+        "status",
+        "--porcelain",
+        "--ignored",
+        "--",
+        folder,
+    ];
+    let commits = git(dir, env, &commits).await;
+    let changes = git(dir, env, &changes).await;
+    InHistory {
+        committed: commits.is_ok_and(|found| !found.is_empty()),
+        uncommitted: changes.map_or(true, |found| !found.is_empty()),
+    }
+}
+
 /// The last commit that changed a file: who made it, when, and the run its
 /// `Forge-Run` trailer names, if a bot's (spec §10.3).
 #[derive(Debug, Clone, PartialEq, Eq)]

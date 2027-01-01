@@ -1,0 +1,9 @@
+[bot]
+id = "backend-developer"
+name = "Backend developer"
+description = "Builds what runs behind the apps: the factory itself, the shell commands and the relay"
+
+[permissions]
+files = { read = "always", write = "always", delete = "ask" }
+git = { read = "always", write = "always", push = "ask" }
+board = { comment = "always" }

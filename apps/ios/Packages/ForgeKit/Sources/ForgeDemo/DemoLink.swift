@@ -30,6 +30,8 @@ public final class DemoLink: DeskLink {
     private let answered = Mutex<[String: Set<Int>]>([:])
     /// The projects you deleted, by factory.
     private let deleted = Mutex<[String: Set<String>]>([:])
+    /// And the bots.
+    private let deletedBots = Mutex<[String: DemoGone]>([:])
 
     /// What the mockups' Mac is called.
     private static let mac = Hello(mac: "studio-mac", signedAnswers: true)
@@ -73,6 +75,13 @@ public final class DemoLink: DeskLink {
     }
 
     public func call(_ method: ForgeWire.Method, _ params: Data) async throws -> Data {
+        if [.resultList, .resultPicture].contains(method) {
+            let asked = try Wire.decode(DemoDesk.Asked.self, from: params)
+            guard let desk = desks[asked.factory ?? factories.first?.id ?? ""] else {
+                throw LinkError.unreadable
+            }
+            return try desk.result(to: method, asked)
+        }
         do {
             return try answer(to: method, Wire.decode(Asked.self, from: params))
         } catch let error as LinkError {
@@ -93,15 +102,57 @@ public final class DemoLink: DeskLink {
             let files = desk.countFiles(of: project)
             return try delete(project, files: files, in: factory, isAsked: method == .projectDeletion)
         }
+        if [.botDeletion, .botDelete].contains(method) {
+            let (bot, factory) = (asked.bot ?? "", asked.factory ?? "")
+            let memories = desk.countMemories(of: bot)
+            return try delete(bot: bot, memories: memories, in: factory, isAsked: method == .botDeletion)
+        }
         return try desk.answer(to: method, asked)
+    }
+
+    private func conflict(_ words: String, _ reason: RpcError.InTheWay) -> LinkError {
+        LinkError.refused(RpcError(code: RpcError.conflict, message: words, inTheWay: .known(reason)))
+    }
+
+    /// The same for a bot.
+    private func delete(bot id: String, memories: Int, in factory: String, isAsked: Bool) throws -> Data {
+        let gone = deletedBots.withLock { $0[factory] ?? DemoGone() }
+        let bots = try gone.without(known(factory, Method.botList.rawValue), to: .botList)
+        guard let bot = try Wire.decode([BotInfo].self, from: bots).first(where: { $0.id == id }) else {
+            throw refused("there's no bot `\(id)`")
+        }
+        if its(factory, \.lead) == id {
+            throw conflict(
+                "`\(id)` can't be deleted yet: it leads the factory: make another bot the lead first, as "
+                    + "`default_bot` under `[chat]` in forge.toml", .lead)
+        }
+        if let run = its(factory, \.runs).first(where: { $0.isActive && $0.bot == id }) {
+            throw conflict(
+                "`\(id)` can't be deleted yet: its run #\(run.number) (\(run.status)) isn't over: let it end first, "
+                    + "or end it with `forge run cancel \(run.number)`", .run)
+        }
+        let list = try Wire.decode([ProjectInfo].self, from: projects(Method.projectList, in: factory))
+        let cards = cards(of: factory).filter { card in
+            card.assignee == .bot(id) && card.column != .known(.done) && !isDeleted(card.project, in: factory)
+        }
+        if !isAsked {
+            deletedBots.withLock { $0[factory, default: DemoGone()].add(bot) }
+            for (kind, subject) in [("bot.deleted", "factory"), ("factory.loaded", "factory")]
+                + cards.map({ ("card.changed", "card:\($0.number)") })
+            {
+                say(kind, subject, in: factory, seq: its(factory) { $0.happened() })
+            }
+        }
+        return try JSONSerialization.data(withJSONObject: [
+            "bot": id, "folder": "bots/\(id)", "committed": true, "uncommitted": false,
+            "memories": memories, "backups": memories > 0, "cards": cards.count,
+            "projects": list.filter { $0.bots.contains(id) }.map(\.name),
+        ])
     }
 
     /// What goes with a project, and unless that's all that `isAsked`, it goes.
     /// In forged's words where it can't.
     private func delete(_ name: String, files: Int, in factory: String, isAsked: Bool) throws -> Data {
-        let conflict = { (words: String, reason: RpcError.InTheWay) in
-            LinkError.refused(RpcError(code: RpcError.conflict, message: words, inTheWay: .known(reason)))
-        }
         let list = try Wire.decode([ProjectInfo].self, from: projects(Method.projectList, in: factory))
         guard let project = list.first(where: { $0.name == name }) else {
             throw refused("there's no project `\(name)`")
@@ -204,7 +255,18 @@ public final class DemoLink: DeskLink {
         var signed: AnswerParams.Signed?
     }
 
+    /// Without the bots you deleted, where one was.
     private func answer(to method: ForgeWire.Method, _ asked: Asked) throws -> Data {
+        let answer = try asItWas(method, asked)
+        let gone = deletedBots.withLock { $0 }
+        if method == .factoryList { return try gone.isEmpty ? answer : DemoGone.named(gone, in: answer) }
+        guard let gone = gone[asked.factory ?? ""],
+            [.botList, .projectList, .boardShow, .cardShow].contains(method)
+        else { return answer }
+        return try gone.without(answer, to: method)
+    }
+
+    private func asItWas(_ method: ForgeWire.Method, _ asked: Asked) throws -> Data {
         if let macs = answers[""]?[method.rawValue] { return macs }
         let id = asked.factory ?? ""
         guard let factory = factories.first(where: { $0.id == id }) else {

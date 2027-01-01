@@ -1,7 +1,7 @@
 [bot]
 id = "developer"
 name = "Developer"
-description = "Implements cards and fixes in the Forge workspace"
+description = "Builds what runs behind the apps: the factory itself, the shell commands and the relay"
 
 [context]
 skills = ["forge-rust-style", "pragmatic-rust-guidelines", "rust-best-practices"]
@@ -16,6 +16,11 @@ commands = [
   { rule = "cargo clippy …", mode = "always" },
   { rule = "cargo test …", mode = "always" },
   { rule = "cargo build …", mode = "always" },
+  # Both apps' package, and nothing else. Never without Swift's own sandbox.
+  { rule = "swift build --package-path apps/ios/Packages/ForgeKit …", mode = "always" },
+  { rule = "swift test --package-path apps/ios/Packages/ForgeKit …", mode = "always" },
+  { rule = "swift build --package-path apps/ios/Packages/ForgeKit --disable-sandbox …", mode = "never" },
+  { rule = "swift test --package-path apps/ios/Packages/ForgeKit --disable-sandbox …", mode = "never" },
   { rule = "cargo add …", mode = "ask" },
   { rule = "git status", mode = "always" },
   { rule = "git diff …", mode = "always" },

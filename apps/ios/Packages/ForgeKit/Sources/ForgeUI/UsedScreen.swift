@@ -22,7 +22,7 @@ struct UsedScreen: View {
         Page(
             session, store, tab, needs: [.bots, .projects, .runs, .usage],
             writer: Writer(store, .page(from: "from factory")), problems: [shared], isRead: true,
-            alsoReads: session.readLimits
+            hasLead: false, hasPrompt: false, alsoReads: session.readLimits
         ) { _ in
         } content: { seen in
             let limits = limits(seen, isSaid: shared != nil)
@@ -58,7 +58,7 @@ struct UsedScreen: View {
     private func limits(_ seen: Seen, isSaid: Bool) -> [LimitsPart] {
         LimitsPart.all(
             session.limits.value, problem: session.limits.problem, says: isSaid,
-            runs: store.runs.value ?? [], isAway: seen.isAway, at: seen.moment)
+            runs: store.runs.value ?? [], isAway: seen.isAway, plainly: !isDesk, at: seen.moment)
     }
 
     @ViewBuilder
@@ -74,14 +74,14 @@ struct UsedScreen: View {
         if let used {
             if isDesk {
                 DayBars(used: used)
-            } else {
-                ForEach(used.days, id: \.name) { day in
-                    ValueRow(name: day.name, value: day.words, spoken: day.spoken)
+                if !used.facts.isEmpty {
+                    Facts(facts: used.facts, isWide: true)
+                        .padding(.top, Space.xxxl)
                 }
-            }
-            if !used.facts.isEmpty {
-                Facts(facts: used.facts, isWide: true)
-                    .padding(.top, Space.xxxl)
+            } else {
+                // A phone says how much of a day's share went, and not in what.
+                PhoneDays(used: used)
+                if let usage = store.usage.value, !used.facts.isEmpty { PhoneToday(usage: usage) }
             }
         } else if !store.usage.isSettled {
             Skeleton(hasLead: false)
@@ -93,8 +93,6 @@ private struct LimitsView: View {
     let part: LimitsPart
     let isFirst: Bool
 
-    @Environment(\.isDesk) private var isDesk
-
     var body: some View {
         SectionLabel(name: part.label, isFirst: isFirst)
         switch part.instead {
@@ -102,15 +100,7 @@ private struct LimitsView: View {
         case .noLimits(let words): EmptyLine("\(words)")
         case nil: EmptyView()
         }
-        if isDesk {
-            LimitRings(lines: part.lines)
-        } else {
-            ForEach(Array(part.lines.enumerated()), id: \.offset) { _, line in
-                ValueRow(
-                    name: line.name, second: second(line), value: line.percent.map { "\($0)%" },
-                    spoken: line.spoken)
-            }
-        }
+        if !part.lines.isEmpty { LimitRings(lines: part.lines) }
         if let note = part.note {
             Text(verbatim: note)
                 .type(.subheadline)
@@ -124,34 +114,5 @@ private struct LimitsView: View {
                 .type(.footnote)
                 .foregroundStyle(Paint.muted)
         }
-    }
-
-    private func second(_ line: LimitsPart.Line) -> SecondLine? {
-        let second = SecondLine(
-            line.standing.map(SecondLine.Part.status), line.resets.map(SecondLine.Part.words))
-        return second.parts.isEmpty ? nil : second
-    }
-}
-
-/// A row that says how much: what, and a number at its end.
-private struct ValueRow: View {
-    let name: String
-    var second: SecondLine?
-    let value: String?
-    let spoken: String
-
-    var body: some View {
-        Row(hasLead: false) {
-        } main: {
-            RowText(title: Text(verbatim: name), second: second)
-        } tail: {
-            if let value {
-                Text(verbatim: value)
-                    .type(.body)
-                    .foregroundStyle(Paint.text)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: spoken))
     }
 }

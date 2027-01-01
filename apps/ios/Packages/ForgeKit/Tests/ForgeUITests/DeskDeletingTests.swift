@@ -77,7 +77,7 @@ private final class FailingLink: DeskLink {
         try #require(buttons.first { $0.title == "Delete" }).performClick(nil)
         try await until { store.projects.value != nil && store.project("csv import") == nil }
         try await stage.settle()
-        #expect(try await isChosen("Chat", stage))
+        #expect(try await isChosen("lead, chat,", stage))
     }
 
     @Test(arguments: [enter, escape]) func returnAndEscKeepIt(_ key: UInt16) async throws {
@@ -111,7 +111,7 @@ private final class FailingLink: DeskLink {
         let (stage, store) = try await open("project:csv import")
         try stage.press(Self.backspace, .command)
         try await until { stage.dialog != nil }
-        #expect(await store.delete(project: "csv import") == nil)
+        #expect(await store.delete(.project("csv import")) == nil)
         try #require(try stage.dialogParts().buttons.first { $0.title == "Delete" }).performClick(nil)
         try await until { try stage.dialog != nil && stage.dialogParts().words.contains("That didn't work") }
         #expect(try stage.dialogParts().words.contains("there's no project `csv import`"))
@@ -119,17 +119,17 @@ private final class FailingLink: DeskLink {
 
     /// Where you write, ⌘⌫ deletes what you wrote. With nothing written there's
     /// nothing else it could mean.
-    @Test(arguments: ["", "Not this"]) func whatYouWroteComesFirst(_ draft: String) async throws {
-        let (stage, store) = try await open("project:csv import")
-        store.chat(.project("csv import")).draft = draft
+    @Test(arguments: ["", "Not this"]) func aDraftInChatIsNeverAProjectDeletion(_ draft: String) async throws {
+        let (stage, store) = try await open("chat")
+        store.chat(.lead).draft = draft
         try await stage.settle()
         try await stage.write()
         try stage.press(Self.backspace, .command)
         try await Task.sleep(for: .milliseconds(600))
-        #expect((stage.dialog != nil) == draft.isEmpty)
+        #expect(stage.dialog == nil)
     }
 
-    @Test(arguments: ["card:83", "waiting", "bot:developer"])
+    @Test(arguments: ["card:83", "waiting", "chat"])
     func onAnotherPageItsKeyDoesNothing(_ place: String) async throws {
         let (stage, _) = try await open(place)
         try stage.press(Self.backspace, .command)
@@ -137,24 +137,24 @@ private final class FailingLink: DeskLink {
         #expect(stage.dialog == nil)
     }
 
-    @Test func aCardOpenedOverAProjectIsWhatYoureAt() {
+    @Test func aCardOpenedOverAProjectOrABotIsWhatYoureAt() {
         let whereabouts = Whereabouts()
         for place in [DeskPlace.project("shop"), .board("shop"), .files("shop")] {
-            #expect(whereabouts.project(at: place) == "shop")
+            #expect(whereabouts.deletable(at: place) == .project("shop"))
         }
-        #expect(whereabouts.project(at: .chat) == nil && whereabouts.project(at: .bot("qa")) == nil)
+        for place in [DeskPlace.bot("qa"), .memory("qa"), .about("qa")] {
+            #expect(whereabouts.deletable(at: place) == .bot("qa"))
+        }
+        #expect(whereabouts.deletable(at: .chat) == nil)
         whereabouts.push(.card(83))
-        #expect(whereabouts.project(at: .board("shop")) == nil)
-        whereabouts.open = [:]
-        whereabouts.beside = 83
-        #expect(whereabouts.project(at: .board("shop")) == nil)
+        #expect(whereabouts.deletable(at: .board("shop")) == nil && whereabouts.deletable(at: .bot("qa")) == nil)
         whereabouts.show("acme")
-        #expect(whereabouts.project(at: .board("shop")) == "shop")
+        #expect(whereabouts.deletable(at: .board("shop")) == .project("shop"))
     }
 
     /// The card is what you're at. Without it, and on another project's
     /// page, the key is for the project again.
-    @Test(arguments: [false, true]) func besideACardItsKeyDoesNothing(_ leaves: Bool) async throws {
+    @Test(arguments: [false, true]) func onWorkOpenedFromAProjectItsKeyDoesNothing(_ leaves: Bool) async throws {
         let (stage, _) = try await open("board:mobile till")
         let press = { (label: String) in
             let heard = try await stage.heard()
@@ -162,11 +162,11 @@ private final class FailingLink: DeskLink {
             try #require(button, "\(heard.map(\.label))").press()
             try await stage.settle()
         }
-        try await press("#44 ")
+        try await press("Sell without a network")
         try stage.press(Self.backspace, .command)
         try await Task.sleep(for: .milliseconds(600))
         #expect(stage.dialog == nil)
-        try await press(leaves ? "C, checkout" : "#44 ")
+        try await press(leaves ? "checkout" : "mobile till")
         try stage.press(Self.backspace, .command)
         try await until { stage.dialog != nil }
         // Something still goes on in checkout.
@@ -175,7 +175,7 @@ private final class FailingLink: DeskLink {
 
     @Test func aProjectsRowHasItInItsMenu() async throws {
         let (stage, _) = try await open("chat")
-        let row = try #require(try await stage.heard().first { $0.label.hasPrefix("M, mobile till") })
+        let row = try #require(try await stage.heard().first { $0.label == "mobile till" })
         let menu = try #require(try stage.menu(at: CGPoint(x: row.frame.midX, y: row.frame.midY)))
         #expect(menu.items.map(\.title) == ["Delete…"])
         menu.performActionForItem(at: 0)
@@ -183,14 +183,95 @@ private final class FailingLink: DeskLink {
         #expect(try stage.dialogParts().words.contains("Delete mobile till?"))
     }
 
+    // MARK: A bot
+
+    @Test(arguments: ["bot:code-reviewer", "memory:code-reviewer", "about:code-reviewer"])
+    func theOpenBotIsDeletedOnceYouSaidSo(_ place: String) async throws {
+        let (stage, store) = try await open(place)
+        let look = try #require(store.looks["code-reviewer"])
+        try stage.press(Self.backspace, .command)
+        try await until { stage.dialog != nil }
+        let (buttons, words) = try stage.dialogParts()
+        #expect(buttons.map(\.title).sorted() == ["Cancel", "Delete"])
+        #expect(words.contains("Delete code-reviewer?"), "\(words)")
+        #expect(words.contains { $0.hasPrefix("This can't be undone. ") }, "\(words)")
+        let isThere = { store.bots.value?.contains { $0.id == "code-reviewer" } }
+        #expect(isThere() == true)
+        try #require(buttons.first { $0.title == "Delete" }).performClick(nil)
+        try await until { isThere() == false }
+        try await stage.settle()
+        #expect(try await isChosen("lead, chat,", stage))
+        #expect(store.looks["code-reviewer"] == look, "what it did keeps its face")
+    }
+
+    @Test func theLeadSaysWhyItStays() async throws {
+        let (stage, _) = try await open("bot:lead")
+        try stage.press(Self.backspace, .command)
+        try await until { stage.dialog != nil }
+        let (buttons, words) = try stage.dialogParts()
+        #expect(buttons.map(\.title) == ["Close"])
+        #expect(words.contains("Can't delete lead"), "\(words)")
+        #expect(words.contains("It leads the factory. Make another bot the lead first."), "\(words)")
+    }
+
+    /// The same system dialog lists every reference whole, including names
+    /// long enough to wrap. It is a refusal, with Close as its only action.
+    @Test(arguments: [ColorScheme.dark, .light], [DeskMethod.botDeletion, .botDelete])
+    func everyReferenceIsDrawnInTheRefusal(_ scheme: ColorScheme, _ method: DeskMethod) async throws {
+        let routines = (1...8).map { "nightly-integration-after-commit-\($0)" }
+        let workflows = (1...4).map { "release-verification-with-review-\($0)" }
+        let policies = ["review-limits", "release-approval-limits"]
+        let json = try JSONSerialization.data(withJSONObject: [
+            "code": 4, "message": "change every reference first",
+            "data": ["in_the_way": "references", "references": [
+                "routines": routines, "workflows": workflows, "policies": policies,
+            ]],
+        ])
+        let error = try Wire.decode(RpcError.self, from: json)
+        let (stage, store) = try await open("bot:code-reviewer", scheme, link: FailingLink(method, .refused(error)))
+        try stage.press(Self.backspace, .command)
+        try await until { stage.dialog != nil }
+        if method == .botDelete {
+            try #require(try stage.dialogParts().buttons.first { $0.title == "Delete" }).performClick(nil)
+            try await until { try stage.dialog != nil && stage.dialogParts().buttons.map(\.title) == ["Close"] }
+        }
+        let (buttons, words) = try stage.dialogParts()
+        #expect(buttons.map(\.title) == ["Close"])
+        #expect(words.contains("Can't delete code-reviewer"))
+        let expected = "Ask a bot to change these so they no longer name code-reviewer:\n\n"
+            + "Routines: \(routines.joined(separator: ", "))\n"
+            + "Workflows: \(workflows.joined(separator: ", "))\nPolicies: \(policies.joined(separator: ", "))"
+        #expect(words.contains(expected), "\(words)")
+        #expect(store.bots.value?.contains { $0.id == "code-reviewer" } == true)
+        try stage.dialogPicture().keep("w-delete-references-\(scheme)")
+        try #require(buttons.first).performClick(nil)
+        try await until { stage.dialog == nil }
+        #expect(store.bots.value?.contains { $0.id == "code-reviewer" } == true)
+    }
+
+    /// One at work has a row, one that's free only its face.
+    @Test(arguments: [("backend-developer", "Can't delete backend-developer"), ("code-reviewer", "Delete code-reviewer?")])
+    func aBotHasItInItsMenuWhereverItStands(_ bot: String, _ title: String) async throws {
+        let (stage, _) = try await open("chat")
+        let at = try #require(
+            try await stage.heard().first { $0.role == "AXButton" && $0.label.hasPrefix(bot) && $0.frame.minX < 260 })
+        let menu = try #require(try stage.menu(at: CGPoint(x: at.frame.midX, y: at.frame.midY)))
+        #expect(menu.items.map(\.title) == ["Delete…"])
+        menu.performActionForItem(at: 0)
+        try await until { stage.dialog != nil }
+        #expect(try stage.dialogParts().words.contains(title))
+    }
+
     /// `FORGE_SHOTS=<folder>` keeps them.
-    @Test(arguments: ["mobile till", "shop"], [ColorScheme.dark, .light])
-    func theDialogIsDrawn(_ project: String, _ scheme: ColorScheme) async throws {
-        let (stage, _) = try await open("project:\(project)", scheme)
+    @Test(
+        arguments: ["project:mobile till", "project:shop", "bot:code-reviewer", "bot:designer", "bot:lead"],
+        [ColorScheme.dark, .light])
+    func theDialogIsDrawn(_ place: String, _ scheme: ColorScheme) async throws {
+        let (stage, _) = try await open(place, scheme)
         try stage.press(Self.backspace, .command)
         try await until { stage.dialog != nil }
         try await Task.sleep(for: .milliseconds(500))
-        let name = project.replacing(" ", with: "-")
+        let name = String(place.drop { $0 != ":" }.dropFirst()).replacing(" ", with: "-")
         try stage.dialogPicture().keep("w-delete-\(name)-\(scheme)")
         try stage.picture().keep("w-delete-under-\(name)-\(scheme)")
     }
@@ -247,16 +328,16 @@ private final class FailingLink: DeskLink {
     /// As when it's deleted in the shell.
     @Test func aWindowLeavesAProjectThatWasDeletedElsewhere() async throws {
         let (stage, store) = try await open("board:csv import")
-        #expect(await store.delete(project: "csv import") == nil)
+        #expect(await store.delete(.project("csv import")) == nil)
         try await until { store.project("csv import") == nil }
         try await stage.settle()
-        #expect(try await isChosen("Chat", stage))
+        #expect(try await isChosen("lead, chat,", stage))
         #expect(stage.dialog == nil)
     }
 
     @Test func anotherProjectStaysOpen() async throws {
         let (stage, store) = try await open("project:mobile till")
-        #expect(await store.delete(project: "csv import") == nil)
+        #expect(await store.delete(.project("csv import")) == nil)
         try await until { store.project("csv import") == nil }
         try await stage.settle()
         #expect(try await isChosen("mobile till", stage))

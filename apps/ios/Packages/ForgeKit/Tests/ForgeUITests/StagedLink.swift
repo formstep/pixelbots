@@ -48,32 +48,32 @@ final class StagedLink: Link {
     }
 
     static let isDone = """
-        {"kind": "done", "card": 83, "title": "Semicolons, not commas", "works_on": "developer", "starts": []}
+        {"kind": "done", "card": 83, "title": "Semicolons, not commas", "works_on": "backend-developer", "starts": []}
         """
 
-    /// developer's run on #83 has ended by itself, and Forge asks whether the
+    /// backend-developer's run on #83 has ended by itself, and Forge asks whether the
     /// card is done.
     static let finished: [Method: String] = [
         .approvalList: """
-        [{"id": 31, "status": "pending", "run": 151, "requested_by": "developer",
+        [{"id": 31, "status": "pending", "run": 151, "requested_by": "backend-developer",
           "channel": "#83", "created_at_ms": 1798109000000,
           "ask": {"kind": "done", "card": 83, "title": "Semicolons, not commas",
                   "starts": []}}]
         """,
         .cardShow: """
         {"card": {"number": 83, "column": "in_progress", "title": "Semicolons, not commas",
-                  "project": "shop", "priority": "normal", "assignee": {"bot": "developer"},
+                  "project": "shop", "priority": "normal", "assignee": {"bot": "backend-developer"},
                   "created_at_ms": 1798100000000, "updated_at_ms": 1798109000000,
                   "standing": "finished",
-                  "run": {"number": 151, "bot": "developer", "status": "completed"}},
+                  "run": {"number": 151, "bot": "backend-developer", "status": "completed"}},
          "description_by": "you"}
         """,
         .channelHistory: """
-        [{"seq": 1, "id": "m", "channel": "#83", "ts_ms": 1798109000000, "author": "developer",
+        [{"seq": 1, "id": "m", "channel": "#83", "ts_ms": 1798109000000, "author": "backend-developer",
           "author_kind": "bot", "approval": null, "text": "The export writes semicolons."}]
         """, .runList: "[]",
         .channelPreview: """
-        {"mentioned": false, "channel": "#83", "runs": [{"bot": "developer", "card": 83}],
+        {"mentioned": false, "channel": "#83", "runs": [{"bot": "backend-developer", "card": 83}],
          "note": null, "unknown_mentions": []}
         """,
     ]

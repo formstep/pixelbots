@@ -72,6 +72,8 @@ mod copy_turns;
 mod cut_short;
 #[path = "scenarios/deleting.rs"]
 mod deleting;
+#[path = "scenarios/deleting_bots.rs"]
+mod deleting_bots;
 #[path = "scenarios/done_asks.rs"]
 mod done_asks;
 #[path = "scenarios/early_clients.rs"]
@@ -164,6 +166,8 @@ mod old_channels;
 mod older_factory;
 #[path = "scenarios/on_cards.rs"]
 mod on_cards;
+#[path = "scenarios/pause.rs"]
+mod pause;
 #[path = "scenarios/phone_answers.rs"]
 mod phone_answers;
 #[path = "scenarios/phone_pairing.rs"]

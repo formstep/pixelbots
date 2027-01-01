@@ -42,6 +42,11 @@ pub struct Answering {
 
 impl Answering {
     fn answer(&self, tx: &mut Tx<'_>) -> forge_store::Result<()> {
+        if let Some(proposal) = forge_store::proposals::by_approval(tx.conn(), self.id)?
+            && proposal.kind == "brief"
+        {
+            forge_store::artifacts::accepted_brief(tx, &proposal)?;
+        }
         approvals::answer(tx, self.id, &self.resolution, "you").map(drop)
     }
 }
@@ -379,7 +384,7 @@ pub(super) fn trust_yours(
 }
 
 /// The factory file `rel` as it is ([`read`]), off the async threads.
-async fn text_of(host: &FactoryHost, rel: &str) -> Result<Option<String>, Failure> {
+pub(super) async fn text_of(host: &FactoryHost, rel: &str) -> Result<Option<String>, Failure> {
     let (root, key) = (host.path.clone(), rel.to_string());
     blocking(rel, move || read(&root, &key)).await
 }

@@ -16,11 +16,11 @@ struct DeskKnowledge: View {
     var body: some View {
         let documents = store.shelf.documents
         let retry = { session.retry([.bots, .documents]) }
-        let knowledge = Knowledge(documents.value ?? [])
-        let shown = chosen ?? knowledge.first?.id
+        let knowledge = Knowledge(factory: documents.value ?? [])
+        let shown = knowledge.groups.flatMap(\.documents).first { $0.id == chosen }?.id ?? knowledge.first?.id
         let groups = knowledge.groups(with: words)
         DeskReading(
-            isEmpty: documents.value?.isEmpty == true,
+            isEmpty: documents.value != nil && knowledge.groups.isEmpty,
             empty: "Nothing is written down yet. Your bots write here what everybody should know."
         ) {
             DeskSearch(prompt: "Find", words: $words)
@@ -54,14 +54,14 @@ struct DeskKnowledge: View {
 }
 
 extension Word<DocumentInfo.Kind> {
-    fileprivate var symbol: String {
+    fileprivate var symbol: Symbol {
         switch self {
-        case .known(.glossary): "character.book.closed"
-        case .known(.decision): "checkmark.seal"
-        case .known(.brief): "list.bullet.rectangle"
-        case .known(.product): "shippingbox"
-        case .known(.design): "paintbrush"
-        case .other: "doc.text"
+        case .known(.glossary): .book
+        case .known(.decision): .decision
+        case .known(.brief): .brief
+        case .known(.product): .product
+        case .known(.design): .design
+        case .other: .document
         }
     }
 
@@ -78,7 +78,7 @@ extension Word<DocumentInfo.Kind> {
     }
 }
 
-private struct DeskDocument: View {
+struct DeskDocument: View {
     let session: Session
     let store: FactoryStore
     let id: Int
@@ -118,7 +118,7 @@ private struct DeskDocument: View {
                 if let bot = document.by { FaceView(look: store.looks[bot], pixel: Pixel.name) }
                 Text(verbatim: by)
                 Button { pin(document) } label: {
-                    Image(systemName: document.pinned ? "pin.fill" : "pin")
+                    (document.pinned ? Symbol.pinned : .pin).drawn(Desk.icon)
                         .frame(width: Desk.tile, height: Desk.tile)
                         .contentShape(.rect)
                 }
@@ -179,10 +179,10 @@ struct DeskSearch: View {
 
     var body: some View {
         HStack(spacing: Space.s) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Paint.muted)
+            Symbol.search.drawn(Desk.icon).foregroundStyle(Paint.muted)
             TextField(prompt, text: $words).textFieldStyle(.plain)
             if !words.isEmpty {
-                DeskButton(symbol: "xmark", spoken: "Clear") { words = "" }
+                DeskButton(symbol: .close, spoken: "Clear") { words = "" }
                     .padding(.vertical, -Space.s)
             }
         }

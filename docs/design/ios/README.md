@@ -1,5 +1,12 @@
 # Mockups of Forge for iPhone
 
+**These pages draw the app as it looked before 2026-12-31.** Since then the app's own pictures are
+the design: each place is drawn by the app on the made-up factory (`-demo -open <place>`), and
+[apps/ios/DESIGN.md](../../../apps/ios/DESIGN.md) says what became of each screen here (The
+places). No page is redrawn or added. They stay because the specs and the tests still name them,
+and because `ios.css` carries the names of DESIGN.md's colors, text styles and spaces, which the
+tests hold the code to.
+
 One HTML page for each screen and state of the iPhone app, over one stylesheet. How the app
 looks is decided in [apps/ios/DESIGN.md](../../../apps/ios/DESIGN.md), whose names the
 stylesheet carries. What each screen does and says is in [docs/spec-ios.md](../../spec-ios.md).
@@ -7,8 +14,9 @@ stylesheet carries. What each screen does and says is in [docs/spec-ios.md](../.
 - **The HTML is the source.** No generator stands behind a page: change the page.
 - **A page is a drawing in a browser,** not the app. The status bar, the top bar's glass, sheets,
   menus, the keyboard and the lock screen are stand-ins for Apple's own parts, and so are the masks
-  whose class starts with `sf-`. The icons (`ph-`) and the sans are the app's own font files, loaded
-  from `apps/ios`. The prompt and the tabs under it are the app's own.
+  whose class starts with `sf-`. The sans is the app's own font file, loaded from `apps/ios`. The icons
+  (`ph-`) are Phosphor's, which the app had then: its two fonts lie in `fonts/Phosphor` here, with
+  their license. The app's icons are Fluent's now. The prompt and the tabs under it are the app's own.
 - **Every page shows the same made-up factory:** acme, at 10:44 on Thursday 24 December, with six bots:
   lead, developer, mobile, qa, reviewer and designer. `bots-states` alone has nine.
 - **A sheet stands over the screen it came from,** and is as tall as what it holds.

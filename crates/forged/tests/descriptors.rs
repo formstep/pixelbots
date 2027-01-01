@@ -1,6 +1,10 @@
 //! No program forged starts gets a connection or a pipe that isn't its own
 //! (ADR 34). In a binary of its own: other tests' sockets, made as they
 //! like, would be seen by the programs started here.
+//! macOS's observed `com.apple.netsrc` descriptor is system source-address-selection machinery; closing it belongs to #306, not these tests.
+
+#[path = "descriptors/start.rs"]
+mod start;
 
 use forge_core::descriptors::{polled, unshared};
 use std::path::{Path, PathBuf};
@@ -20,6 +24,27 @@ const LOOKS: &str = r#"for f in /dev/fd/*; do
 done
 exit 0"#;
 
+fn observer() -> std::process::Command {
+    use std::os::unix::process::CommandExt;
+    let mut command = std::process::Command::new("/bin/sh");
+    command
+        .args(["-c", LOOKS])
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    command
+}
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(4)
+        .enable_all()
+        .build()
+        .expect("the test runtime")
+}
+
 /// With one side outside the lock, 7 to 16 of these got an accepted
 /// connection, and over a hundred a pipe (2026-12-20, on an M-series Mac):
 /// a test that leaves the lock out fails all but always.
@@ -36,17 +61,14 @@ const AT_ONCE: usize = 8;
 /// test does nothing.
 const CONNECT_TO: &str = "FORGE_TEST_CONNECT_TO";
 
-/// One test at a time: what one makes would take the other's turns.
-static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 /// What [`PROGRAMS`] programs started while `making` runs say they were
 /// given, and how many times `making` made something. More programs are
 /// started until it made more than `enough`, or [`MOST`] is up.
 async fn seen_while(
+    given: &[String],
     enough: usize,
     making: impl FnOnce(Arc<AtomicBool>, Arc<AtomicUsize>),
 ) -> (Vec<String>, usize) {
-    let _alone = ONE_AT_A_TIME.lock().await;
     let (done, made) = (
         Arc::new(AtomicBool::new(false)),
         Arc::new(AtomicUsize::new(0)),
@@ -58,25 +80,14 @@ async fn seen_while(
         programs += AT_ONCE;
         let started: Vec<_> = (0..AT_ONCE)
             .map(|_| {
-                let mut looks = Command::new("/bin/sh");
-                looks
-                    .args(["-c", LOOKS])
-                    .env_clear()
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .process_group(0);
+                let mut looks = Command::from(observer());
                 unshared(|| looks.spawn()).expect("sh starts")
             })
             .collect();
         for program in started {
             let out = program.wait_with_output().await.expect("it ends");
             assert!(out.status.success(), "{out:?}");
-            got.extend(
-                String::from_utf8_lossy(&out.stdout)
-                    .lines()
-                    .map(String::from),
-            );
+            got.extend(start::newly_given(given, &out.stdout));
         }
     }
     done.store(true, Relaxed);
@@ -85,35 +96,41 @@ async fn seen_while(
 
 /// Connections, as fast as they go, from a program of its own as the `forge`
 /// client is: what forged does when it accepts.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_program_gets_no_connection_of_anyone_elses() {
-    let dir = tempfile::tempdir().expect("a folder");
-    let path = dir.path().join("s");
-    let listener = unshared(|| UnixListener::bind(&path)).expect("a listener");
-    let mut tasks = None;
-    let enough = PROGRAMS * 5;
-    let (got, made) = seen_while(enough, |done, made| {
-        let accepting = tokio::spawn(async move {
-            while polled(|cx| listener.poll_accept(cx)).await.is_ok() {
-                made.fetch_add(1, Relaxed);
-            }
-        });
-        let mut connecting = Command::new(std::env::current_exe().expect("this test"));
-        connecting
-            .args(["--exact", "a_client_connects_until_stopped", "--ignored"])
-            .env(CONNECT_TO, &path)
-            .stdout(Stdio::null())
-            .kill_on_drop(true);
-        let connecting = unshared(|| connecting.spawn()).expect("the client starts");
-        drop(done);
-        tasks = Some((accepting, connecting));
-    })
-    .await;
-    let (accepting, connecting) = tasks.expect("started");
-    drop(connecting);
-    accepting.abort();
-    assert!(made > enough, "{made} connections are too few to show it");
-    assert!(got.is_empty(), "programs were given {got:?}");
+#[test]
+fn a_program_gets_no_connection_of_anyone_elses() {
+    let (_alone, given) = start::before_forged();
+    runtime().block_on(async {
+        let dir = tempfile::tempdir().expect("a folder");
+        let path = dir.path().join("s");
+        let listener = unshared(|| UnixListener::bind(&path)).expect("a listener");
+        let mut tasks = None;
+        let enough = PROGRAMS * 5;
+        let (got, made) = seen_while(given, enough, |done, made| {
+            let accepting = tokio::spawn(async move {
+                while polled(|cx| listener.poll_accept(cx)).await.is_ok() {
+                    made.fetch_add(1, Relaxed);
+                }
+            });
+            let mut connecting = Command::new(std::env::current_exe().expect("this test"));
+            connecting
+                .args(["--exact", "a_client_connects_until_stopped", "--ignored"])
+                .env(CONNECT_TO, &path)
+                .stdout(Stdio::null())
+                .kill_on_drop(true);
+            let connecting = unshared(|| connecting.spawn()).expect("the client starts");
+            drop(done);
+            tasks = Some((accepting, connecting));
+        })
+        .await;
+        let (accepting, connecting) = tasks.expect("started");
+        drop(connecting);
+        accepting.abort();
+        assert!(made > enough, "{made} connections are too few to show it");
+        assert!(
+            got.is_empty(),
+            "programs were given {got:?}; inherited {given:?}"
+        );
+    });
 }
 
 /// Not a test: the client of [`a_program_gets_no_connection_of_anyone_elses`],
@@ -136,24 +153,117 @@ fn a_client_connects_until_stopped() {
 }
 
 /// Pipes, as the command runner makes them, as fast as they go.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_program_gets_no_pipe_of_anyone_elses() {
-    let mut piping = None;
-    let enough = PROGRAMS * 10;
-    let (got, made) = seen_while(enough, |done, made| {
-        piping = Some(tokio::task::spawn_blocking(move || {
-            while !done.load(Relaxed) {
-                drop(unshared(std::io::pipe).expect("a pipe"));
-                made.fetch_add(1, Relaxed);
-                // Not all the time: the programs need the lock too.
-                std::thread::yield_now();
-            }
-        }));
-    })
-    .await;
-    piping.expect("started").await.expect("piping");
-    assert!(made > enough, "{made} pipes are too few to show it");
-    assert!(got.is_empty(), "programs were given {got:?}");
+#[test]
+fn a_program_gets_no_pipe_of_anyone_elses() {
+    let (_alone, given) = start::before_forged();
+    runtime().block_on(async {
+        let mut piping = None;
+        let enough = PROGRAMS * 10;
+        let (got, made) = seen_while(given, enough, |done, made| {
+            piping = Some(tokio::task::spawn_blocking(move || {
+                while !done.load(Relaxed) {
+                    drop(unshared(std::io::pipe).expect("a pipe"));
+                    made.fetch_add(1, Relaxed);
+                    // Not all the time: the programs need the lock too.
+                    std::thread::yield_now();
+                }
+            }));
+        })
+        .await;
+        piping.expect("started").await.expect("piping");
+        assert!(made > enough, "{made} pipes are too few to show it");
+        assert!(
+            got.is_empty(),
+            "programs were given {got:?}; inherited {given:?}"
+        );
+    });
+}
+
+/// One small shell, with the same observer and comparison as the stress tests.
+fn seen_once() -> Vec<u8> {
+    let child = unshared(|| observer().spawn()).expect("sh starts");
+    let out = child.wait_with_output().expect("sh ends");
+    assert!(out.status.success(), "{out:?}");
+    out.stdout
+}
+
+/// Deliberately pass a real descriptor on; its owner stays alive for the child.
+fn pass_on(fd: &impl std::os::fd::AsFd, kind: &str) -> String {
+    use nix::fcntl::{FcntlArg, FdFlag, fcntl};
+    use std::os::fd::AsRawFd;
+    fcntl(fd, FcntlArg::F_SETFD(FdFlag::empty())).expect("inherit the descriptor");
+    format!("/dev/fd/{} is a {kind}", fd.as_fd().as_raw_fd())
+}
+
+#[test]
+fn a_startup_socket_and_pipe_are_not_blamed_on_forged() {
+    let (_alone, _given) = start::before_forged();
+    let (socket, _peer) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+    let (pipe, _writer) = std::io::pipe().expect("a pipe");
+    let expected = [pass_on(&socket, "socket"), pass_on(&pipe, "pipe")].join("\n");
+    let mut command = std::process::Command::new(std::env::current_exe().expect("this test"));
+    command
+        .args(["--exact", "a_test_with_inherited_descriptors", "--ignored"])
+        .env("FORGE_TEST_GIVEN", expected)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let child = unshared(|| command.spawn()).expect("the test starts");
+    let out = child.wait_with_output().expect("the test ends");
+    assert!(
+        out.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// Not another stress run: capture startup descriptors, then start one shell.
+#[test]
+#[ignore = "a program another test starts"]
+fn a_test_with_inherited_descriptors() {
+    let (_alone, given) = start::before_forged();
+    let expected = std::env::var("FORGE_TEST_GIVEN").expect("the parent's descriptors");
+    assert_eq!(expected.lines().count(), 2);
+    assert!(
+        start::newly_given(given, expected.as_bytes()).is_empty(),
+        "both descriptors really arrived"
+    );
+    let observed = seen_once();
+    let text = String::from_utf8_lossy(&observed);
+    assert!(
+        expected
+            .lines()
+            .all(|fd| text.lines().any(|line| line == fd)),
+        "the shell really received both descriptors: {text}"
+    );
+    assert!(
+        start::newly_given(given, &observed).is_empty(),
+        "startup descriptors aren't forged's"
+    );
+}
+
+#[test]
+fn a_socket_opened_after_start_is_still_refused() {
+    let (_alone, given) = start::before_forged();
+    let (socket, _peer) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+    let leaked = pass_on(&socket, "socket");
+    assert_eq!(
+        start::newly_given(given, &seen_once()),
+        [leaked],
+        "the passed-on socket is refused"
+    );
+}
+
+#[test]
+fn a_pipe_opened_after_start_is_still_refused() {
+    let (_alone, given) = start::before_forged();
+    let (pipe, _writer) = std::io::pipe().expect("a pipe");
+    let leaked = pass_on(&pipe, "pipe");
+    assert_eq!(
+        start::newly_given(given, &seen_once()),
+        [leaked],
+        "the passed-on pipe is refused"
+    );
 }
 
 /// Calls that make a descriptor or start a program.
@@ -237,6 +347,7 @@ fn under_the_lock(before: &str) -> bool {
 
 #[test]
 fn forged_starts_programs_and_makes_connections_under_the_lock_alone() {
+    let (_alone, _given) = start::before_forged();
     let sources = sources();
     let mut outside = Vec::new();
     let (mut inside, mut excused) = (0, 0);

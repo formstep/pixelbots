@@ -8,7 +8,13 @@
 //! the app's tests read too.
 
 mod hello;
+mod results;
 mod signing;
+
+pub use results::{
+    RESULT_PICTURE_BYTES, RESULT_PIECE_BYTES, ResultListParams, ResultPictureParams,
+    ResultPicturePiece,
+};
 
 pub use hello::{
     HelloParams, HelloResult, MIN_PHONE_VERSION, Mismatch, NotPaired, PHONE_VERSION, Pair, Paired,
@@ -33,6 +39,7 @@ pub const READS: &[&str] = &[
     method::SUBSCRIBE,
     method::PING,
     method::FACTORY_LIST,
+    method::FACTORY_WORK_STATE,
     method::BOT_LIST,
     method::PROJECT_LIST,
     method::CHANNEL_HISTORY,
@@ -50,10 +57,14 @@ pub const READS: &[&str] = &[
     method::SETTINGS_GET,
     method::APPROVAL_LIST,
     method::APPROVAL_GET,
+    method::RESULT_LIST,
+    method::RESULT_PICTURE,
 ];
 
 /// The methods a phone may call that change something.
 pub const WRITES: &[&str] = &[
+    method::FACTORY_PAUSE,
+    method::FACTORY_RESUME,
     method::CHANNEL_POST,
     method::RUN_CANCEL,
     // Which asks, and which of them signed, is forged's to say.
@@ -86,6 +97,7 @@ mod tests {
             "session.subscribe",
             "session.ping",
             "factory.list",
+            "factory.work_state",
             "bot.list",
             "project.list",
             "channel.history",
@@ -102,8 +114,12 @@ mod tests {
             "settings.get",
             "approval.list",
             "approval.get",
+            "result.list",
+            "result.picture",
         ];
         let writes = [
+            "factory.pause",
+            "factory.resume",
             "channel.post",
             "run.cancel",
             "approval.resolve",

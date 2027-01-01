@@ -25,31 +25,40 @@ they installed nothing but the app.
 1. **Answer.** A bot waits. The person reads what it asks, whole, and answers with one tap, or
    with one tap and a look at the phone.
 2. **Talk.** They write to the lead, or to any other bot, in the factory's chat, in a project or on a
-   card, with pictures, and read the reply as it's written.
-3. **See.** What each bot is on, how each project's cards stand, what goes on in the factory, and how
-   much of their Claude limits is used.
+   card, and read the reply as it's written.
+3. **See.** What the bots finished, what each is doing, what went on, and how much of their Claude
+   limits is used.
 
 Job to be done: "When a bot needs me and I'm not at my Mac, show me exactly what it asks, let me
 answer in a moment, and let me put the phone away."
 
 ## What the app must do
 
-- Have three tabs at the bottom: **Waiting**, **Projects**, **Bots** (ADR 58). Waiting has how many wait,
-  on every screen. A project is one page, its chat and then its cards. The factory's activity, what was
-  used and the settings stand behind the factory's name.
-- Give each project one Files list for the texts its bots keep there and the images/files delivered in its chat or on its cards. Source-code changes stay on the card. Each file says who made it and when; from a delivered item you can return to its message and back.
-- Show Knowledge, shared by every project, from the factory's menu, and a project's routines and use from that project's page. All are read-only; changes are asked for in the prompt.
-- Show everything that waits for the person whole on a page of its own, in Forge's words, one tap away
-  from every screen. A bot never puts an ask in its own words.
-- Show the bots as they are in the terminal, each with its pixel face, and send what's written on a
-  bot's page to the factory's chat with that bot addressed. There's no chat with a single bot.
+- **Be simple enough that anyone understands it** (Onur, 2026-12-31). Whoever holds the phone may
+  never have written code. A bot "is working", "is finished", "got stuck" or "needs you". How it
+  works stays on the Mac: no run, step, script, command, tool call, token, session or model on a
+  screen, but for an ask.
+- **Open on a list of conversations:** the lead's chat first, then the projects, then the bots,
+  each with a large face, one grey line and the time. The Mac app's sibling, after the chat app
+  whose pictures Onur gave.
+- **Have five places at the foot,** as symbols alone, the chosen one filled: **Chats**, **Waiting**, **Results**,
+  **Activity**, **Used**. Waiting has how many wait. The last three are the Mac app's pages, made
+  for a phone: before and after to slide, the timeline, the rings.
+- **Make the chat the heart:** the face of who answers over it, bubbles on both sides, a long
+  reply as several short ones, what waits for you as a card where it arose.
+- Show everything that waits for the person whole on a page of its own, in Forge's words. A row
+  of Waiting and a card in a chat open that page; neither answers. A bot never puts an ask in its
+  own words.
+- Show an ask as carefully as the Mac does: the exact command, where it runs, what the answer
+  covers, all of it, with a bot's words kept apart from Forge's. This is the one place where
+  nothing is hidden or made simpler.
+- Show the bots with their pixel faces, each with what it's doing in one plain line, and send
+  what's written on a bot's page to the factory's chat with that bot addressed. There's no chat
+  with a single bot.
+- Say that a bot works in one quiet line with its face, and let the person stop it with a plain
+  "Stop". Say what failed in one sentence, with what they can do about it.
 - Show the limits of the person's Claude subscription by name, percent and reset time, and never whose
   account it is.
-- Be simple and polished, and at home on an iPhone. Onur named the Claude app as the example:
-  quiet screens, your own words in a bubble, a bot's words as plain text, few controls.
-- Show an ask as carefully as the terminal does: the exact command, where it runs, what the answer
-  covers, all of it, with a bot's words kept apart from Forge's.
-- Send and show pictures in a chat.
 - Tell the person when a bot needs them or answered them, in a notification that names no bot and
   quotes nothing.
 - Say plainly when the Mac can't be reached, and go on showing how things stood.
@@ -57,15 +66,19 @@ answer in a moment, and let me put the phone away."
 
 ## What it must not do
 
-- No voice, no payment, no account, no sign-in.
-- No screen that sets anything up or changes the factory, except choosing the default provider and model for the current factory from Settings. That change takes effect on the next start or resume; active sessions stay unchanged. Other changes are requested from a bot or made on the Mac.
+- No payment, no account, no sign-in. Nothing is read aloud.
+- No screen that sets anything up or changes the factory. Changes are asked of a bot or made on the
+  Mac; so is choosing a model.
+- No page of runs, routines, steps or tokens. They're the Mac's.
 - No answer that keeps a rule, and no edited command. Those are the Mac's.
 - No answer that's easier to tap than the other one, and no answer from a notification or a swipe.
 - Nothing of the factory's content in a notification, on the lock screen or in the app switcher.
 
 ## Limits
 
-Project texts exist on the Mac, but their methods aren't yet allowed to phones. Bot image posting and general file delivery aren't built. Files drawings describe the intended screen, not an ability to fetch workspace files from a phone.
+A project's files and Knowledge exist on the Mac, but their methods aren't allowed to phones, so
+the phone has no page for them. A phone may read Results only from a Forge on the Mac that allows
+it; with an older one the page says so. Sending pictures isn't built.
 
 - iPhone only, upright only, iOS 27.0 and later. The Mac runs macOS.
 - Made for the latest iPhone (today the iPhone 18 Pro, 402 points wide) at the normal text size.
@@ -93,7 +106,8 @@ The person may use VoiceOver, Reduce Motion, Increase Contrast, or one thumb. So
 
 - Nothing an ask shows is ever cut. Text stays in the system's styles, so it grows with the
   person's setting; how that looks isn't worked on.
-- A state is a mark and a word, never color alone.
+- A state is a mark and a word, never color alone. On the Mac "working" is its moving mark alone in the
+  sidebar and on a board's cards, where VoiceOver and the tooltip say the word.
 - Everything that's tapped measures at least 44 by 44 points.
 - VoiceOver reads a row as one thing: its name, its state, what a tap does. A command is read as
   it's written.

@@ -156,22 +156,49 @@ struct DeskLiveTests {
         store.show([.projects, .boards, .board(project: "attic")])
         await store.settled()
         let main = try #require(store.projects.value?.first { $0.main })
-        guard case .refused(_, let why) = await store.deletion(of: main.name) else {
+        guard case .refused(_, let why) = await store.deletion(of: .project(main.name)) else {
             Issue.record("the main project can go")
             return
         }
         #expect(why.contains("the main project"))
-        guard case .goes(let what) = await store.deletion(of: "attic") else {
+        guard case .project(let what) = await store.deletion(of: .project("attic")) else {
             Issue.record("attic can't go")
             return
         }
         #expect((what.cards, what.open, what.files) == (1, 0, 0))
-        #expect(await store.delete(project: "attic") == nil)
+        #expect(await store.delete(.project("attic")) == nil)
         try await until { store.projects.value != nil && store.project("attic") == nil }
         await store.settled()
         #expect(store[board: "attic"].value == nil)
-        #expect(await store.delete(project: "attic") != nil, "it's gone already")
+        #expect(await store.delete(.project("attic")) != nil, "it's gone already")
         #expect(store.project("shop") != nil)
+    }
+
+    /// The routine `look` starts qa, and the workflow `feature` developer.
+    @Test func aBotIsDeletedUnlessSomethingNeedsIt() async throws {
+        let (session, store) = try await open()
+        defer { session.end() }
+        store.show([.bots, .projects])
+        await store.settled()
+        for (bot, says) in [
+            ("lead", "It leads the factory. Make another bot the lead first."),
+            ("qa", "The routine look names it. Ask a bot to change that first."),
+            ("developer", "The workflow feature needs it. Ask a bot to change that first."),
+        ] {
+            #expect(await store.deletion(of: .bot(bot)) == .refused(.bot(bot), why: says))
+            #expect(await store.delete(.bot(bot)) == .failed(says))
+        }
+        let look = try #require(store.looks["reviewer"])
+        guard case .bot(let what) = await store.deletion(of: .bot("reviewer")) else {
+            Issue.record("reviewer can't go")
+            return
+        }
+        #expect(what.folder == "bots/reviewer" && what.committed && !what.uncommitted)
+        #expect((what.memories, what.backups, what.cards) == (0, false, 0))
+        #expect(await store.delete(.bot("reviewer")) == nil)
+        try await until { store.bots.value?.contains { $0.id == "reviewer" } == false }
+        try await until { store.looks["reviewer"] == look }
+        #expect(await store.delete(.bot("reviewer")) == .failed("there's no bot `reviewer`"))
     }
 
     @Test func servicesAndSecretsAreRead() async throws {

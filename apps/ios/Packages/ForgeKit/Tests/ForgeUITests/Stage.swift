@@ -39,8 +39,9 @@ struct Setting {
     static let ax5 = Setting(name: "ax5", size: .accessibility5)
     static let drawn = all + [narrow, ax5]
 
-    /// How high the prompt is with one line of text.
-    var prompt: CGFloat { Fixed.prompt + Measures(size).line - Measures(.large).line }
+    /// How high a phone's prompt is with one line of text: the words, and the
+    /// buttons under them. It's 100 at the usual size.
+    var prompt: CGFloat { Fixed.prompt + 2 * Fixed.promptWords + Measures(size).line }
 
     func with(_ change: (inout Setting) -> Void) -> Setting {
         var setting = self
@@ -77,7 +78,11 @@ private struct Phone<Screen: View>: View {
                     Spacer()
                 }
                 .overlay {
-                    if let place, let title = barTitle(place, factory: session.shownFactory?.name ?? "") {
+                    // A chat has the faces of who answers there instead, which
+                    // the screen itself gives the system's bar.
+                    if let place, !place.hasItsOwnHead,
+                        let title = barTitle(place, factory: session.shownFactory?.name ?? "")
+                    {
                         BarTitleView(title: title)
                     }
                 }
@@ -92,6 +97,8 @@ private struct Phone<Screen: View>: View {
                 }
             }
             .environment(\.tabMarks, TabMarks(session.shown))
+            // As the app has it: the tabs stand at the foot of a tab's first screen.
+            .environment(\.hasTabs, place == nil)
     }
 
     private func glass(@ViewBuilder _ label: () -> some View) -> some View {
@@ -193,6 +200,18 @@ final class Stage {
         field.sizeThatFits(CGSize(width: field.frame.width, height: .greatestFiniteMagnitude)).height
     }
 
+    /// How many marks the system moves by itself.
+    var movingTiles: Int { views(TilesView.self).count }
+
+    /// Whether a click on one of them stops there, and what's under it isn't
+    /// opened.
+    var tilesTakeClicks: Bool {
+        views(TilesView.self).contains { tiles in
+            let middle = tiles.convert(CGPoint(x: tiles.bounds.midX, y: tiles.bounds.midY), to: nil)
+            return host.hitTest(host.superview?.convert(middle, from: nil) ?? middle) === tiles
+        }
+    }
+
     private func views<Kind: NSView>(_ kind: Kind.Type, in view: NSView? = nil) -> [Kind] {
         let view = view ?? host
         return ((view as? Kind).map { [$0] } ?? []) + view.subviews.flatMap { views(kind, in: $0) }
@@ -202,9 +221,15 @@ final class Stage {
 
     /// Scrolls down by so many points, or to the end. Says how far it went.
     @discardableResult
-    func scroll(by points: CGFloat = .infinity) async throws -> CGFloat {
-        // The prompt's text may scroll too: the list is the first.
-        let list = try #require(views(NSScrollView.self).first)
+    func scroll(
+        by points: CGFloat = .infinity, widerThan width: CGFloat = 0,
+        narrowerThan most: CGFloat = .infinity, listAt index: Int = 0
+    ) async throws -> CGFloat {
+        // Choose the sidebar/detail by width; a question's content and
+        // answers can then be addressed among the matching scroll views.
+        let lists = views(NSScrollView.self).filter { $0.bounds.width > width && $0.bounds.width < most }
+        try #require(lists.indices.contains(index))
+        let list = lists[index]
         let clip = list.contentView
         let start = clip.bounds.minY
         let end = {
@@ -227,6 +252,12 @@ final class Stage {
     /// told that somebody moves it. Without a finger it's told nothing, as
     /// when VoiceOver moves it. `held` is what comes before the finger is
     /// lifted.
+    /// How far the chat is scrolled from its first line.
+    func scrolled() throws -> CGFloat {
+        let list = try #require(views(NSScrollView.self).first)
+        return list.contentView.bounds.minY + list.contentInsets.top
+    }
+
     func scrollUp(
         by points: CGFloat, byFinger: Bool = true, held: () async throws -> Void = {}
     ) async throws {

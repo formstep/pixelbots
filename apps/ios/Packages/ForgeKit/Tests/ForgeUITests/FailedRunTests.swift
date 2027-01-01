@@ -25,20 +25,25 @@ import Testing
         let link = StagedLink(answers: [.runGet: Self.answer], isWriting: false)
         let demo = try await Demo(link: link)
         let whereabouts = Whereabouts()
-        whereabouts.tap(.projects)
+        whereabouts.tap(.chats)
         let stage = try await Stage(
-            PushedScreen(session: demo.session, place: .run(145), tab: .projects),
+            PushedScreen(session: demo.session, place: .run(145), tab: .chats),
             of: demo.session, setting, whereabouts, at: .run(145))
-        try await Self.check(stage, setting, "phone")
+        // The mark is in the middle of a row's lead there.
+        try await Self.check(stage, setting, "phone", lead: Space.lead + Space.m)
     }
 
-    static func check(_ stage: Stage, _ setting: Setting, _ device: String) async throws {
+    /// `lead` is how far before the words their mark begins at most.
+    static func check(
+        _ stage: Stage, _ setting: Setting, _ device: String, lead: CGFloat = Space.xl
+    ) async throws {
+        // Heard first: that waits until the run is read and drawn.
+        let heard = try await stage.heard()
         let drawn = try stage.picture()
         try drawn.keep("run-failed-\(device)-\(setting.name)")
-        let heard = try await stage.heard()
         for (words, mark, other) in [(why, Paint.failed, Paint.bad), (outside, .bad, .failed)] {
             let line = try #require(heard.first { $0.label.contains(words) }).frame
-            let start = line.offsetBy(dx: -Space.xl, dy: 0).union(line)
+            let start = line.offsetBy(dx: -lead, dy: 0).union(line)
             #expect(drawn.has(mark, in: start, setting.scheme), "\(words)")
             #expect(!drawn.has(other, in: start, setting.scheme), "\(words)")
         }

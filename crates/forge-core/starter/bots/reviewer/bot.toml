@@ -1,9 +1,0 @@
-[bot]
-id = "reviewer"
-name = "Reviewer"
-description = "Reviews every change"
-
-[permissions]
-files = { read = "always", write = "ask", delete = "never" }
-git = { read = "always", write = "never", push = "never" }
-board = { comment = "always" }

@@ -178,7 +178,7 @@ projects = "ask"                     # may propose projects, each for your yes (
 bots = "ask"                         # may propose bots and new instructions for them, each for your yes (§10.1); no "always" either
 ```
 
-The bot ID is stable; renaming changes only `name`. Unknown keys are an error, not a warning.
+The bot ID identifies its history and private data. Change it only with `forge bot rename` (§5.7), which carries those along; editing `id` or moving its folder by hand does not rename its identity. Unknown keys are an error, not a warning.
 
 ### 4.3 A factory from before projects
 
@@ -231,15 +231,15 @@ A new factory has the lead and no other bot (§13.1). The others are what a bot 
 | Bot | Job | Default permissions |
 |---|---|---|
 | **lead** | Is in every project, and answers there what names no bot (§6.1). Knows how the whole factory is (§6.1). Interviews you about requests (grill-me), writes a spec and creates cards in Ready, which start the work. Proposes projects and carries what you tell it to the cards it concerns, in any project (§10.1). Proposes bots, and new instructions for them. | ask before reading files and Git's history, propose specs, board, propose projects and bots |
-| **domain-expert** | Owns the shared vocabulary. Maps the code, interviews you, proposes glossary terms and ADRs, reviews wording on PRs. | read everything, propose to `knowledge/` |
-| **developer** | Implements cards and fixes. | files, git, project build/test commands |
-| **qa** | Runs tests, writes regression tests, drives a browser for end-to-end checks. | files, git, test commands, `forge browser` |
-| **reviewer** | Reviews every change for readability, standards, spec match and docs. | read files, read git, comment |
+| **glossary-keeper** | Keeps words and decisions clear, so everyone means the same thing. | read everything, propose to `knowledge/` |
+| **backend-developer** | Builds what runs behind the apps: the factory itself, the shell commands and the relay. | files, git, project build/test commands |
+| **tester** | Tries out finished work and adds tests so that it keeps working. | files, git, test commands, `forge browser` |
+| **code-reviewer** | Reads finished changes and says what must be fixed before they're used. | read files, read git, comment |
 | **ops** | Watches production, writes structured incident records, verifies fixes after deploy. Reports only: merging and reverting are done by forged (§9.4). | Sentry (read), board, comment |
 | **designer** | Makes HTML mocks (kept as files of the project, §10.2), checks them in a browser, reviews UI changes. | create designs, `forge browser` |
-| **retro-bot** | Looks back after finished work and proposes improvements. Never acts. | read everything, comment |
+| **process-coach** | Looks back at finished work and suggests how to work better next time. Never acts. | read everything, comment |
 
-Optional: **architect** for design reviews and a weekly architecture check.
+Optional: **architect** for design reviews and a weekly architecture check. Existing factories keep their ids until you rename them; old examples below may therefore still say `developer`, `qa`, `reviewer`, `domain-expert` or `retro-bot`. The lead talks with you, plans the work and hands it to the other bots. A factory that builds the Mac and iPhone apps calls those roles **app-developer** and **app-designer**; `designer`, where present, keeps its id.
 
 Besides these permissions, every bot reads its project's files and writes them in its work (§10.2), without a rule: what designer mocks or what a bot found out for one project can be kept there.
 
@@ -291,9 +291,11 @@ A bot saves short notes for its later runs with `save_memory`, freely, and keeps
 
 A roll call and an answer to another bot can look memories up and change none.
 
+**Deleting a bot** (§5.6) erases all its memories at once, including those already let go and those for every project. None are kept under `gone lately`, and a new bot with its id gets none of them.
+
 ### 5.4 Getting better over time
 
-- **Memories:** each bot keeps its own up, without asking you (§5.3): what you corrected, what a review found, what failed and why.
+- **Memories:** each bot keeps its own up, without asking you (§5.3): what you corrected, what a review found, what failed and why. It's told to keep what will help in later work and no record of a run, which on a card its reply already tells, and to prefer a test, a lint or a script where one would catch it, or a change to a skill of its own.
 - **Knowledge stands above them.** It's the rules and facts for every bot, in Git, and a bot only proposes a change to it. A memory is something to weigh and never a rule. With `read_knowledge` every run looks up the glossary, the decisions, the specs, the factory's skills and any bot's instructions (§5.2). Another bot's memories it can't read.
 - **Skills:** a bot may propose a change to a skill it uses. The change is shown as a diff in chat and waits for your OK, because skills are shared with the team through Git.
 - **Retros:** retro-bot writes on a card after it reaches Done or its workflow finishes: what went well, what slowed things down, numbered proposals (new skill, permission, prompt change). With your OK it invites the bots concerned to discuss. Accepting a proposal opens the matching form (`/new-skill`, `/edit-bot`); nothing changes until you confirm.
@@ -309,7 +311,28 @@ A roll call and an answer to another bot can look memories up and change none.
 - **Asking you:** a bot may ask you a question during a run (`ask_you`): what it's about, the question, up to four choices. It goes to Waiting and the run waits until you answer, with a choice or in your own words, on the Mac or on a paired phone (`docs/spec-relay.md` §7.3). At most 10 in a run, one at a time. A roll call and an answer to another bot ask you nothing. A question is no permission: only you answer it and only once, and your answer allows nothing. It holds no secret and neither does your answer, which is cleared of them first. A question from a run that read content from outside may be asked too, and says so where you answer.
 - **Requests for work** from one bot to another (an @mention written by a bot) go to Waiting, unless they are steps of a workflow. A bot is told its teammates by name, without the `@`, and that writing `@name` asks for that bot's work and puts a request in front of you, so a plain name is how it only talks about one. Written on a card, the request is asked there and, once you approve it, answered there; it never makes the run the card's own. In a roll call (§6.2) a mention is text and asks for nothing.
 
+### 5.6 Deleting a bot
+
+Only you delete a bot, on the Mac that has the factory: in the Mac app ([docs/spec-mac.md](spec-mac.md) §7) or with `forge bot delete <id>`. No bot has a tool for it, the lead can't propose it, and forged refuses both `bot.deletion` and `bot.delete` from a bot's session or a paired phone or Mac (ADR 71).
+
+- **It asks first:** "This can't be undone." The question names its folder in the factory's repository, how many memories go, how many open cards become unassigned, and the projects that go on without it. It says that committed files remain in Git's history, and warns if changes in them aren't committed. Only a yes deletes; in a script, `--yes` is that yes.
+- **What goes:** its folder, its memories in every project and for every project (those already let go too), its name in the projects' lists of bots, and what you always allowed it on this Mac. Notes waiting for it expire. The folder's removal is a change in your checkout: Forge neither commits nor pushes it.
+- **What stays:** its messages, runs, cards and commits, under its name and face. Its open cards become unassigned and start nobody; finished cards keep their assignee. A new bot with its id has none of its memories or its "always" answers.
+- **Refused, with why and what to do:** the bot that leads until another does; one named by a routine, workflow or policy until that's changed; one with a run or workflow run that isn't over, or an open ask of it or about it. A delete stops nothing. forged reads the factory's files again before deleting, checks their trust, and checks work and asks again in the transaction that deletes.
+- **Really erased:** its memories go in that transaction, then from the database's free pages and log and Forge's older backups, as for a project (§4.4). A new backup is made without them. The transaction also records the folder and local grants still to remove. A forged killed in between finishes that on opening the factory, before loading its files. Removing them is tried once; if something stays, Forge says what and why, and doesn't later remove files you may have made there yourself.
+- **A folder deleted by hand, or by a teammate's commit,** works as before: only the bot goes from the loaded team. This Mac's memories, grants and card assignments stay, and the bot gets them back if its folder returns. A delete through Forge on one Mac doesn't erase another Mac's local data.
+
 ---
+
+### 5.7 Renaming a bot
+
+Only you rename one, on the Mac with the factory: `forge bot rename <id> <new-id>`. `bot.rename` is refused from a bot's session or a paired phone or Mac. There is no bot tool and no proposal for it.
+
+- The new id must be a valid, unused bot id, not `you` or `all`. An existing bot, its earlier history or personal grants, a reserved old id, or an existing destination folder makes the name taken. Finish its queued, working or waiting runs, workflow runs and open asks first; a rename stops nothing.
+- Its memories and their scores, face, cards (open and finished), projects, notes, personal grants and individual model pin move with it. Its earlier messages and runs show the new id. Their words and Git commits are not rewritten.
+- Its folder moves, and bot references in trusted settings, policies, routines and workflows change with it, including the lead setting. Plain Markdown instructions, skills and knowledge inside the factory carry whole-id references along. Command expressions, permission rules and other namespaces such as skill ids stay unchanged. No permission is widened or lost. Linked files and files outside the factory folder, including project `AGENTS.md` files, are left alone and listed for the operator to check.
+- A new message or preview that @mentions an old id is refused with the current one; it never silently forwards work. Old ids stay reserved through later renames.
+- The exact file work is journaled before it begins. Both ids are barred from starting until it finishes. A forged killed in between completes the same plan before loading the factory. A file changed in between stops recovery instead of trusting unseen text. The file changes are yours to inspect and commit; Pixelbots never commits or pushes them.
 
 ## 6. Chat
 
@@ -532,7 +555,7 @@ There is one rule for workspaces:
 proposed → queued → running ⇄ waiting (permission · gate · budget · provider · go_on · you)
                        → completed | failed | cancelled
 proposed → rejected                  (can't be resumed; it takes a new request)
-running  → suspended                 (daemon shutting down cleanly; resumes by itself)
+running  → suspended                 (clean shutdown or factory pause; resumes when permitted)
 running  → interrupted               (daemon died; you resume or discard)
 ```
 
@@ -557,12 +580,37 @@ Workflow runs: `running · waiting_gate · waiting_you · completed · failed ·
 
 Every run has a token budget, a tool-call budget, a wall-clock limit and a per-tool timeout, from `forge.toml` and overridable per bot and per workflow step. A run that reaches a budget pauses (`waiting: budget`) and asks you whether to continue; one of a roll call (§6.2) ends. Every run can be cancelled: with Stop in the app, `forge run cancel`, or a message that's only a stop (§6.2). When the context window fills up, Claude Code compacts the session's older turns into a summary.
 
+### 7.3.1 Pause all work
+
+A person's **Pause all work** applies to one whole factory. `forge pause` sets it and
+`forge resume` lifts it (`--factory` selects the factory). It is kept in the factory's database,
+so restarting forged never lifts it. Only a person, on this Mac or a paired Mac or phone, can
+set or lift it; a bot's session, including the lead's, is refused.
+
+While paused, no run starts or resumes, regardless of its authorization or the chain that led
+to it: messages (including approved bot requests), Ready cards and their follow-ups, routines,
+workflow steps (checks included), peer questions, answered waits and Claude limit resets all wait. Queued runs
+stay queued. Existing drivers receive the same suspension signal as during an install; runs
+already waiting for an answer keep that wait. Resume takes up suspended and queued work once;
+it does not answer an ask, override a limit or resume an interrupted run.
+
+You can still write in chat and on cards. Your message and the work it asks for are saved;
+the existing system-notice row says **Everything is paused. Bots answer when you resume.**
+Cancelling work remains possible. Routine switches and the routines-only pause stay independent.
+
+`factory.work_state` exposes one value, `paused_at_ms` (null while not paused).
+`factory.pause` and `factory.resume` return that same state. Paired devices name the factory
+explicitly; writes carry their normal `request_id` and replay protection. The events
+`factory.paused` and `factory.resumed` carry this value too. The single admission function takes
+the factory's stored state and the run's project, in the transaction that claims the run;
+today it considers only the factory pause. Project pause is not implemented or on the wire.
+
 ### 7.4 Journal and resume
 
 - Before every step, Forge writes the step as **started**; after it, **finished** with its result. Large outputs go to a blob store; the model sees the first and last 16 KB plus a reference it can page through.
 - On restart, a step that was started but not finished becomes **outcome unknown**. Its result tells the model: *Forge stopped while this was running; check the state before retrying.* Side-effecting tools are never retried automatically.
 - At run start the effective configuration (bot definition, instructions, skill texts, permissions, model settings, workflow definition) is saved as a content-addressed **config snapshot**. Resuming offers the original snapshot or the current factory; the run screen shows what changed since (files the run read, factory commit).
-- Suspended runs resume by themselves. Interrupted interactive runs wait for you. Interrupted automated runs resume once by themselves if their last step was a model call or a read; otherwise they wait for you. A roll call's run (§6.2) that was going on isn't taken up again, as its answer would come too late: it has failed. One that hadn't begun starts when forged is back.
+- Suspended runs resume by themselves, unless the factory is paused (§7.3.1). Interrupted interactive runs wait for you. Interrupted automated runs resume once by themselves if their last step was a model call or a read; otherwise they wait for you. A roll call's run (§6.2) that was going on isn't taken up again, as its answer would come too late: it has failed. One that hadn't begun starts when forged is back.
 - What follows a card's run (§6.2) is decided as that run ends, in the same transaction, from the messages and runs that are stored: which of yours came after what the run had read is the event log's order. So a message at that moment, or forged stopping then, gives one run, neither none nor two. A card's interrupted run is still the card's: what you write there waits until you resume or discard it.
 
 ### 7.5 Authorization: who may start a run
@@ -628,7 +676,7 @@ The app's no has a field for your words. Those words are only the answer to that
 
 In automated runs nobody is at the keyboard: the ask goes to Waiting, you get a macOS notification, and the run waits. You get one for each finished card too, with its ask (§10.1), whoever started its work: `#80 is finished: done? Open Forge to answer.` And you get one if the work of a card that you put in Done didn't come in, or came in without your files, as nothing asks you about that card.
 
-**Whether a card is done** is asked by Forge and answered by you alone (§10.1): no bot has a tool or a command for it. It's answered `once` (done) or `deny` with what's missing in words, never kept as a rule. It comes once nobody works on the card any more, and no bot can hold it back or bring it on: what a bot says about being done changes nothing. What a bot said is shown as a message, apart from what Forge says, and the ask says so if any run on the card since your last no had read content from outside. For a card with a copy, the ask names the branch its work comes into, each check that runs first or that none does, and whether the files in your checkout change.
+**Whether a card is done** is asked by Forge and answered by you alone (§10.1): no bot has a tool or a command for it. It's answered `once` (done) or `deny` with what's missing in words, never kept as a rule. It comes once nobody works on the card any more, and no bot can hold it back or bring it on: what a bot says about being done changes nothing. What a bot said is shown as a message, apart from what Forge says, and the ask says so if any run on the card since your last no had read content from outside. For a card with a copy, the ask names the branch its work comes into, each check that runs first or that none does, and whether the files in your checkout change. A paired phone may give a signed `once` after Face ID while `forge phone answers` is on, signing the whole current ask including the outside-content mark, what didn't come in and what a yes brings in. After settling the copy, forged revalidates the signed description, holds its folder/check and copy/checkout state through acceptance, and refuses an intervening store change without accepting the yes or starting anything. Arrival still checks Git changes made outside forged. A branch whose arrival cannot be described gets no `shown` and no phone yes. A phone's no is what you write in the card's chat (`channel.post`), not `approval.resolve` with unsigned words. The phone's switch, signature, stale-ask and replay checks are those of [spec-relay.md](spec-relay.md) §6.
 
 **Whether the lead may read your code** is asked by Forge once, with a new factory (§13.1). It's answered `once` or `deny`, on the Mac only, and forged refuses any other answer, words with it, and a phone's.
 
@@ -808,9 +856,9 @@ Each change a bot makes names its run, so a routine it starts leads on from that
 
 ### 10.2 Knowledge and files
 
-**Knowledge** (ADR 55) is what all projects share, on a screen of its own (§17.2). It's grouped by what things are, not by folder: pinned; documents (the glossary, then the product and design documents); decisions; specs. The glossary, the decisions and the specs are in the factory repo, and a bot changes them only by a proposal you accept. The product and design documents are `PRODUCT.md` and `DESIGN.md` at the top of the main project's folder, if it has them: they're the only two of its files listed, by exactly these names and never through a link, and they change with a card's work. Each document shows who last committed it, in which run, and when. The app reads documents in place. To edit one by hand, open its file in the factory's folder.
+**Knowledge** (ADR 55) is what all projects share: the glossary, decisions and specs without a project. On the Mac, a project's documents are instead among its Files (the simpler design's Projects, point 5); each document stands in one place only. `PRODUCT.md` and `DESIGN.md` at the top of the main project's folder belong to that project: they're the only two of its folder's files listed, by exactly these names and never through a link, and they change with a card's work. Newly accepted brief proposals retain the proposing run's card/chat project, recorded when proposed; older specs and proposals have no recorded project and stay in Knowledge. Deleting a project clears that association: its disk documents stay on disk and return to Knowledge. No document moves on disk. `artifact.list` includes optional `project` metadata; it is organization only, not a permission. Knowledge groups its documents by pinned, documents, decisions and specs. The glossary, decisions and specs remain in the factory repo, and a bot changes them only by a proposal you accept. Each disk document shows who last committed it, in which run, and when. The app reads documents in place. To edit one by hand, open its file in the factory's folder.
 
-**A project's files** (ADR 55) are texts its bots keep for that project alone, such as an overview of websites, a plan or what was found. They aren't in Knowledge, which is what all projects share, and aren't in the project's folder: a command can't read them. You read them on the project's page (§17.2), always the newest version, and with `forge file list <project>` (`--removed` for those removed) and `forge file show <project> <name> [--version n]`, which also says which bot wrote that version, in which run and on which card, and whether the run had read untrusted content.
+**A project's kept files** (ADR 55) are texts its bots keep for that project alone, such as an overview of websites, a plan or what was found. On the Mac, Files lists these together with its disk documents above; disk documents still use `artifact.get` by id, not `file.get`, and have neither kept-file versions nor an attachment for the prompt. Grouping them changes no bot or phone read/write permissions; a paired phone still cannot call `artifact.*` or `file.*`. The kept texts aren't in Knowledge, which is what all projects share, and aren't in the project's folder: a command can't read them. You read them on the project's page (§17.2), always the newest version, and with `forge file list <project>` (`--removed` for those removed) and `forge file show <project> <name> [--version n]`, which also says which bot wrote that version, in which run and on which card, and whether the run had read untrusted content.
 - **Reading one:** the app shows its text and older versions in place. A kept file has no filesystem path. `forge file show` prints its source; a bot changes the kept file.
 - **Which runs:** a run in a chat, on a card or of a routine and a workflow's bot step read and write them without asking. A roll call, an answer to another bot and the onboarding only read, and so does a setup's run from before setups went (§6.3). A run's files are its own project's: no tool takes a project, and another project's file is refused in the words for one that isn't there. A run in the factory's chat is the main project's.
 - **Tools:** `list_kept_files`, `read_kept_file` (a long text 32 KB at a time), `write_kept_file` (the whole text, a passage and what replaces it, or an older version to put back) and `remove_kept_file`.
@@ -847,7 +895,7 @@ A lazygit-style screen for the current project: branches and worktrees (with the
 - **Words** are one line of at most 200 characters, and there are at most eight things it tried. A secret or a hidden character in one refuses the call; what's shown is cleared of the secrets known then.
 - **What it says is the bot's word.** Forge doesn't look at whether a picture shows what the words say. If the run had read untrusted content, the result is marked.
 - **One a card:** shown again, the new one takes its place. When all pictures of a factory pass 40 MB the oldest results go, never the one just shown.
-- **`result.list` and `result.picture`** are yours on this Mac. A bot's session can't call them, nor can a phone.
+- **`result.list` and `result.picture`** are yours, never a bot's session's. A paired phone may read them for an explicitly named factory: its list includes only completed runs' results on cards already in Done, not work still waiting for a yes. A picture is available for such a card or as a preview for its current pending Done ask, and only from a completed run's stored result. It is addressed by card and before/after, never by a file path or an attachment id. The phone receives bounded pieces (192 KiB of bytes per reply, 2 MiB in all) with a content hash that keeps successive pieces together; the Mac's socket keeps its existing whole-image reply ([spec-relay.md](spec-relay.md) §5.4). Result events still do not reach a phone.
 
 ---
 
@@ -945,6 +993,8 @@ A bot's name that clashes with an existing one is refused with a suggestion to r
 
 ### 14.2 Protocol
 
+`bot.deletion` and `bot.delete`, like the two project-delete calls, are local `DeskMethod`s, never a phone's `Method`. The event `bot.deleted` has only its id. `factory.list` includes deleted bots' ids and faces so historical work keeps its author when clients reconnect.
+
 JSON-RPC 2.0, newline-delimited, over a Unix socket at `~/Library/Application Support/forge/forged.sock` (mode `0600`, peer UID checked). `session.hello` exchanges protocol versions; a client that's too old or too new is told to upgrade, and `daemon.restart { drain }` lets an upgraded binary take over. Clients subscribe with `session.subscribe { topics, since_seq }`: the daemon replays from its event log and then streams live, so reconnects never lose events. Model output streams as ephemeral `run.delta` notifications. Each piece carries the number of the reply it belongs to (a run's first reply is 0, each next one more), and the reply's stored message carries the same number: a client ends a reply's stream when its message arrives, drops pieces that come after it, and never matches replies by their text. A run driven again numbers on from its last stored reply, so a stored reply's number is never given again; one that wasn't stored (cut off, or only whitespace) may be, so a client forgets a run's streams when the run stops running, and ignores its pieces until it runs again (a piece may arrive after the event that stopped its run; forged writes that a run runs again before it streams).
 
 Method groups (`group.verb`, paginated lists):
@@ -953,7 +1003,7 @@ Method groups (`group.verb`, paginated lists):
 |---|---|
 | session | hello, subscribe, ping |
 | daemon | status, restart, doctor |
-| factory | list, register, init, validate, reload, status, commit, pull, migrate, trust.list, trust.accept |
+| factory | list, register, init, validate, reload, status, commit, pull, migrate, trust.list, trust.accept; work_state, pause, resume (human-only, including paired devices, §7.3.1) |
 | project | list (each with what it's about, its bots, who answers there, how many cards are open (in Ready or later and not Done), whether something waits there, and when it was last written in or had a card come into Ready), new, change, deletion (what a delete would take, in numbers, or why it's refused), delete, env.refresh. The two for deleting are yours, on the Mac's socket only: no bot's session and no phone (§4.4) |
 | folder | list, link, unlink (this Mac's folders) |
 | channel | history, preview (what a post would start), post, share. The name is from before projects: each takes any place (§3), in a field `channel`: `all`, `shop`, `#80`. `history` still reads an old chat with a bot (`@qa`); nothing is posted to one |
@@ -961,7 +1011,7 @@ Method groups (`group.verb`, paginated lists):
 | run | propose, start, list, get, steps, cancel, resume, discard |
 | approval | list, get, resolve (with scope and an edited command, or words with a no) |
 | question | answer (a bot's question to you, with one of its choices or your words, §5.5) |
-| bot | list, get, create, update, permissions.get, permissions.set |
+| bot | list, get, create, update, permissions.get, permissions.set, deletion (what goes and what stays without it, or why it's refused), delete. The two for deleting are yours, on the Mac's socket only: no bot's session and no paired phone or Mac (§5.6) |
 | memory | list (with those that went in the last 30 days), search |
 | card | create, update, move, show (without what's written on it: `channel.history`), assign, search (and board.list) |
 | artifact | list, get, pin (the documents of Knowledge, §10.2, each asked for by its id) |
@@ -1114,17 +1164,19 @@ The apps show what you're asked to OK more strictly, since your answer covers al
 
 ## 17. The apps and the command
 
+Deleting a bot uses the Mac app or `forge bot delete <id>` (§5.6). The app's deletion shortcut and confirmation are in [spec-mac.md](spec-mac.md) §7.
+
 ### 17.1 Entry points
 
 The Mac app is Forge's window ([spec-mac.md](spec-mac.md), ADR 69). The iPhone app is specified in [spec-ios.md](spec-ios.md). Both share ForgeKit. `forge` remains the command-line client: `forge --help` lists its commands; without a command it explains how to open the Mac app and lists the commands. `forge dogfood` does the same for the development factory.
 
-The removal's inventory and Onur's answer are in [tui-to-mac.md](tui-to-mac.md). Cards #296, #297 and #298 must be in before this removal enters main.
+The removal's inventory and Onur's answer are in [tui-to-mac.md](tui-to-mac.md). Its prerequisites #296, #297 and #298 have been settled in `dogfood-run`, including the simpler app's design changes.
 
 ### 17.2 Navigation
 
-The Mac app's sidebar leads to Waiting, the factory's chat, Activity, Used, Knowledge, Settings, projects and bots. Projects have their chat, board and files; a card opens beside the board or on its own page. Bot pages show work and memories. The app specs own navigation and controls; the domain rules in this spec apply whichever client is used.
+The Mac app follows [the simpler design](design/simple/README.md): the sidebar has the lead, bots and projects. Only Chat has a prompt, addressed to the lead. A project's page shows Now, Done, Next and Files; a bot's page shows Now and its timeline. Settings holds knowledge, services, permissions, memory, routines and usage. The app specs own navigation and controls; the domain rules in this spec apply whichever client is used.
 
-Waiting shows what needs your answer and interrupted work. An ask is the same ask wherever it appears: its identity, not its position, decides what an answer covers. Warnings about untrusted content and unknown outcomes remain visible. A long proposal or command must be readable before you approve it.
+Questions stand above Chat's prompt, one at a time; the lead's sidebar count includes work that needs a look. There is no Mac Waiting page. An ask is the same ask wherever it appears: its identity, not its position, decides what an answer covers. Warnings about untrusted content and unknown outcomes remain visible. A long proposal or command must be readable before you approve it.
 
 `forge card show`, `forge run show`, `forge memory list`, `forge file show`, `forge project list` and the other commands keep their full output, including facts not drawn in the app. `forge watch` prints events as they arrive; there is no searchable event-log page.
 

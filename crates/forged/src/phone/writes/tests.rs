@@ -7,7 +7,6 @@ use forge_core::approval::{Ask, MentionAsk, Via};
 use forge_core::caller::Caller;
 use forge_core::chat::LEAD_CHAT;
 use forge_core::run::RunStatus;
-use forge_proto::method;
 use forge_store::approvals::{self, NewApproval};
 use forge_store::messages::{self, Message};
 use forge_store::runs::{self, NewRun, StartedBy};
@@ -84,6 +83,62 @@ fn post(id: &str, text: &str) -> Write {
 fn refusal(said: Result<Value, RpcError>) -> (i64, String) {
     let refused = said.expect_err("refused");
     (refused.code, refused.message)
+}
+
+#[tokio::test]
+async fn paired_devices_pause_and_resume_once_without_replaying_an_old_pause() {
+    let mac = Mac::new().await;
+    let params = json!({"factory": mac.host.id});
+    let paused = mac
+        .does(write(FIRST, method::FACTORY_PAUSE, params.clone()))
+        .await
+        .unwrap();
+    assert!(paused["paused_at_ms"].is_i64());
+    let resumed = mac
+        .begin(2, write(SECOND, method::FACTORY_RESUME, params.clone()))
+        .await
+        .unwrap()
+        .result;
+    assert!(resumed["paused_at_ms"].is_null());
+    // A phone reconnecting and retrying its old request gets the old
+    // answer, but does not pause a factory you have since resumed.
+    assert_eq!(
+        mac.does(write(FIRST, method::FACTORY_PAUSE, params))
+            .await
+            .unwrap(),
+        paused
+    );
+    assert_eq!(
+        mac.host
+            .store
+            .read(forge_store::pause::paused_at)
+            .await
+            .unwrap(),
+        None
+    );
+}
+
+#[tokio::test]
+async fn a_paired_devices_pause_calls_refuse_missing_scope_and_unknown_fields() {
+    let mac = Mac::new().await;
+    for name in [method::FACTORY_PAUSE, method::FACTORY_RESUME] {
+        for params in [
+            json!({}),
+            json!({"factory": ""}),
+            json!({"factory": mac.host.id, "project": "shop"}),
+        ] {
+            let error = mac.does(write(FIRST, name, params)).await.unwrap_err();
+            assert_eq!(error.code, code::INVALID_PARAMS);
+            assert_eq!(
+                mac.host
+                    .store
+                    .read(forge_store::pause::paused_at)
+                    .await
+                    .unwrap(),
+                None
+            );
+        }
+    }
 }
 
 #[tokio::test]

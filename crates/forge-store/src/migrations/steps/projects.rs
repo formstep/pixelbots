@@ -2,7 +2,7 @@
 //! chats, files and cards, each card's copy and its way in, and what you're
 //! asked and told about those.
 
-pub(super) const STEPS: [&str; 24] = [
+pub(super) const STEPS: [&str; 28] = [
     // 40: a card is a place to write in (ADR 46), so each has its row in
     // `channels`, and what was a comment on it is a message there. The log's
     // `card.commented` goes with the table: the message says the same. A
@@ -461,5 +461,33 @@ pub(super) const STEPS: [&str; 24] = [
         CHECK (gone IN ('replaced', 'dropped', 'made_room', 'deleted', 'earlier_bot', 'faded'));
     UPDATE memories SET gone = gone_before;
     ALTER TABLE memories DROP COLUMN gone_before;
+    ",
+    // 64: a bot you deleted (ADR 71) keeps its face on what it said and did.
+    // One whose files forged is still to remove is in `bots_leaving`, so one
+    // that was killed before it had goes on when it's started.
+    r"
+    ALTER TABLE bot_faces ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1));
+    CREATE TABLE bots_leaving (
+        bot    TEXT PRIMARY KEY,
+        folder TEXT NOT NULL              -- in the factory: `bots/reviewer`
+    ) WITHOUT ROWID;
+    ",
+    // 65: a person's factory-wide pause survives daemon restarts.
+    r"
+    CREATE TABLE factory_pause (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        paused_at INTEGER NOT NULL
+    );
+    ",
+    // 66: ownership is kept for new brief proposals only. Older specs stay
+    // factory knowledge; deleting a project leaves its disk documents there.
+    r"
+    ALTER TABLE proposals ADD COLUMN project TEXT REFERENCES projects(name) ON DELETE SET NULL;
+    ALTER TABLE artifacts ADD COLUMN project TEXT REFERENCES projects(name) ON DELETE SET NULL;
+    ",
+    // 67: old bot names stay reserved; a rename's file work survives a crash.
+    r"
+    CREATE TABLE renamed_bots (old TEXT PRIMARY KEY, bot TEXT NOT NULL) WITHOUT ROWID;
+    CREATE TABLE bot_rename_pending (id INTEGER PRIMARY KEY CHECK (id = 1), plan TEXT NOT NULL);
     ",
 ];

@@ -11,6 +11,8 @@ mod chaos;
 mod copies;
 #[path = "survives_kill/deleting.rs"]
 mod deleting;
+#[path = "survives_kill/deleting_bots.rs"]
+mod deleting_bots;
 #[path = "survives_kill/done.rs"]
 mod done;
 #[path = "survives_kill/findings.rs"]

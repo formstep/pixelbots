@@ -113,7 +113,7 @@ fn the_lead_is_told_how_a_new_factorys_first_conversation_goes() {
 /// which it asks you each time unless you keep your answer (ADR 15, ADR
 /// 38). No starter bot writes in the factory's folder by a brief (ADR 19),
 /// carries an MCP rule (a server the factory lacks refuses the bot) or a
-/// secret. Only domain-expert proposes glossary terms and decisions, as
+/// secret. Only glossary-keeper proposes glossary terms and decisions, as
 /// spec §5 gives it "propose to `knowledge/`" (ADR 24), and each proposal
 /// waits for you.
 #[test]
@@ -142,7 +142,7 @@ fn only_lead_changes_and_readies_cards_and_no_starter_bot_holds_a_secret() {
         };
         assert_eq!((p.projects, p.bots), proposes, "{id}");
         assert_eq!(p.board.propose_brief, None, "{id}");
-        let knowledge = (*id == "domain-expert").then_some(Mode::Ask);
+        let knowledge = (*id == "glossary-keeper").then_some(Mode::Ask);
         assert_eq!(
             (p.board.propose_glossary_term, p.board.propose_adr),
             (knowledge, knowledge),

@@ -7,32 +7,51 @@ import SwiftUI
 
 /// What the bots finished, each as its bot shows it: the last first.
 struct DeskResults: View {
+    let session: Session
     let store: FactoryStore
+    let project: String
 
-    @State private var way = Way.both
+    @Environment(\.deskDestination) private var destination
+    @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
         let results = store.shelf.results
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.xxxl) {
-                DeskLoaded(results) { store.retry([.results]) } content: { results in
+                DeskLoaded(results) { store.retry([.results]) } content: { all in
+                    let results = all.filter { $0.project == project }
                     if results.isEmpty {
                         EmptyLine("When a bot finishes something you can see, it shows you here how it was and how it is.")
                     }
-                    ForEach(results, id: \.card) { ResultView(store: store, result: $0) }
+                    let finished = results.filter { store[card: $0.card].value?.card.isDone == true }
+                        .sorted { ($0.atMs, $0.card) > ($1.atMs, $1.card) }
+                    ForEach(finished, id: \.card) { ResultView(store: store, result: $0, moment: session.moment) }
+                    ForEach(results, id: \.card) { result in
+                        if let problem = store[card: result.card].problem {
+                            FailureLine(words: flowing(problem)) { store.retry([.card(result.card)]) }
+                        }
+                    }
+                    if finished.isEmpty, !results.isEmpty, results.allSatisfy({ store[card: $0.card].value != nil }) {
+                        EmptyLine("Finished work appears here once you say it is done.")
+                    }
                 }
             }
-            .padding(.horizontal, Space.l)
+            .padding(.horizontal, Space.margin)
+            .padding(.top, Space.xxl)
             .padding(.bottom, Space.xxl)
         }
-        .environment(\.way, way)
-        .onDesk("Results", wide: Desk.results) {
-            // Once for all of them.
-            if results.value?.contains(where: { $0.has(.before) && $0.has(.after) }) == true {
-                WayPicker(way: $way)
+        .onDesk("", wide: Desk.results, saysName: false) {
+            if whereabouts.open[whereabouts.tab]?.isEmpty ?? true {
+                HStack {
+                    Button { destination.does(.project(project)) } label: {
+                        Label { Text(verbatim: inALine(project)) } icon: { Symbol.back.drawn(Desk.icon) }
+                    }
+                    .buttonStyle(AnswerStyle(isQuiet: true))
+                    Spacer()
+                }
             }
         }
-        .modifier(KeptUp(store: store, needs: [.bots, .results]))
+        .modifier(KeptUp(store: store, needs: Set((results.value ?? []).filter { $0.project == project }.map { Need.card($0.card) }).union([.bots, .results])))
     }
 }
 
@@ -40,29 +59,25 @@ struct DeskResults: View {
 private struct ResultView: View {
     let store: FactoryStore
     let result: ResultInfo
+    let moment: Moment
 
     @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            HStack(alignment: .bottom, spacing: Space.l) {
+            Button { whereabouts.push(.card(result.card)) } label: {
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    HStack(spacing: Space.s) {
-                        FaceView(look: store.looks[result.bot], pixel: Pixel.name)
-                        Text(verbatim: "\(inALine(result.bot)) shows \(inALine(result.title))")
-                            .type(.subheadline)
-                            .foregroundStyle(Paint.muted)
-                    }
-                    Text(verbatim: inALine(result.words))
-                        .type(.title2)
-                        .foregroundStyle(Paint.text)
+                    Text(verbatim: inALine(result.words)).type(.title2).foregroundStyle(Paint.text)
+                    Text(verbatim: result.caption(at: moment)).type(.footnote).foregroundStyle(Paint.muted)
                 }
-                Spacer(minLength: 0)
-                Button("Open card") { whereabouts.push(.card(result.card)) }
-                    .buttonStyle(AnswerStyle())
-                    .help(Text(verbatim: "#\(result.card)"))
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
             }
-            ResultShown(store: store, result: result)
+            .buttonStyle(.plain)
+            .hovered()
+            if result.tainted { DeskOutside() }
+            if result.has(.after) { DeskResultPictures(store: store, result: result) }
         }
     }
 }
@@ -74,7 +89,7 @@ private struct ResultShown: View {
 
     var body: some View {
         if result.tainted { DeskOutside() }
-        if result.has(.after) { ResultPictures(store: store, result: result) }
+        if result.has(.after) { DeskResultPictures(store: store, result: result) }
         if !result.tried.isEmpty {
             Tried(bot: inALine(result.bot), tried: result.tried)
         }
@@ -121,9 +136,10 @@ struct DeskAskedResult: View {
 }
 
 /// The pictures of a result, asked for once it comes into view.
-private struct ResultPictures: View {
+struct DeskResultPictures: View {
     let store: FactoryStore
     let result: ResultInfo
+    var pictureWidth: CGFloat = Desk.resultPicture
 
     @State private var before: NSImage?
     @State private var after: NSImage?
@@ -139,15 +155,16 @@ private struct ResultPictures: View {
             if let problem = data(.after)?.problem ?? data(.before)?.problem {
                 EmptyLine("\(problem)")
             } else if let after, let before {
-                Compared(before: before, after: after)
+                Compared(before: before, after: after, pictureWidth: pictureWidth)
             } else if let after, !result.has(.before) {
-                Single(picture: after)
+                Single(picture: after, pictureWidth: pictureWidth)
             } else if isUnreadable {
                 EmptyLine("The picture can't be shown.")
             } else {
                 RoundedRectangle(cornerRadius: Corner.box)
                     .fill(Paint.raised)
                     .aspectRatio(Desk.picture, contentMode: .fit)
+                    .frame(maxWidth: pictureWidth)
                     .accessibilityLabel(Text("The picture is on its way"))
             }
         }
@@ -232,56 +249,20 @@ private struct Tried: View {
     }
 }
 
-/// How before and after stand to each other.
-private enum Way: LocalizedStringKey, CaseIterable {
-    case both = "Side by side"
-    case slide = "Slide"
-}
-
-extension EnvironmentValues {
-    /// None where each result has a choice of its own.
-    @Entry fileprivate var way: Way?
-}
-
-private struct WayPicker: View {
-    @Binding var way: Way
-
-    var body: some View {
-        Picker("Show", selection: $way) {
-            ForEach(Way.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-    }
-}
-
-/// Before and after: beside each other, or with a line you move between
-/// them. A click on either fills the window with it.
+/// Before and after, beside each other. A click on either fills the window
+/// with it.
 private struct Compared: View {
     let before: NSImage
     let after: NSImage
+    let pictureWidth: CGFloat
 
-    @State private var own = Way.both
-    @Environment(\.way) private var its
     @Environment(\.enlarge) private var enlarge
-    @Environment(\.accessibilityReduceMotion) private var isStill
 
     var body: some View {
-        let way = its ?? own
-        VStack(alignment: .leading, spacing: Space.l) {
-            if its == nil { WayPicker(way: $own) }
-            switch way {
-            case .both:
-                HStack(alignment: .top, spacing: Space.l) {
-                    named("Before", before, isBefore: true)
-                    named("After", after, isBefore: false)
-                }
-            case .slide:
-                Slid(before: before, after: after)
-            }
+        HStack(alignment: .top, spacing: Space.l) {
+            named("Before", before, isBefore: true)
+            named("After", after, isBefore: false)
         }
-        .animation(isStill ? nil : Motion.fade, value: way)
     }
 
     private func named(
@@ -289,13 +270,13 @@ private struct Compared: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: Space.s) {
             Text(name)
-                .type(.subheadlineSemibold)
-                .foregroundStyle(Paint.text)
+                .type(.footnote)
+                .foregroundStyle(Paint.muted)
                 .accessibilityHidden(true)
             Button {
                 enlarge.does(Enlarged(before: before, after: after, isBefore: isBefore))
             } label: {
-                Framed(picture: picture)
+                Framed(picture: picture, pictureWidth: pictureWidth)
             }
             .buttonStyle(.plain)
             .hovered(Corner.box + Space.xs, wider: Space.xs)
@@ -309,12 +290,13 @@ private struct Compared: View {
 /// The picture of something that wasn't there before.
 private struct Single: View {
     let picture: NSImage
+    let pictureWidth: CGFloat
 
     @Environment(\.enlarge) private var enlarge
 
     var body: some View {
         Button { enlarge.does(Enlarged(before: nil, after: picture, isBefore: false)) } label: {
-            Framed(picture: picture)
+            Framed(picture: picture, pictureWidth: pictureWidth)
         }
         .buttonStyle(.plain)
         .hovered(Corner.box + Space.xs, wider: Space.xs)
@@ -324,15 +306,18 @@ private struct Single: View {
     }
 }
 
-/// A picture as wide as it may be, with an edge, since it can be as dark as
-/// the page.
+/// A picture as large as there's room for, and never so high that a result
+/// doesn't fit in the window: a click shows it large. It has an edge, since it
+/// can be as dark as the page.
 private struct Framed: View {
     let picture: NSImage
+    let pictureWidth: CGFloat
 
     var body: some View {
         Image(nsImage: picture)
             .resizable()
             .scaledToFit()
+            .frame(maxWidth: min(pictureWidth, picture.widest))
             .clipShape(.rect(cornerRadius: Corner.box))
             .overlay {
                 RoundedRectangle(cornerRadius: Corner.box)
@@ -341,65 +326,11 @@ private struct Framed: View {
     }
 }
 
-/// How it was on the left of a line and how it is on its right.
-private struct Slid: View {
-    let before: NSImage
-    let after: NSImage
-
-    /// How much of the width shows how it was.
-    @State private var share = 0.5
-    @State private var wide: CGFloat = 0
-
-    private static let step = 0.1
-
-    var body: some View {
-        VStack(spacing: Space.s) {
-            HStack {
-                Text("Before")
-                Spacer()
-                Text("After")
-            }
-            .type(.subheadlineSemibold)
-            .foregroundStyle(Paint.text)
-            Framed(picture: after)
-                .overlay {
-                    Framed(picture: before)
-                        .mask(alignment: .leading) { Rectangle().scale(x: share, anchor: .leading) }
-                }
-                .overlay(alignment: .leading) { line }
-                .contentShape(.rect)
-                .gesture(
-                    DragGesture(minimumDistance: 0).onChanged { drag in
-                        share = min(1, max(0, drag.location.x / max(wide, 1)))
-                    })
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide = $0 }
-        }
-        .accessibilityElement()
-        .accessibilityLabel(Text("Before and after"))
-        .accessibilityValue(Text(share, format: .percent.precision(.fractionLength(0))))
-        .accessibilityAdjustableAction { way in
-            share = min(1, max(0, share + (way == .increment ? Self.step : -Self.step)))
-        }
-    }
-
-    /// Dark in a light edge, so it shows on any picture.
-    private var line: some View {
-        Rectangle()
-            .fill(Paint.onAccent)
-            .frame(width: Desk.divide)
-            .padding(.horizontal, Space.hair)
-            .background(Paint.accentFill)
-            .overlay {
-                Image(systemName: "arrow.left.and.right")
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Paint.onAccent)
-                    .frame(width: Desk.knob, height: Desk.knob)
-                    .background(Paint.accentFill, in: .circle)
-                    .shadow(radius: Desk.divide)
-                    .fixedSize()
-            }
-            .offset(x: wide * share - Desk.divide / 2 - Space.hair)
-            .pointerStyle(.columnResize)
+extension NSImage {
+    /// How wide it may be: no higher than a result's pictures are, and no
+    /// larger than it is.
+    fileprivate var widest: CGFloat {
+        size.height > 0 ? min(size.width, size.width / size.height * Desk.pictureHigh) : 0
     }
 }
 #endif

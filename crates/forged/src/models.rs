@@ -71,6 +71,36 @@ pub async fn choice(daemon: &Daemon, id: &str, change: Option<&str>) -> io::Resu
     .map_err(io::Error::other)?
 }
 
+/// Refuse merging a rename with an existing personal model pin.
+pub async fn unused_bot(daemon: &Daemon, factory: &str, bot: &str) -> io::Result<()> {
+    let path = daemon.cfg.data_dir.join(format!("model-{factory}@{bot}"));
+    match tokio::fs::symlink_metadata(path).await {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+        Ok(_) => Err(io::Error::other(
+            "the new bot id already has a model pin; choose another name",
+        )),
+    }
+}
+
+/// Move an individual model pin with its bot; retrying after a crash is a
+/// no-op. The destination was checked before the rename journal was made.
+pub async fn rename_bot(daemon: &Daemon, factory: &str, old: &str, new: &str) -> io::Result<()> {
+    let old = daemon.cfg.data_dir.join(format!("model-{factory}@{old}"));
+    let new = daemon.cfg.data_dir.join(format!("model-{factory}@{new}"));
+    match tokio::fs::symlink_metadata(&old).await {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+        Ok(metadata) if metadata.is_file() => {
+            if tokio::fs::symlink_metadata(&new).await.is_ok() {
+                return Err(io::Error::other("the new bot id already has a model pin"));
+            }
+            tokio::fs::rename(old, new).await
+        }
+        Ok(_) => Err(io::Error::other("the bot model pin isn't a plain file")),
+    }
+}
+
 /// The provider remains a factory decision. A pin for a different provider
 /// sleeps until the operator switches back. Both ids are validated slugs,
 /// so the separator cannot collide with a factory or another bot.

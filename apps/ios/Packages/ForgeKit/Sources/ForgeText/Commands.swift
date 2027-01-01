@@ -61,7 +61,7 @@ public enum Command: String, CaseIterable, Hashable, Sendable {
         case .pause: "Bots start nothing by themselves until you resume"
         case .resume: "Bots may start things by themselves again"
         case .putBack: "Bring back files a git command threw away"
-        case .about: "Which Forge this is, and whether all is well with it"
+        case .about: "Which Pixelbots this is, and whether all is well with it"
         }
     }
 }
@@ -166,18 +166,36 @@ public enum Offer: Hashable, Sendable {
     /// A bot after `@`, or after a command that takes one.
     case bot(String)
     case project(String)
+    case reference(Reference)
 }
 
-/// The list over the prompt while you type `/` or `@`.
+/// The list over the prompt while you type `/`, `@` or `#`.
 public struct Offers: Hashable, Sendable {
     public var items: [Offer]
+    public var isReference: Bool {
+        if case .reference = items.first { true } else { false }
+    }
     /// The text before the word that's being typed.
     private var before: String
 
     /// None where nothing fits. `isHere` is whether forged is on this Mac.
-    public init?(for text: String, bots: [String], projects: [String], isHere: Bool = true) {
+    public init?(
+        for text: String, bots: [String], projects: [String], cards: [CardInfo] = [], isHere: Bool = true
+    ) {
         let word = String(text.reversed().prefix { !$0.isWhitespace }.reversed())
         before = String(text.dropLast(word.count))
+        if word.first != "@", let hash = text.lastIndex(of: "#"),
+            hash == text.startIndex || text[text.index(before: hash)].isWhitespace
+        {
+            let query = text[text.index(after: hash)...].lowercased()
+            before = String(text[..<hash])
+            items = projects.filter { query.isEmpty || $0.lowercased().contains(query) }.map { .reference(.project($0)) }
+            items += cards.sorted { $0.number > $1.number }.filter {
+                query.isEmpty || String($0.number).contains(query) || $0.title.lowercased().contains(query)
+            }.map { .reference(.card($0.number)) }
+            if items.isEmpty { return nil }
+            return
+        }
         if text.first == "/" {
             guard let space = text.firstIndex(where: \.isWhitespace) else {
                 items = Self.commands(word.dropFirst().lowercased())
@@ -209,9 +227,10 @@ public struct Offers: Hashable, Sendable {
     public func text(taking offer: Offer) -> String {
         switch offer {
         case .command(let command):
-            "/\(command.rawValue)" + (command.takes == .nothing ? "" : " ")
-        case .bot(let bot): "\(before)@\(bot) "
-        case .project(let project): "\(before)\(project)"
+            return "/\(command.rawValue)" + (command.takes == .nothing ? "" : " ")
+        case .bot(let bot): return "\(before)@\(bot) "
+        case .project(let project): return "\(before)\(project)"
+        case .reference(let reference): return "\(before)\(reference.written) "
         }
     }
 

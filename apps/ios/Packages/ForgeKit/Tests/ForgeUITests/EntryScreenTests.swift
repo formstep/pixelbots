@@ -130,7 +130,7 @@ final class StagedKeeper: MacKeeper {
         let heard = try await draw(entry, "welcome")
         #expect(
             heard.map(\.label) == [
-                "Forge", "Your bots, from your phone",
+                "Pixelbots", "Your bots, from your phone",
                 "On your Mac, open Settings in Forge and press Pair. Then scan the code it shows.",
                 "Scan the code", "Paste the code", Self.fine,
             ])
@@ -302,19 +302,17 @@ final class StagedKeeper: MacKeeper {
 
     // MARK: The start
 
-    @Test func nothingShowsUntilTheKeysAreReadAndThenTheMark() async throws {
-        #expect(EnvironmentValues().skeletonPause == .milliseconds(400))
+    /// As the launch screen before it, so nothing jumps.
+    @Test func theMarkStandsUntilTheKeysAreRead() async throws {
         let entry = try await entry(StagedKeeper(.waits))
         for setting in Self.settings {
-            let early = setting.with { $0.pause = .seconds(3_600) }
-            let whole = CGRect(origin: .zero, size: setting.screen)
-            let before = try await stage(entry, early).picture()
-            #expect(before.isOnly(.canvas, in: whole, setting.scheme))
-            let late = try await stage(entry, setting).picture()
-            let middle = whole.insetBy(
-                dx: (whole.width - Fixed.diamond) / 2, dy: (whole.height - Fixed.diamond) / 2)
-            #expect(late.has(.accentFill, in: middle, setting.scheme))
-            try late.keep("start-\(setting.name)")
+            let picture = try await stage(entry, setting).picture()
+            let middle = CGRect(origin: .zero, size: setting.screen).insetBy(
+                dx: setting.screen.width / 2 - Fixed.markPixel * 6,
+                dy: setting.screen.height / 2 - Fixed.markPixel * 6)
+            #expect(picture.has(.accentFill, in: middle, setting.scheme))
+            #expect(picture.has(.good, in: middle, setting.scheme))
+            try picture.keep("start-\(setting.name)")
         }
     }
 

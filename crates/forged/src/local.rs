@@ -325,6 +325,21 @@ impl Local {
         })
     }
 
+    /// Move a bot's personal grants, unchanged. Retrying after a crash is
+    /// harmless; another identity's grants are never merged into these.
+    pub fn rename_bot(&self, old: &Slug, new: &Slug) -> anyhow::Result<()> {
+        self.update(|state| {
+            if let Some(grants) = state.grants.remove(old) {
+                anyhow::ensure!(
+                    !state.grants.contains_key(new),
+                    "`{new}` already has personal grants; choose another name"
+                );
+                state.grants.insert(new.clone(), grants);
+            }
+            Ok(())
+        })
+    }
+
     /// Drop every personal grant for the bots with these `ids`, as Forge
     /// makes new ones with them.
     pub fn forget_grants(&self, ids: &[String]) -> anyhow::Result<()> {
@@ -579,6 +594,27 @@ mod tests {
             refused.contains("a grant for developer is invalid"),
             "{refused}"
         );
+    }
+
+    #[test]
+    fn renaming_moves_grants_exactly_and_never_combines_identities() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = open(dir.path());
+        let (old, new) = (slug("developer"), slug("backend-developer"));
+        let grant = Grant::Command {
+            rule: "cargo test …".into(),
+            mode: forge_core::permissions::Mode::Always,
+        };
+        local.grant(&old, grant.clone()).unwrap();
+        local.grant(&new, grant.clone()).unwrap();
+        local.rename_bot(&old, &new).unwrap_err();
+        assert_eq!(local.grants(&old), std::slice::from_ref(&grant));
+        local.forget_grants(&[new.to_string()]).unwrap();
+        local.rename_bot(&old, &new).unwrap();
+        let again = open(dir.path());
+        again.rename_bot(&old, &new).unwrap();
+        assert!(again.grants(&old).is_empty());
+        assert_eq!(again.grants(&new), [grant]);
     }
 
     #[test]

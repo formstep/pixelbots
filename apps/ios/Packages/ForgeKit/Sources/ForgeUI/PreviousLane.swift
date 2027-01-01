@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The clear, reserved lane. Fading a positional button never collapses it;
-/// recovery remains usable even when there is no room to read a message.
+/// recovery remains usable even when there is no room to read a message. On a
+/// phone the messages pass behind it, and what stands in it is on glass.
 struct PreviousLane: View {
     let state: PreviousMessage.State
     let showsButton: Bool
@@ -9,11 +10,14 @@ struct PreviousLane: View {
     let isAway: Bool
     let find: () -> Void
 
+    @Environment(\.isDesk) private var isDesk
+
     var body: some View {
         VStack(spacing: Space.s) {
             switch state {
             case .failed(let words):
                 FailureLine(words: words, retryLabel: "Try finding your previous message again", retry: find)
+                    .pinned()
             case .none:
                 note
             case .more:
@@ -27,14 +31,23 @@ struct PreviousLane: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: Space.tap)
-        .padding(.bottom, Space.m)
+        // On a phone it floats close under the bar.
+        .padding(.bottom, isDesk ? Space.m : Space.s)
     }
 
-    private var note: some View {
-        Text(verbatim: state.words ?? "")
+    @ViewBuilder private var note: some View {
+        let words = Text(verbatim: state.words ?? "")
             .type(.footnote)
             .foregroundStyle(Paint.muted)
             .fixedSize(horizontal: false, vertical: true)
+        if isDesk {
+            words
+        } else {
+            words
+                .padding(.horizontal, Space.l)
+                .padding(.vertical, Space.s)
+                .floating(isPressed: false)
+        }
     }
 
     private func jump(_ words: LocalizedStringKey, label: LocalizedStringKey) -> some View {
@@ -56,7 +69,7 @@ struct PreviousLane: View {
             .padding(.horizontal, Space.l)
             .padding(.vertical, Space.m)
             .frame(minWidth: Space.tap, minHeight: Space.tap)
-            .background(Paint.raised, in: .capsule)
+            .floating()
             .lighterWhenOver()
             .contentShape(.capsule)
         }

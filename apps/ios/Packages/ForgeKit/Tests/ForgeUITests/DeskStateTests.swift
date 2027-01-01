@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import ForgeDemo
+import ForgeText
 import Foundation
 import SwiftUI
 import Synchronization
@@ -78,11 +79,11 @@ import Testing
     private nonisolated static let window = Setting(
         name: "desk", screen: CGSize(width: 1_180, height: 780), foot: 0, head: 0)
     private nonisolated static let places = [
-        "chat", "waiting", "results", "activity", "used", "knowledge", "settings", "board:shop", "files:shop",
-        "bot:developer", "memory:developer", "about:developer", "routine:nightly-e2e",
+        "chat", "waiting", "done:shop", "bots", "used", "knowledge", "settings", "project:shop", "files:shop",
+        "bot:backend-developer", "memory:backend-developer", "about:backend-developer",
     ]
 
-    private func stage(_ place: String, _ link: Changed, _ setting: Setting = window) async throws
+    private func stage(_ place: String, _ link: any DeskLink, _ setting: Setting = window) async throws
         -> (Stage, Session)
     {
         let session = Session(link: link, clock: .demo(), grace: .zero)
@@ -129,8 +130,8 @@ import Testing
     /// What a page is made of, by its place.
     private nonisolated static let reads = [
         "waiting": "approval.list", "knowledge": "artifact.list", "files:shop": "file.list",
-        "memory:developer": "memory.list", "about:developer": "bot.about", "board:shop": "board.show", "settings": "settings.get",
-        "activity": "run.list", "results": "result.list",
+        "memory:backend-developer": "memory.list", "about:backend-developer": "bot.about", "project:shop": "board.show", "settings": "settings.get",
+        "bots": "run.list", "done:shop": "result.list",
     ]
 
     @Test(arguments: reads.keys.sorted()) func whatCantBeReadSaysWhyAndIsTriedAgain(_ place: String) async throws {
@@ -147,30 +148,64 @@ import Testing
     }
 
     private nonisolated static let empties = [
-        "waiting": ("approval.list", "[]", "Nothing waits for you"),
+        "waiting": ("approval.list", "[]", "Shall I make it"),
         "knowledge": ("artifact.list", "[]", "Nothing is written down yet"),
         "files:shop": ("file.list", "[]", "What the bots write for this project"),
-        "memory:developer": ("memory.list", #"{"memories": [], "gone": [], "count": 0, "max": 200}"#, "hasn't noted anything yet"),
-        "about:developer": ("bot.about", #"{"told": "", "skills": [], "rules": [], "policies": []}"#, "Nothing of its own"),
-        "results": ("result.list", "[]", "When a bot finishes something you can see"),
-        "activity": ("run.list", "[]", "Nothing has happened yet"),
+        "memory:backend-developer": ("memory.list", #"{"memories": [], "gone": [], "count": 0, "max": 200}"#, "hasn't noted anything yet"),
+        "about:backend-developer": ("bot.about", #"{"told": "", "skills": [], "rules": [], "policies": []}"#, "Nothing of its own"),
+        "done:shop": ("result.list", "[]", "When a bot finishes something you can see"),
+        "bots": ("run.list", "[]", "Nothing has happened yet"),
     ]
 
     @Test(arguments: empties.keys.sorted()) func anEmptyPageSaysWhatWillStandThere(_ place: String) async throws {
         let (method, answer, words) = try #require(Self.empties[place])
-        let (stage, _) = try await stage(place, Changed(answers: [method: answer]))
+        var answers = place == "bots" ? [method: answer, "approval.list": "[]"] : [method: answer]
+        if place == "files:shop" { answers["artifact.list"] = "[]" }
+        let (stage, _) = try await stage(place, Changed(answers: answers))
         try keep(stage, "empty", place)
         #expect(try await stage.heard().contains { $0.label.contains(words) })
+    }
+
+    @Test func projectDocumentsAreFilesAndNotFactoryKnowledge() async throws {
+        let (files, _) = try await stage("files:shop", Changed(answers: ["file.list": "[]"]))
+        var heard = try await files.heard()
+        #expect(heard.contains { $0.role == "AXButton" && $0.label.contains("Product") })
+        #expect(heard.contains { $0.role == "AXButton" && $0.label.contains("Gift cards") })
+        #expect(!heard.contains { $0.label == "Glossary" })
+        let product = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("Product") })
+        product.press()
+        // The document is read only once it's chosen, which may take a moment.
+        for _ in 0..<40 {
+            heard = try await files.heard()
+            if heard.contains(where: { $0.label.contains("Small shops sell with it") }) { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(heard.contains { $0.label.contains("Small shops sell with it") })
+        #expect(!heard.contains { $0.label.contains("Version ") })
+
+        let (knowledge, _) = try await stage("knowledge", Changed())
+        let factory = try await knowledge.heard()
+        #expect(factory.contains { $0.label == "Glossary" })
+        #expect(!factory.contains { $0.role == "AXButton" && $0.label.contains("Product") })
+        #expect(!factory.contains { $0.role == "AXButton" && $0.label.contains("Gift cards") })
+
+        let (project, _) = try await stage("project:shop", Changed())
+        // Files follows Now, Done and Next, below this window's first screen.
+        try await project.scroll(widerThan: Desk.sidebar.most)
+        let all = try #require(try await project.heard().first { $0.role == "AXButton" && $0.label == "Files, all 7" })
+        all.press()
+        try await project.settle()
+        #expect(try await project.heard().contains { $0.role == "AXButton" && $0.label.contains("Product") })
     }
 
     /// Nobody asks for a run that Forge stopped under, so it would wait unseen.
     @Test(arguments: [ColorScheme.dark, .light])
     func aRunThatWasCutOffWaitsForYou(_ scheme: ColorScheme) async throws {
         let runs = """
-            [{"number": 7, "id": "r7", "bot": "qa", "channel": "#85", "status": "interrupted",
+            [{"number": 7, "id": "r7", "bot": "tester", "channel": "#85", "status": "interrupted",
               "standing": "interrupted", "created_at_ms": 1798108260000, "updated_at_ms": 1798108300000,
               "card": 85, "card_title": "Check the file in Excel"},
-             {"number": 8, "id": "r8", "bot": "developer", "channel": "#83", "status": "waiting",
+             {"number": 8, "id": "r8", "bot": "backend-developer", "channel": "#83", "status": "waiting",
               "standing": "can_go_on", "created_at_ms": 1798108260000, "updated_at_ms": 1798108400000,
               "card": 83, "card_title": "Semicolons, not commas"}]
             """
@@ -179,11 +214,11 @@ import Testing
         #expect(session.shown?.waiting == 2)
         try keep(stage, "left-\(scheme)", "waiting")
         let heard = try await stage.heard()
-        #expect(heard.contains { $0.label.contains("qa was interrupted") })
+        #expect(heard.contains { $0.label.contains("tester was interrupted") })
         for button in ["Go on", "Give it up…", "See what it did", "Open card"] {
             #expect(heard.contains { $0.role == "AXButton" && $0.label == button }, "\(button)")
         }
-        try #require(heard.first { $0.role == "AXButton" && $0.label.contains("developer can go on") }).press()
+        try #require(heard.first { $0.role == "AXButton" && $0.label == "Next question" }).press()
         try await stage.settle()
         #expect(try await stage.heard().contains { $0.label.contains("The limit has reset") })
     }
@@ -269,26 +304,6 @@ import Testing
         #expect(!heard.contains { $0.label.contains("read your code") })
     }
 
-    /// What stands beside a board, which only a window on the screen shows.
-    @Test func aCardBesideItsBoardGoesAwayOrOpensWhole() async throws {
-        let demo = try await Demo()
-        let whereabouts = Whereabouts()
-        var closed = 0
-        let stage = try await Stage(
-            DeskCardBeside(session: demo.session, store: demo.store, number: 83) { closed += 1 }
-                .environment(\.isDesk, true),
-            of: demo.session,
-            Self.window.with { $0.screen = CGSize(width: Desk.beside.ideal, height: 780) }, whereabouts)
-        try await until { demo.store[card: 83].value != nil }
-        try await stage.settle()
-        try keep(stage, "beside", "card:83")
-        let heard = try await stage.heard()
-        try #require(heard.first { $0.label == "Open as a page" }).press()
-        #expect(whereabouts.open[whereabouts.tab]?.last == .card(83))
-        try #require(heard.first { $0.label == "Close" }).press()
-        #expect(closed == 1)
-    }
-
     /// A coarse screen shows each line too, not every other one.
     @Test(arguments: [1, 2]) func aLineStandsBetweenTwoRowsOnAnyScreen(_ scale: Int) throws {
         let rows = Ruled { ForEach(0..<6) { _ in Color.clear.frame(height: 41) } }
@@ -299,16 +314,6 @@ import Testing
         let light = (0..<drawn.pixelsHigh).map { drawn.colorAt(x: 20 * scale, y: $0)?.brightnessComponent ?? 0 }
         let lines = light.filter { $0 > 0.05 }
         #expect(lines.count == 5 && Set(lines).count == 1, "\(lines)")
-    }
-
-    /// A switch says what it's of and whether it's on, and a press turns it.
-    @Test(arguments: [ColorScheme.dark, .light])
-    func whyARunFailedAndWhatItReadHaveTheirOwnMarks(_ scheme: ColorScheme) async throws {
-        var setting = Self.window
-        setting.scheme = scheme
-        setting.name = scheme == .dark ? "dark" : "light"
-        let (stage, _) = try await stage("run:145", Changed(answers: ["run.get": FailedRun.answer]), setting)
-        try await FailedRun.check(stage, setting, "desk")
     }
 
     @Test func aSwitchSaysWhatItsOfAndWhetherItsOn() async throws {
@@ -324,24 +329,47 @@ import Testing
         #expect(try await its("Let bots start by themselves")?.value == "0")
     }
 
-    /// One choice stands for all of them, and a click fills the window.
-    @Test func resultsAreComparedAllInOneWay() async throws {
-        let (stage, session) = try await stage("results", Changed())
+    /// A bot the sidebar marks as waiting for you says on its page with what,
+    /// and a click opens that.
+    @Test(arguments: [("tester", 41), ("code-reviewer", 42), ("designer", 43)])
+    func aBotThatNeedsYouSaysWithWhat(bot: String, ask: Int) async throws {
+        let (stage, session) = try await stage("bot:\(bot)", Changed())
+        let store = try #require(session.shown)
+        let info = try #require(store.asks.value?.first { $0.id == ask })
+        let head = AskPage(info, store.place(of: info), store.leader, session.moment).head
+        #expect(try await stage.heard().contains { $0.label == "Now" })
+        #expect(try await !stage.heard().contains { $0.label.hasPrefix("Free.") })
+        try keep(stage, "waits", bot)
+        let title = store.place(of: info).title ?? inALine(head).replacing("`", with: "")
+        let row = try await stage.heard().first { $0.role == "AXButton" && $0.label.hasPrefix(title) && $0.label.contains("needs you") }
+        try #require(row, "\(head)").press()
+        try await Task.sleep(for: .milliseconds(700))
+        try await stage.settle()
+        try keep(stage, "waits-opened", bot)
+        #expect(try await stage.heard().contains { $0.label.hasPrefix("lead, chat,") && $0.role == "AXButton" && $0.isSelected })
+        #expect(try await stage.heard().contains { $0.label.contains(head.spoken) && $0.role != "AXButton" })
+        #expect(try await stage.heard().contains { $0.label == "Later" })
+    }
+
+    /// Before and after are beside each other, with nothing to choose, and a
+    /// click fills the window.
+    @Test func resultsShowBeforeAndAfter() async throws {
+        let (stage, session) = try await stage("done:shop", FinishedDeskLink())
         try await until { session.shown?.shelf.results.value != nil }
         try await Task.sleep(for: .milliseconds(700))
         try await stage.settle()
-        #expect(try await stage.heard().count { $0.label == "Slide" } == 1)
+        #expect(try await !stage.heard().contains { $0.role == "AXRadioButton" })
         try #require(try await stage.heard().first { $0.label == "Before" && $0.role == "AXButton" }).press()
         try await Task.sleep(for: .milliseconds(500))
         try await stage.settle()
         try keep(stage, "whole", "results")
-        #expect(try await stage.heard().contains { $0.label == "After" && $0.role == "AXRadioButton" })
+        #expect(try await stage.heard().contains { $0.label == "Before" && $0.role == "AXHeading" })
     }
 
     private nonisolated static let long = [
         "Semicolons, not commas": "Write semicolons and not commas between the columns of every export that Excel opens",
         "mobile till": "the till that runs on a phone at the market on Saturdays",
-        "developer": "the-one-who-writes-all-of-the-code",
+        "backend-developer": "the-one-who-writes-all-of-the-code",
         "Nightly e2e": "Every night from one end to the other",
     ]
 

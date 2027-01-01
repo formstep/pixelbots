@@ -6,6 +6,14 @@ public struct FactorySummary: Decodable, Hashable, Sendable {
     public var name: String
     public var state: Word<FactoryState>
     public var problem: String?
+    /// The bots you deleted. Left out where there's none.
+    public var deletedBots: [DeletedBot]?
+}
+
+/// A bot that's gone, and still named on what it said and did.
+public struct DeletedBot: Decodable, Hashable, Sendable {
+    public var id: String
+    public var face: Face
 }
 
 /// Which face a bot has, by number. The Mac picks it.

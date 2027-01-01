@@ -1,9 +1,0 @@
-[bot]
-id = "qa"
-name = "QA"
-description = "Tests the app"
-
-[permissions]
-files = { read = "always", write = "ask", delete = "never" }
-git = { read = "always", write = "ask", push = "never" }
-board = { comment = "always" }

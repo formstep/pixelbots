@@ -244,6 +244,24 @@ pub fn purge(tx: &mut Tx<'_>) -> Result<usize> {
     )?)
 }
 
+/// Erase the memories `which` says, `?2` in it being `of`, for something you
+/// delete: they're as those that went [`GONE_KEPT_MS`] ago, a number, and
+/// whose bot's it was. The search index is made anew: an entry that's deleted
+/// leaves its words there until it's merged.
+pub(crate) fn erase(tx: &mut Tx<'_>, which: &str, of: &str) -> Result<()> {
+    tx.conn().execute(
+        &format!(
+            "UPDATE memories SET body = '', tags = '', why = NULL, gone_why = NULL, project = NULL,
+                 deleted_at = COALESCE(deleted_at, ?1), gone = COALESCE(gone, 'deleted')
+             WHERE {which}"
+        ),
+        params![tx.now_ms(), of],
+    )?;
+    let rebuild = "INSERT INTO memories_fts(memories_fts) VALUES ('rebuild')";
+    tx.conn().execute(rebuild, [])?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

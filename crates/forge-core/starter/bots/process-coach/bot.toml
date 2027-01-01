@@ -1,0 +1,9 @@
+[bot]
+id = "process-coach"
+name = "Process coach"
+description = "Looks back at finished work and suggests how to work better next time"
+
+[permissions]
+files = { read = "always", write = "never", delete = "never" }
+git = { read = "always", write = "never", push = "never" }
+board = { comment = "always" }

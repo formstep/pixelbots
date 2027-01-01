@@ -2,6 +2,7 @@
 
 pub mod admin;
 pub mod approvals;
+pub mod bots;
 pub mod cards;
 pub mod chat;
 pub mod chrome_extension;
@@ -13,6 +14,7 @@ pub mod git;
 pub mod github;
 pub mod mcp;
 pub mod memory;
+pub mod pause;
 pub mod phone;
 pub mod project_files;
 pub mod projects;

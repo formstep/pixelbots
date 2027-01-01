@@ -27,14 +27,22 @@ public enum Method: String, Sendable, CaseIterable {
     case usageSummary = "usage.summary"
     case usageLimits = "usage.limits"
     case settingsGet = "settings.get"
+    case resultList = "result.list"
+    case resultPicture = "result.picture"
+    case factoryWorkState = "factory.work_state"
+    case factoryPause = "factory.pause"
+    case factoryResume = "factory.resume"
 
     /// Whether it changes something on the Mac.
     public var isWrite: Bool {
         switch self {
-        case .channelPost, .runCancel, .approvalResolve, .questionAnswer: true
+        case .channelPost, .runCancel, .approvalResolve, .questionAnswer, .factoryPause,
+            .factoryResume:
+            true
         case .hello, .ping, .factoryList, .subscribe, .botList, .projectList, .channelHistory,
             .channelPreview, .runList, .runGet, .approvalList, .boardList, .boardShow, .cardShow,
-            .routineList, .routineHistory, .usageSummary, .usageLimits, .settingsGet:
+            .routineList, .routineHistory, .usageSummary, .usageLimits, .settingsGet, .resultList,
+            .resultPicture, .factoryWorkState:
             false
         }
     }
@@ -54,10 +62,27 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
         case notConfirmed = "not_confirmed"
     }
 
-    /// What keeps a project from being deleted (ADR 71).
+    /// What keeps a project or a bot from being deleted (ADR 71).
     public enum InTheWay: String, Sendable, CaseIterable {
-        case main, workflow, run, asks, uncommitted
+        /// A run of a workflow, a bot's run and an ask, of either.
+        case workflow, run, asks
+        // Of a project.
+        case main, uncommitted
         case comesIn = "comes_in"
+        // Of a bot: what the factory's files say of it.
+        case lead, routine, policy, references
+        case workflowFile = "workflow_file"
+    }
+
+    /// All the factory files that name a bot, grouped without truncation.
+    public struct References: Decodable, Hashable, Sendable {
+        public var routines: [String]
+        public var workflows: [String]
+        public var policies: [String]
+
+        public init(routines: [String], workflows: [String], policies: [String]) {
+            (self.routines, self.workflows, self.policies) = (routines, workflows, policies)
+        }
     }
 
     public var code: Int
@@ -69,11 +94,16 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
     public var why: Word<Unpaired>?
     /// The relay whose pass `phone.pair.start` needs.
     public var needsPassFor: String?
-    /// Only of a project that can't be deleted.
+    /// Only of a project or a bot that can't be deleted.
     public var inTheWay: Word<InTheWay>?
     /// The card whose work comes in, or can't be committed, where that's in
     /// the way.
     public var card: Int?
+    /// The routine, workflow or policy that names the bot, where that's in
+    /// the way.
+    public var name: String?
+    /// Every reference when more than one file names the bot.
+    public var references: References?
 
     /// Whether the answer would be longer than a phone may be sent
     /// (`error_code::TOO_LONG`): less of the same may fit.
@@ -95,7 +125,8 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
         let details = try? fields.decode(Details.self, forKey: .data)
         (update, why) = (details?.update, details?.why)
         needsPassFor = details?.needsPassFor
-        (inTheWay, card) = (details?.inTheWay, details?.card)
+        (inTheWay, card, name) = (details?.inTheWay, details?.card, details?.name)
+        references = details?.references
     }
 
     private enum CodingKeys: CodingKey {
@@ -108,6 +139,8 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
         var needsPassFor: String?
         var inTheWay: Word<InTheWay>?
         var card: Int?
+        var name: String?
+        var references: References?
     }
 
     /// It's done already, or nobody knows whether it was.

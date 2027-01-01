@@ -296,7 +296,7 @@ const GOES: [&str; 25] = [
 ];
 
 /// Those of which rows stay, and why that's right.
-const STAYS: [(&str, &str); 31] = [
+const STAYS: [(&str, &str); 35] = [
     ("runs", "what was used is counted from it; its words go"),
     ("workflow_runs", "as a run's"),
     ("workflow_steps", "as a run's"),
@@ -324,10 +324,23 @@ const STAYS: [(&str, &str); 31] = [
     ),
     ("artifacts", "the factory's own documents"),
     ("bot_faces", "a bot's"),
+    ("bots_leaving", "the files of a bot you deleted"),
+    (
+        "renamed_bots",
+        "a bot's old names, reserved for the factory",
+    ),
+    (
+        "bot_rename_pending",
+        "the factory files of a person's rename",
+    ),
     ("config_snapshots", "the factory's files"),
     ("consumer_offsets", "how far the log was read"),
     ("counters", "no number is given twice"),
     ("factory_files", "the factory's"),
+    (
+        "factory_pause",
+        "the person's pause is of the whole factory",
+    ),
     ("mcp_servers", "the factory's"),
     ("mcp_tools", "the factory's"),
     ("routine_state", "a routine is a file of the factory's"),

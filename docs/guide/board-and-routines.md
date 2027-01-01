@@ -8,7 +8,7 @@ In the Mac app, open the project's Board and choose a card. To add, move, assign
 ask a bot in the project's chat or on the card, naming its number. Or from a shell:
 
 ```sh
-forge card create Export orders as CSV --description "GET /orders.csv with a header row" --assignee developer --priority high
+forge card create Export orders as CSV --description "GET /orders.csv with a header row" --assignee backend-developer --priority high
 forge card move 41 ready
 forge card list
 forge card show 41
@@ -48,17 +48,17 @@ If you move a card to Done yourself, nothing is merged. Move it to Ready again l
 question is also about the work that's still on its branch, because your yes brings that in too.
 
 Writing `#41` in a message gives each bot you ask that card to read. If you name one card and
-its own bot alone, as in `@developer start #41`, your message goes to the card and the bot works
+its own bot alone, as in `@backend-developer start #41`, your message goes to the card and the bot works
 on it there.
 
 **You can write on a card.** Open it in the Mac app: the prompt says whether
 your message starts somebody before you send it. Or from a shell:
 
 ```sh
-forge say --card 41 "@qa does the export cope with an empty order?"
+forge say --card 41 "@tester does the export cope with an empty order?"
 ```
 
-qa reads the card and what was said on it, and answers there. If you name nobody, the card's bot
+tester reads the card and what was said on it, and answers there. If you name nobody, the card's bot
 answers while the card is in progress or in review (lead, if it has none); on any other card your
 words are a note and start nobody. `@all` asks nobody on a card, and `stop` ends the work on it.
 `forge card show 41` prints it all.
@@ -123,7 +123,7 @@ first.
 
 Tell a bot what should happen, naming the card:
 
-> @lead move #41 to review, and give #43 to qa with high priority
+> @lead move #41 to review, and give #43 to tester with high priority
 
 It can make cards in Backlog, write on a card (`comment`), move cards, and change a card's title, description,
 labels, priority and assignee, on the board of the project it works on. For what you ask in the
@@ -222,7 +222,7 @@ on = "commit"
 branches = ["main", "release/*"]
 
 [action]
-bot = "reviewer"
+bot = "code-reviewer"
 instruction = "Review the newest commit. Say what must change, file by file."
 
 [guards]
@@ -262,7 +262,7 @@ on = "card"
 column = "done"
 
 [action]
-bot = "retro-bot"
+bot = "process-coach"
 instruction = "Look back at this card's runs. Propose one change that would have saved time."
 
 [guards]
@@ -323,7 +323,7 @@ attempts = 2
 [[step]]
 key = "build"
 kind = "bot"
-bot = "developer"
+bot = "backend-developer"
 instruction = "Build what the card asks, with a test that shows it works."
 
 [[step]]

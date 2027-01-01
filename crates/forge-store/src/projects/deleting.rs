@@ -11,6 +11,7 @@
 //! still hold, go after it, by the daemon: [`unfinished`] says whose.
 
 use super::{must_exist, must_find};
+use crate::memories::gone;
 use crate::{Connection, Result, Tx, cards, json, named};
 use forge_core::Slug;
 use forge_core::approval::ApprovalStatus;
@@ -192,7 +193,7 @@ pub fn delete(tx: &mut Tx<'_>, name: &Slug) -> Result<Result<Contents, InTheWay>
     cards::wait_no_more(tx, &numbers)?;
     pick(tx.conn(), name)?;
     tx.conn().execute_batch(LEAVE_FOLDERS)?;
-    tx.conn().execute(FORGET, [tx.now_ms()])?;
+    gone::erase(tx, "project = ?2", name.as_str())?;
     tx.conn().execute_batch(ERASE)?;
     tx.event("project.deleted", "factory", json!({ "project": name }))?;
     Ok(Ok(contents))
@@ -267,19 +268,8 @@ const LEAVE_FOLDERS: &str = "
             UNION ALL SELECT 'card-' || number FROM gone_cards);
 ";
 
-/// Its memories are as those that went 30 days ago (`memories::gone`): a
-/// number, and whose bot's it was.
-const FORGET: &str = "
-    UPDATE memories SET body = '', tags = '', why = NULL, gone_why = NULL, project = NULL,
-            deleted_at = COALESCE(deleted_at, ?1), gone = COALESCE(gone, 'deleted')
-        WHERE id IN (SELECT id FROM gone_memories)
-";
-
-/// Each table after those that name its rows. The search index is made
-/// anew: an entry that's deleted leaves its words there until it's merged.
+/// Each table after those that name its rows.
 const ERASE: &str = "
-    INSERT INTO memories_fts(memories_fts) VALUES ('rebuild');
-
     DELETE FROM permission_decisions
         WHERE run_id IN (SELECT id FROM gone_runs) OR approval_id IN (SELECT id FROM gone_asks);
     DELETE FROM proposals WHERE approval_id IN (SELECT id FROM gone_asks);
@@ -349,7 +339,16 @@ const ERASE: &str = "
     DROP TABLE temp.gone_files;
 ";
 
-/// A deleted project of which something may still be on disk.
+/// Words were erased that no project had, a deleted bot's: the database's
+/// file and its older copies are rid of them as of a project's.
+pub(crate) fn erase_later(tx: &mut Tx<'_>) -> Result<()> {
+    let sql = "INSERT INTO deletes_unfinished (folders) VALUES ('[]')";
+    tx.conn().execute(sql, [])?;
+    Ok(())
+}
+
+/// A deleted project, or a deleted bot's memories, of which something may
+/// still be on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unfinished {
     pub id: i64,

@@ -1,8 +1,11 @@
-# Working on Forge
+# Working on Pixelbots
 
-Forge is a Mac app where a team of AI bots builds, tests, reviews and repairs software.
+Pixelbots is a Mac app where a team of AI bots builds, tests, reviews and repairs software.
+It was called Forge until 2026-12-31. Say **Pixelbots** for the product and **factory** for where its
+bots work, in everything a person reads. Commands, crates, files and `FORGE_*` keep the old name until
+card #300 renames them all at once: rename none of it before.
 The spec is [docs/spec.md](docs/spec.md); it's the source of truth for behavior. This file is
-for anyone changing the code: people, coding agents, and from milestone M1 Forge's own bots.
+for anyone changing the code: people, coding agents, and from milestone M1 Pixelbots' own bots.
 
 **Start here:** [docs/HANDOFF.md](docs/HANDOFF.md) (state, how to work, what needs Onur) and
 [docs/PROGRESS.md](docs/PROGRESS.md) (the checklist to 1.0).
@@ -36,15 +39,15 @@ crates/
   forge-text/     reading names, card numbers, code and Markdown in messages (no dependencies or I/O)
   forge-core/     domain: ids, config files, command parser, permissions, run states
   forge-store/    SQLite: one writer thread, migrations, event log
-  forge-llm/      the fake model a fake `claude` runs in tests (Forge calls no model API)
+  forge-llm/      the fake model a fake `claude` runs in tests (Pixelbots calls no model API)
   forge-mcp/      MCP client (M3)
   forged/         the daemon
-  forge/          the `forge` command; extension/ is the Forge extension for Chrome
+  forge/          the `forge` command; extension/ is the Pixelbots extension for Chrome
   forge-phone/    the connection between a paired phone and the Mac
   forge-testkit/  test fixtures
-forge/            the factory whose bots develop Forge, `forge-dev` by its id (spec §22): bots,
+forge/            the factory whose bots develop Pixelbots, `forge-dev` by its id (spec §22): bots,
                   skills, glossary, ADRs. The client is crates/forge/
-relay/            Forge Relay: a Cloudflare Worker (TypeScript), also run on workerd
+relay/            Pixelbots Relay: a Cloudflare Worker (TypeScript), also run on workerd
 apps/ios/         the iPhone app: SwiftUI over the Swift packages ForgeKit and ForgePhone (the
                   way to the Mac); PRODUCT.md and DESIGN.md are `ios-designer`'s; phone/ is
                   forge-phone for Swift, a Cargo workspace of its own
@@ -52,12 +55,12 @@ apps/mac/         the Mac app, Forge's window: over the same ForgeKit, its own s
 docs/             spec.md, spec-ios.md (the iPhone app), spec-mac.md (the Mac app), HANDOFF.md, PROGRESS.md,
                   design/ios/ (mockups of the iPhone app)
 scripts/          check.sh (every check, the relay's tests among them, for what goes into main),
-                  git_options.py (the git option table in forge-core), try_reader.py (the Forge
+                  git_options.py (the git option table in forge-core), try_reader.py (the Pixelbots
                   extension in a throwaway Chrome)
 ```
 
 `forge` and `forge-core` both depend on `forge-text` for how messages are read (ADR 60).
-The client otherwise depends on `forge-proto` alone among Forge crates; `forge-core` does
+The client otherwise depends on `forge-proto` alone among Pixelbots crates; `forge-core` does
 not depend on protocol types. Who a name calls stays in the domain and client, not `forge-text`.
 
 ## Commands
@@ -66,7 +69,7 @@ not depend on protocol types. Who a name calls stays in the domain and client, n
 cargo fmt --all
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
-bash scripts/check.sh            # all of these, the Forge extension in Google Chrome, the oldest Rust and
+bash scripts/check.sh            # all of these, the Pixelbots extension in Google Chrome, the oldest Rust and
                                  # cargo-deny; from a clean worktree
 (cd relay && pnpm install --frozen-lockfile && pnpm run check && pnpm test)   # the relay, in workerd on this Mac
 bash apps/ios/scripts/test.sh    # the iPhone app's ForgeKit, on this Mac: no Xcode project, no simulator
@@ -84,15 +87,15 @@ cargo run --bin forge            # how to open this Forge in the Mac app (bash a
 cargo run -p forge-testkit --bin forge-fake-phone    # a paired phone without an iPhone (forged pairs none yet)
 ```
 
-The Forge whose bots develop this repository is in `.dogfood/` at its top (Git ignores it; spec
+The factory whose bots develop this repository is in `.dogfood/` at its top (Git ignores it; spec
 §22.1, ADR 66): `forge dogfood` starts it and says how to open it, `forge dogfood install` builds what its bots brought in,
 and `forge dogfood <command>` runs any other command there. It runs bots in the real Claude Code, so
-only with Onur's OK. Never run `git clean -x` in the clone: it would delete that Forge's data.
+only with Onur's OK. Never run `git clean -x` in the clone: it would delete that factory's data.
 
-`FORGE_HOME` keeps a development daemon apart from the Forge you use every day;
+`FORGE_HOME` keeps a development daemon apart from the Pixelbots you use every day;
 `FORGE_NO_LAUNCHD=1` starts it in the background instead of installing a login item;
 `FORGE_CLAUDE` makes its bots run in the fake `claude`. Always set all three when developing,
-never touch the real Forge data, login item or Keychain entries, and don't run bots in the real
+never touch the real Pixelbots data, login item or Keychain entries, and don't run bots in the real
 Claude Code (it spends Onur's subscription) or call model APIs without Onur's OK. Tests with
 the real Claude Code are ignored unless asked for: `FORGE_LIVE_CLAUDE=1 cargo test -- --ignored live_`.
 Never deploy the relay or change its secrets without Onur's OK.

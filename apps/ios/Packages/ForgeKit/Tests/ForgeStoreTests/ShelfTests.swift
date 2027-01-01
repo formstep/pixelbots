@@ -11,8 +11,8 @@ import Testing
     @Test func theMacAppReadsDocumentsFilesAndMemories() async throws {
         let store = FactoryStore(id: "acme", link: DemoLink(), clock: .demo())
         store.show([
-            .documents, .document(1), .files(project: "shop"), .memories(of: "developer"), .memories(of: "lead"),
-            .about("developer"), .about("lead"),
+            .documents, .document(1), .files(project: "shop"), .memories(of: "backend-developer"), .memories(of: "lead"),
+            .about("backend-developer"), .about("lead"),
             .file(project: "shop", name: "refunds-explained.md", version: nil),
             .file(project: "shop", name: "refunds-explained.md", version: 1),
         ])
@@ -29,9 +29,9 @@ import Testing
         #expect(shelf[file: old].value?.shown.version == 1)
         #expect(shelf[file: newest].value?.shown.version == 2)
         #expect(shelf[file: old].value?.text != shelf[file: newest].value?.text)
-        #expect(shelf[memories: "developer"].value?.memories.count == 4)
+        #expect(shelf[memories: "backend-developer"].value?.memories.count == 4)
         #expect(shelf[memories: "lead"].value?.memories.isEmpty == true)
-        let about = try #require(shelf[about: "developer"].value)
+        let about = try #require(shelf[about: "backend-developer"].value)
         #expect(about.skills.map { $0.text != nil } == [true, true, false])
         #expect(about.rules.filter(\.byYou).map(\.what) == ["npm run lint"])
         #expect(about.rules.first { $0.what == "push" }?.mode == .known(.ask))
@@ -116,12 +116,12 @@ import Testing
         }
     }
 
-    /// A phone's link has no way to ask for them, so nothing goes out.
-    @Test func overAPhonesLinkNothingIsAsked() async {
+    /// Results are allowed by #329; every Mac-only read and change stays refused.
+    @Test func overAPhonesLinkMacOnlyReadsAndChangesStayRefused() async {
         let link = FakeLink()
         let store = FactoryStore(id: "acme", link: link, clock: .demo())
         store.show([
-            .documents, .files(project: "shop"), .memories(of: "developer"), .about("developer"), .snapshots, .workflows, .checks,
+            .documents, .files(project: "shop"), .memories(of: "backend-developer"), .about("backend-developer"), .snapshots, .workflows, .checks,
             .status, .results, .picture(ofCard: 97, .after),
         ])
         await store.settled()
@@ -129,7 +129,7 @@ import Testing
         _ = await store.set(routinesPaused: true)
         #expect(await store.putBack(Self.snapshot) != nil)
         #expect(await store.set(try! Self.card(version: 3), workflow: nil) != nil)
-        #expect(link.asked() == [])
+        #expect(link.asked().sorted() == ["result.list acme", "result.picture acme"])
         #expect(store.shelf.documents.value == nil && store.shelf.documents.problem != nil)
     }
 }

@@ -1,9 +1,0 @@
-[bot]
-id = "domain-expert"
-name = "Domain expert"
-description = "Keeps the glossary"
-
-[permissions]
-files = { read = "always", write = "ask", delete = "never" }
-git = { read = "always", write = "never", push = "never" }
-board = { comment = "always", propose_glossary_term = "ask", propose_adr = "ask" }

@@ -93,8 +93,27 @@ private struct StillOwner: OwnerCheck {
         #expect(signed.requestId.onTheWire == its.requestId && signed.answer == its.answer)
         #expect(signed.ask == 41 && signed.factory == "acme")
         #expect(world.session.answers.taken == 1 && world.session.answers.refused == 0)
+        #expect(world.session.answers.lastTaken?.ask == asked)
+        #expect(world.session.answers.lastTaken?.answer == given)
+        #expect(world.session.answers.lastTaken?.factory == "acme")
         // It's read again: whether it still waits is the Mac's to say.
         #expect(world.link.asked().last == "approval.list acme")
+    }
+
+    @Test func aDoneYesSignsItsWarningsButNotDoneWordsNeverResolveIt() async throws {
+        let world = try await world()
+        var done = try ask(42, world)
+        done.shown = String(repeating: "ab", count: 32)
+        let store = try world.acme
+        for no in [PhoneAnswers.Given.deny, .words("the header is missing"), .choice(1)] {
+            await world.session.answers.give(no, to: done, in: store)
+        }
+        #expect(world.link.written.isEmpty && key.signs.isEmpty)
+        await world.session.answers.give(.once, to: done, in: store)
+        let sent = try Wire.decode(AnswerParams.self, from: #require(world.link.written.first))
+        #expect(sent.id == done.id && sent.answer == .once && sent.words == nil)
+        #expect(sent.signed?.shown == done.shown && key.signs.first?.shown == done.shown)
+        #expect(key.signs.count == 1)
     }
 
     @Test func aMentionNeedsNoFace() async throws {
@@ -119,6 +138,53 @@ private struct StillOwner: OwnerCheck {
         #expect(key.signs.isEmpty && world.session.answers.taken == 2)
     }
 
+    @Test func writingRefusesCachedChoicesHereAndElsewhereButNotItsOwnWords() async throws {
+        let world = try await world(.unsigned)
+        world.link.answer(.questionAnswer, "{}")
+        let (store, asked) = (try world.acme, try info(Self.question))
+        let held = { await store.answers.give(.choice(1), to: asked, in: store) }
+        store.answerInteraction.writing(true, on: asked.id)
+        await held()
+        await store.answers.give(.choice(1), to: try info(Self.question, id: 8), in: store)
+        await store.answers.give(.once, to: try ask(41, world), in: store)
+        await store.answers.give(.words("elsewhere"), to: try info(Self.question, id: 8), in: store)
+        #expect(world.link.written.isEmpty && key.signs.isEmpty)
+        await store.answers.give(.words("Green"), to: asked, in: store)
+        #expect(world.link.written.count == 1)
+        store.answerInteraction.writing(false, on: asked.id)
+        await held()
+        #expect(world.link.written.count == 2)
+    }
+
+    @Test func anEnlargedPictureRefusesCachedRemoteAnswersUntilItCloses() async throws {
+        let world = try await world(.unsigned)
+        world.link.answer(.questionAnswer, "{}")
+        let (store, asked) = (try world.acme, try info(Self.question))
+        let held = { await store.answers.give(.choice(1), to: asked, in: store) }
+        store.answerInteraction.isEnlarged = true
+        await held()
+        await store.answers.give(.words("Green"), to: asked, in: store)
+        #expect(world.link.written.isEmpty)
+        store.answerInteraction.isEnlarged = false
+        await held()
+        #expect(world.link.written.count == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func interactionIsRecheckedAfterSigning(isPicture: Bool) async throws {
+        let world = try await world()
+        let (store, asked) = (try world.acme, try ask(41, world))
+        key.hold(true)
+        let giving = Task { await store.answers.give(.once, to: asked, in: store) }
+        try await world.until { !key.signs.isEmpty }
+        if isPicture { store.answerInteraction.isEnlarged = true }
+        else { store.answerInteraction.writing(true, on: 43) }
+        key.hold(false)
+        await giving.value
+        #expect(world.link.written.isEmpty)
+        #expect(store.answers.standing(of: asked.id, in: store).going == nil)
+    }
+
     /// Each answer is another request, and one tap is one.
     @Test func oneTapGivesOneAnswer() async throws {
         let world = try await world()
@@ -127,6 +193,7 @@ private struct StillOwner: OwnerCheck {
         let first = Task { await answers.give(.once, to: asked, in: store) }
         try await world.until { world.link.isHolding }
         #expect(answers.standing(of: 41, in: store).going == .once)
+        #expect(answers.lastTaken == nil)
         #expect(!answers.standing(of: 41, in: store).takesAnswers)
         await answers.give(.deny, to: asked, in: store)
         world.link.letGo()
@@ -169,12 +236,12 @@ private struct StillOwner: OwnerCheck {
 
     /// Written out: one that got among the signed ones by mistake has to be
     /// found here.
-    private static let signed: Set<String> = ["permission", "budget", "run_start", "gate"]
+    private static let signed: Set<String> = ["permission", "budget", "run_start", "gate", "done"]
 
     /// Every kind there is, whole as forged sends it, by a phone that can
     /// sign.
     @Test(arguments: Asks.all.keys.sorted())
-    func onlyFourKindsAreEverSigned(name: String) async throws {
+    func onlyTheListedKindsAreEverSigned(name: String) async throws {
         struct Sent: Decodable { let kind: String }
         for text in try #require(Asks.all[name]) {
             let world = try await world()

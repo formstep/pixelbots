@@ -204,7 +204,7 @@ fn like(id: &str) -> Result<Slug, String> {
             "no bot may do as much as `{LEAD}`: name another of the bots Forge ships"
         ));
     }
-    if models().any(|model| model == id) {
+    if starter::bot(id).is_some() {
         return Slug::new(id).map_err(|e| e.to_string());
     }
     let ships: Vec<&str> = models().collect();

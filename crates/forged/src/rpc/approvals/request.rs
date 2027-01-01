@@ -23,14 +23,25 @@ use std::sync::Arc;
 /// What a run start would start, as a confirm line says it: the model the
 /// bot runs on, the project it's for and the folder it works in, as they
 /// are now. A project that can't be read is left out.
-pub(super) async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, asked: &RunStartAsk) {
+pub(super) async fn describe(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    shown: &mut ApprovalInfo,
+    asked: &RunStartAsk,
+) {
     let forge_proto::Ask::RunStart(ask) = &mut shown.ask else {
         return;
     };
     if let Ok(loaded) = host.loaded()
         && let Some(bot) = loaded.factory.bots.get(asked.bot.as_str())
     {
-        ask.model = crate::context::model(&loaded.factory, bot);
+        ask.model = match crate::models::for_run(daemon, &host.id, asked.bot.as_str()).await {
+            Ok(selected) => selected.or_else(|| crate::context::model(&loaded.factory, bot)),
+            Err(e) => {
+                tracing::error!(error = %e, "a bot's request's model can't be read");
+                None
+            }
+        };
     }
     let (places, channel) = (host.workplaces(), asked.channel.clone());
     let read = move |c: &forge_store::Connection| {

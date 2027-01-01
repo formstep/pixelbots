@@ -8,6 +8,7 @@ use super::{Failure, admitting, host};
 use crate::daemon::Daemon;
 use crate::files::{self, Homes, Unreadable};
 use crate::git::{self, LastCommit};
+use crate::host::FactoryHost;
 use crate::redaction;
 use crate::rpc::{stored, wire};
 use crate::worktrees::git_env;
@@ -24,18 +25,15 @@ pub async fn list(daemon: &Daemon, p: ArtifactListParams) -> Result<Vec<Artifact
     let host = host(daemon, p.factory.as_deref())?;
     let secrets = redaction::for_factory(daemon, &host).await;
     let homes = Homes::of(&host);
-    let found = {
+    let listed = scan_and_sync(&host, daemon.now_ms(), {
         let (homes, secrets) = (homes.clone(), secrets.clone());
-        tokio::task::spawn_blocking(move || files::scan(&homes, &secrets))
-            .await
-            .map_err(|e| Failure::internal(format!("the documents can't be read: {e}")))?
-    };
-    let listed = host
-        .write(daemon.now_ms(), move |tx| {
-            artifacts::sync(tx, &found)?;
-            artifacts::list(tx.conn())
-        })
-        .await?;
+        async move {
+            tokio::task::spawn_blocking(move || files::scan(&homes, &secrets))
+                .await
+                .map_err(|e| Failure::internal(format!("the documents can't be read: {e}")))
+        }
+    })
+    .await?;
     let env = git_env(daemon, &homes.factory).await;
     let of_the_factory = git::last_commits(&homes.factory, &env, KNOWLEDGE).await;
     let mut infos = Vec::with_capacity(listed.len());
@@ -49,6 +47,23 @@ pub async fn list(daemon: &Daemon, p: ArtifactListParams) -> Result<Vec<Artifact
         infos.push(info(a, &homes, commit, &secrets));
     }
     Ok(infos)
+}
+
+/// A scan cannot outlive an acceptance and then erase the row it registered.
+/// Acquire the same lock before starting the disk work, not just before sync.
+async fn scan_and_sync(
+    host: &FactoryHost,
+    now_ms: i64,
+    scan: impl Future<Output = Result<Vec<artifacts::Found>, Failure>>,
+) -> Result<Vec<Artifact>, Failure> {
+    let _one_at_a_time = host.factory_file.lock().await;
+    let found = scan.await?;
+    Ok(host
+        .write(now_ms, move |tx| {
+            artifacts::sync(tx, &found)?;
+            artifacts::list(tx.conn())
+        })
+        .await?)
 }
 
 pub async fn get(daemon: &Daemon, p: ArtifactParams) -> Result<ArtifactDetail, Failure> {
@@ -114,6 +129,10 @@ fn info(
         title: secrets.redact(&a.title).into_owned(),
         path,
         pinned: a.pinned,
+        project: match a.kind.origin() {
+            Origin::Project => Some(homes.main.clone()),
+            Origin::Factory => a.project.clone(),
+        },
         by: commit.map(|c| c.author.clone()),
         run: commit.and_then(|c| c.run),
         at_ms: commit.map(|c| c.at_ms),
@@ -137,4 +156,104 @@ async fn last_commit(daemon: &Daemon, homes: &Homes, a: &Artifact) -> Option<Las
     let root = homes.root(a.kind.origin())?;
     let env = git_env(daemon, root).await;
     git::last_commit(root, &env, &a.path).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rpc::factory_edit::{self, Answering};
+    use crate::testing::{forged_with_factory, new_run, project};
+    use forge_core::Slug;
+    use forge_core::approval::{Ask, BriefAsk, Resolution, YesNo};
+    use forge_store::{approvals, proposals, runs};
+    use tokio::sync::oneshot;
+
+    #[tokio::test]
+    async fn a_scan_started_before_acceptance_cannot_erase_the_briefs_project() {
+        let (_home, daemon, host) = forged_with_factory().await;
+        let name = Slug::new("export").unwrap();
+        let ask = Ask::Brief(BriefAsk::new("lead", &name, "a spec", false));
+        let id = host
+            .write(daemon.now_ms(), move |tx| {
+                project(tx, "other")?;
+                forge_store::snapshots::put(tx, "snap", "{}")?;
+                let run = runs::insert(
+                    tx,
+                    runs::NewRun {
+                        project: "other",
+                        ..new_run("export-run", "lead", "all")
+                    },
+                )?;
+                let approval = approvals::ask(
+                    tx,
+                    approvals::NewApproval {
+                        ask: &ask,
+                        run_id: Some(&run.id),
+                        call_key: None,
+                        requested_by: "lead",
+                        channel: None,
+                    },
+                )?;
+                proposals::add(
+                    tx,
+                    proposals::NewProposal {
+                        approval_id: approval.id,
+                        kind: "brief",
+                        target_path: "knowledge/briefs/export.md",
+                        origin_run_id: Some(&run.id),
+                        tainted: false,
+                        base_sha256: "",
+                        content: "# Export\n",
+                    },
+                )?;
+                Ok(approval.id)
+            })
+            .await
+            .unwrap();
+        let (scanned, after_scan) = oneshot::channel();
+        let (resume, before_sync) = oneshot::channel();
+        let homes = Homes::of(&host);
+        let scanning = scan_and_sync(&host, daemon.now_ms(), async {
+            let found = files::scan(&homes, &Redactor::default());
+            assert!(found.is_empty(), "the brief isn't on disk yet");
+            scanned.send(()).unwrap();
+            before_sync.await.unwrap();
+            Ok(found)
+        });
+        let accepting = async {
+            after_scan.await.unwrap();
+            let acceptance = factory_edit::make_brief(
+                &daemon,
+                &host,
+                &name,
+                async { Ok("# Export\n".to_string()) },
+                Answering {
+                    id,
+                    resolution: Resolution::yes_no(YesNo::Yes),
+                },
+            );
+            tokio::pin!(acceptance);
+            // Try the offending order exactly: scan, accept, stale sync. If
+            // the scan excludes acceptance, it must finish before acceptance
+            // can start. No sleep or race with the store's writer is needed.
+            let can_accept = host.factory_file.try_lock().is_ok();
+            if can_accept {
+                acceptance.as_mut().await.unwrap();
+            }
+            resume.send(()).unwrap();
+            if !can_accept {
+                acceptance.await.unwrap();
+            }
+        };
+        let (listed, ()) = tokio::join!(scanning, accepting);
+        listed.unwrap();
+        let listed = list(&daemon, ArtifactListParams { factory: None })
+            .await
+            .unwrap();
+        let brief = listed
+            .iter()
+            .find(|a| a.path == "knowledge/briefs/export.md")
+            .unwrap();
+        assert_eq!(brief.project.as_deref(), Some("other"));
+    }
 }

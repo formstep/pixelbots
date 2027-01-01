@@ -9,6 +9,9 @@ use forge_proto::{PictureSide, ResultInfo, ToolImage, code, method};
 use serde_json::{Value, json};
 use std::path::Path;
 
+#[path = "results/phone.rs"]
+mod phone;
+
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\x05\0\0\0\x02\xd0now";
 
 fn show(before: Option<&str>) -> FakeTurn {

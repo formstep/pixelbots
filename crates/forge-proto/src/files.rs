@@ -17,6 +17,10 @@ pub struct ArtifactInfo {
     /// its folder (`shop/PRODUCT.md`).
     pub path: String,
     pub pinned: bool,
+    /// The project this document belongs to; absent for factory knowledge.
+    /// This is organization only, never a read or write grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     /// The author of its last commit; `None` when it isn't committed yet.
     #[serde(default)]
     pub by: Option<String>,
@@ -93,6 +97,45 @@ mod tests {
     }
 
     #[test]
+    fn project_metadata_gives_a_paired_phone_no_document_access() {
+        for method in [
+            crate::method::ARTIFACT_LIST,
+            crate::method::ARTIFACT_GET,
+            crate::method::ARTIFACT_PIN,
+        ] {
+            assert_eq!(crate::phone::access(method), None);
+        }
+    }
+
+    /// The pre-project response shape. serde's default accepts additive fields;
+    /// requests remain strict and cannot use this metadata to select a path.
+    #[derive(Debug, PartialEq, Deserialize)]
+    struct OlderDocument {
+        id: u64,
+        kind: ArtifactKind,
+        title: String,
+        path: String,
+        pinned: bool,
+        by: Option<String>,
+        run: Option<u64>,
+        at_ms: Option<i64>,
+    }
+
+    #[test]
+    fn an_older_app_reads_the_list_with_project_metadata() {
+        let fixture = include_str!("../tests/fixtures/artifacts-with-project.json");
+        let old: Vec<OlderDocument> = serde_json::from_str(fixture).unwrap();
+        let now: Vec<ArtifactInfo> = serde_json::from_str(fixture).unwrap();
+        assert_eq!(old.len(), 2);
+        assert_eq!(old[0].title, now[0].title);
+        assert_eq!(now[0].project.as_deref(), Some("shop"));
+        assert_eq!(now[1].project, None);
+        refused::<ArtifactListParams>(json!({ "project": "shop" }));
+        refused::<ArtifactParams>(json!({ "id": 2, "project": "shop" }));
+        refused::<ArtifactPinParams>(json!({ "id": 2, "pinned": true, "project": "shop" }));
+    }
+
+    #[test]
     fn a_document_says_what_and_where_it_is_and_once_committed_by_whom() {
         let glossary: ArtifactInfo = read(json!({
             "id": 1, "kind": "glossary", "title": "Glossary", "path": "knowledge/GLOSSARY.md",
@@ -108,13 +151,14 @@ mod tests {
             title: "Product".into(),
             path: "shop/PRODUCT.md".into(),
             pinned: true,
+            project: Some("shop".into()),
             by: Some("developer".into()),
             run: Some(152),
             at_ms: Some(30),
         };
         let wire = json!({
             "id": 2, "kind": "product", "title": "Product", "path": "shop/PRODUCT.md",
-            "pinned": true, "by": "developer", "run": 152, "at_ms": 30,
+            "pinned": true, "project": "shop", "by": "developer", "run": 152, "at_ms": 30,
         });
         on_the_wire(&product, &wire);
         on_the_wire(

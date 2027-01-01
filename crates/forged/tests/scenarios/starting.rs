@@ -6,7 +6,7 @@ use crate::bot_refusals::keeps_a_rule_for;
 use crate::harness::{
     Daemon, MAIN, approvals, assert_refused, call, history, post, resolve, rpc, runs,
 };
-use crate::memories::{list, written_by_you};
+use crate::memories::{kept_by, list};
 use forge_core::starter;
 use forge_proto::{Ask, BotInfo, FactorySummary, GrantScope, MemoryWent, RpcError, code, method};
 use serde_json::{Value, json};
@@ -44,7 +44,7 @@ async fn a_new_factory_has_its_lead_alone_unless_a_script_names_more() {
     all.sort_unstable();
     for (named, there) in [
         (json!([]), vec!["lead"]),
-        (json!(["qa"]), vec!["lead", "qa"]),
+        (json!(["tester"]), vec!["lead", "tester"]),
         (json!(["all"]), all),
     ] {
         let d = Daemon::without_a_factory([]).await;
@@ -67,7 +67,7 @@ async fn a_factory_that_cant_be_made_writes_nothing() {
     let gone = elsewhere.path().join("gone");
     for (more, code, says) in [
         (
-            json!({ "bots": ["qa", "ghost"] }),
+            json!({ "bots": ["tester", "ghost"] }),
             code::INVALID_PARAMS,
             "the starter has no bot `ghost`",
         ),
@@ -92,22 +92,31 @@ async fn a_factory_that_cant_be_made_writes_nothing() {
     assert!(!other.exists());
 }
 
-/// Whether this Mac keeps a rule for `developer`, and its memories: how many
+/// Whether this Mac keeps a rule for `backend-developer`, and its memories: how many
 /// there are, and why others went.
 async fn left(d: &Daemon, client: &forge::Client) -> (bool, u32, Vec<MemoryWent>) {
     let local = d.factory_data().join("local.toml");
     let text = std::fs::read_to_string(local).expect("local.toml");
-    let memories = list(client, "developer").await;
+    let memories = list(client, "backend-developer").await;
     let gone = memories.gone.into_iter().map(|m| m.gone.how).collect();
-    (text.contains("[[grants.developer]]"), memories.count, gone)
+    (
+        text.contains("[[grants.backend-developer]]"),
+        memories.count,
+        gone,
+    )
 }
 
-/// A Mac that keeps a rule and a memory of `developer`, a bot of an earlier
+/// A Mac that keeps a rule and a memory of `backend-developer`, a bot of an earlier
 /// factory which it serves no more, and whose folder is gone.
 async fn after_an_earlier_factory() -> Daemon {
-    let mut d = Daemon::start([]).await;
-    keeps_a_rule_for(&mut d, "developer", "always").await;
-    written_by_you(&d, "Use npm.").await;
+    let mut d = Daemon::start_with([], |root| {
+        let (toml, system) = starter::bot("backend-developer").expect("shipped");
+        forge_testkit::write(root, "bots/backend-developer/bot.toml", toml);
+        forge_testkit::write(root, "bots/backend-developer/system.md", system);
+    })
+    .await;
+    keeps_a_rule_for(&mut d, "backend-developer", "always").await;
+    kept_by(&d, "backend-developer", "Use npm.").await;
     d.stop().await;
     std::fs::remove_file(d.home.path().join("daemon.toml")).expect("forgotten");
     for entry in std::fs::read_dir(d.factory_path()).expect("the factory") {
@@ -123,13 +132,13 @@ async fn after_an_earlier_factory() -> Daemon {
     d
 }
 
-/// Both are kept by a bot's id: what you allowed an earlier `developer`
+/// Both are kept by a bot's id: what you allowed an earlier `backend-developer`
 /// always, and what it learned, aren't the new one's.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_factorys_bots_have_nothing_of_an_earlier_ones() {
     let d = after_an_earlier_factory().await;
     let client = d.client().await;
-    let with_it = json!({ "bots": ["developer"] });
+    let with_it = json!({ "bots": ["backend-developer"] });
     init(&d, &client, with_it).await.expect("a new factory");
     let went = vec![MemoryWent::EarlierBot];
     assert_eq!(left(&d, &client).await, (false, 0, went));
@@ -141,7 +150,7 @@ async fn a_new_factorys_bots_have_nothing_of_an_earlier_ones() {
 async fn a_factory_whose_earlier_ones_rules_or_memories_cant_go_isnt_made() {
     let d = after_an_earlier_factory().await;
     let client = d.client().await;
-    let with_it = || json!({ "bots": ["developer"] });
+    let with_it = || json!({ "bots": ["backend-developer"] });
     let refused = async || {
         let made = init(&d, &client, with_it()).await;
         let why = made.expect_err("it isn't made").message;
@@ -152,9 +161,9 @@ async fn a_factory_whose_earlier_ones_rules_or_memories_cant_go_isnt_made() {
     let keeps_the_rule = || {
         let local = d.factory_data().join("local.toml");
         let text = std::fs::read_to_string(local).expect("local.toml");
-        text.contains("[[grants.developer]]")
+        text.contains("[[grants.backend-developer]]")
     };
-    let nameless = json!({ "bots": ["developer"], "name": "" });
+    let nameless = json!({ "bots": ["backend-developer"], "name": "" });
     init(&d, &client, nameless).await.expect_err("no name");
     assert!(keeps_the_rule());
 
@@ -216,12 +225,12 @@ async fn a_message_to_a_bot_the_factory_doesnt_have_starts_nothing() {
     let d = Daemon::without_a_factory([]).await;
     let client = d.client().await;
     init(&d, &client, json!({})).await.expect("a new factory");
-    let posted = post(&client, "all", "@developer hello?").await;
+    let posted = post(&client, "all", "@backend-developer hello?").await;
     assert!(posted.runs.is_empty(), "{posted:?}");
-    assert_eq!(posted.unknown_mentions, ["developer"]);
+    assert_eq!(posted.unknown_mentions, ["backend-developer"]);
     let kept = history(&client, "all").await;
     assert!(
-        kept.iter().any(|m| m.text == "@developer hello?"),
+        kept.iter().any(|m| m.text == "@backend-developer hello?"),
         "{kept:?}"
     );
 }

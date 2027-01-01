@@ -8,6 +8,7 @@ mod approvals;
 mod arrivals;
 mod board;
 mod columns;
+mod deleted_bots;
 mod events;
 mod files;
 mod git;
@@ -20,11 +21,13 @@ mod notices;
 mod paired;
 mod pairing;
 pub mod paths;
+mod pause;
 pub mod phone;
 mod program;
 mod project_files;
 mod projects;
 mod reader;
+mod renamed_bots;
 mod results;
 mod routines;
 mod secrets;
@@ -56,6 +59,7 @@ pub use board::{
     CardWorkflowRun, CardWorks, ColumnCount, CopyToCome, Set,
 };
 pub use columns::{BoardColumn, ColumnInfo, Starts};
+pub use deleted_bots::{BotDeleteParams, BotDeletion, DeletedBot};
 pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
 pub use files::{
     ArtifactDetail, ArtifactInfo, ArtifactListParams, ArtifactParams, ArtifactPinParams,
@@ -88,6 +92,7 @@ pub use pairing::{
     PhonePairAsks, PhonePairConfirmParams, PhonePairConfirmed, PhonePairParams,
     PhonePairStartParams, PhonePairStarted, PhonePassNeeded,
 };
+pub use pause::{WorkParams, WorkState};
 pub use program::ProgramFile;
 pub use project_files::{
     FileChanged, FileDetail, FileInfo, FileListParams, FileParams, FileVersion,
@@ -101,6 +106,7 @@ pub use reader::{
     ReaderReadParams, ReaderSentOn, ReaderStatus, ReaderStep, ReaderStepParams, ReaderStepped,
     ReaderWhat,
 };
+pub use renamed_bots::{BotRenameParams, BotRenamed};
 pub use results::{PictureSide, ResultInfo, ResultListParams, ResultPictureParams, TriedInfo};
 pub use routines::{
     FiredRun, FiredWorkflowRun, RoutineAction, RoutineFire, RoutineHistoryParams, RoutineInfo,
@@ -129,9 +135,14 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 45;
+pub const PROTOCOL_VERSION: u32 = 48;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 48: `bot.rename`, which older clients never call.
+/// 47: `factory.work_state`, `factory.pause` and `factory.resume`; older
+/// clients never call them. The pause also defers their run starts.
+/// 46: `bot.deletion` and `bot.delete`, which an older client never calls, and
+/// a factory's `deleted_bots`, which one passes over.
 /// 45: a memory has its score, and may have gone with one, which an older
 /// client can't read.
 /// 44: an approval may be a `read_code` (whether a new factory's lead may

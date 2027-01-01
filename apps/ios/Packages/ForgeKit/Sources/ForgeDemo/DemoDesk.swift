@@ -42,8 +42,6 @@ struct DemoDesk {
             case .fileGet: self.file(asked)
             case .memoryList: memories(of: asked.bot ?? "")
             case .botAbout: file.info("about")[asked.bot ?? ""] ?? Self.plain
-            case .resultList: file["results"] as? [Any] ?? []
-            case .resultPicture: Self.picture(asked)
             // Nothing is kept: the demo says yes, and stays as it is.
             case .atOnceGet, .atOnceSet: ["runs": 3, "most": 10]
             case .settingsSet: ["go_on_after_limit": true]
@@ -63,8 +61,8 @@ struct DemoDesk {
             case .workflows: file["workflows"]
             case .doctor: file["checks"]
             case .status: file["status"]
-            // `DemoLink` has the projects.
-            case .projectDeletion, .projectDelete: nil
+            // `DemoLink` has the projects and the bots.
+            case .projectDeletion, .projectDelete, .botDeletion, .botDelete: nil
             case .documentPin, .gitRestore, .cardEdit: [String: Any]()
             case .proposalGet, .proposalEdit:
                 ["id": asked.id ?? 0, "file": "SKILL.md", "content": asked.content ?? ""]
@@ -73,6 +71,18 @@ struct DemoDesk {
                 .secretSet, .secretDelete, .serverConnectWait, .serverDisconnect:
                 [String: Any]()
             }
+        guard let given else { throw LinkError.noAnswer }
+        return try JSONSerialization.data(withJSONObject: given)
+    }
+
+    /// DemoLink is a DeskLink, so its picture reply is the local whole image.
+    func result(to method: ForgeWire.Method, _ asked: Asked) throws -> Data {
+        let given: Any?
+        switch method {
+        case .resultList: given = file["results"] as? [Any] ?? []
+        case .resultPicture: given = Self.picture(asked)
+        default: throw LinkError.unreadable
+        }
         guard let given else { throw LinkError.noAnswer }
         return try JSONSerialization.data(withJSONObject: given)
     }
@@ -90,6 +100,10 @@ struct DemoDesk {
 
     func countFiles(of project: String) -> Int {
         files.count { $0.info("file")["project"] as? String == project }
+    }
+
+    func countMemories(of bot: String) -> Int {
+        (file.info("memories")[bot] as? [Any])?.count ?? 0
     }
 
     private func file(_ asked: Asked) -> [String: Any]? {

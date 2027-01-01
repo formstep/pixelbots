@@ -34,7 +34,16 @@ public enum Need: Hashable, Sendable {
     /// and that a card can start once your checkout is on a branch. It's
     /// asked for again after a minute on screen.
     var goesStale: Bool {
-        [.usage, .phones, .secrets, .servers, .snapshots, .status].contains(self) || saysHowCardsStand || isWritten
+        [.usage, .phones, .secrets, .servers, .snapshots, .status].contains(self)
+            || saysHowCardsStand || isWritten || isResult
+    }
+
+    /// Phones receive no result.shown, including when a preview is replaced.
+    var isResult: Bool {
+        switch self {
+        case .results, .picture: true
+        default: false
+        }
     }
 
     /// A document and a bot's files change without an event that says which.
@@ -66,6 +75,8 @@ public final class FactoryStore: Identifiable {
     public nonisolated let id: String
 
     public private(set) var bots = Loaded<[BotInfo]>()
+    /// Those you deleted, as the list of factories has them.
+    var deletedBots: [DeletedBot] = []
     /// The oldest first, as forged lists them.
     public private(set) var projects = Loaded<[ProjectInfo]>()
     public private(set) var runs = Loaded<[RunSummary]>()
@@ -89,6 +100,8 @@ public final class FactoryStore: Identifiable {
     public var isHere: Bool { link is any DeskLink }
     /// Your answers from another device than the Mac.
     public let answers: PhoneAnswers
+    /// What the person is doing over the answers, re-read at dispatch too.
+    public let answerInteraction = AnswerInteraction()
 
     /// Whether the Mac is reached: what's written goes, and a run can be
     /// stopped.
@@ -197,6 +210,12 @@ public final class FactoryStore: Identifiable {
         set { firesOf[routine] = newValue }
     }
 
+    /// Cards already read through board.show, for the prompt's references.
+    /// Phones use the same allowed board calls; no search method is added.
+    public var referenceCards: [CardInfo] {
+        shownBoards.values.flatMap { $0.value?.cards ?? [] }.sorted { $0.number > $1.number }
+    }
+
     public func project(_ name: String) -> ProjectInfo? {
         projects.value?.first { $0.name == name }
     }
@@ -229,7 +248,7 @@ public final class FactoryStore: Identifiable {
 
     /// What its bots look like.
     public var looks: Looks {
-        Looks(bots.value ?? [])
+        Looks(bots.value ?? [], deleted: deletedBots)
     }
 
     /// Whether any run of a bot's works. Its own standing is its newest
@@ -356,25 +375,35 @@ public final class FactoryStore: Identifiable {
         case "run":
             Set([.bots, .runs]).union(
                 event.about("run").flatMap { Int($0) }.map { [.run($0)] } ?? [])
+                .union(resultsChanged())
         // A project says how many of its cards are left, and whether
         // something in it waits for you.
-        case "approval": [.asks, .projects]
+        // Accepting a brief can add a project document.
+        case "approval": Set([.asks, .projects]).union(resultsChanged()).union(onShelf("artifact"))
         case "card":
             changed(card: event.about("card").flatMap { Int($0) })
                 .union(event.data?.toProject.map { [.board(project: $0), .boards] } ?? [])
-        case "project": [.projects, .boards]
+                .union(resultsChanged(ofCard: event.about("card").flatMap { Int($0) }))
+        // Deletion returns its disk documents to factory Knowledge.
+        case "project": Set([.projects, .boards]).union(onShelf("artifact"))
         // What's written in a quiet one wakes it.
         case "message": written(in: event.about("channel"))
         case "routine": Set([.routines]).union(firesOf.keys.map(Need.fires))
         // Neither event says of which project or bot.
         case "file", "memory", "artifact": onShelf(kind)
-        case "result": Set([.results]).union(pictures(ofCard: event.about("card").flatMap { Int($0) }))
+        case "result": resultsChanged(ofCard: event.about("card").flatMap { Int($0) })
         default: []
         }
     }
 
-    private func pictures(ofCard number: Int?) -> [Need] {
-        number.map { number in PictureSide.allCases.map { .picture(ofCard: number, $0) } } ?? []
+    /// Phones receive lifecycle events but no result.shown. A run/ask
+    /// doesn't identify its card, so all known previews go stale then.
+    private func resultsChanged(ofCard number: Int? = nil) -> Set<Need> {
+        let known = front.union(readAt.keys).union(asking.keys)
+        return Set([.results]).union(known.filter { need in
+            guard case .picture(let card, _) = need else { return false }
+            return number == nil || card == number
+        })
     }
 
     private func onShelf(_ kind: Substring) -> Set<Need> {
@@ -419,7 +448,7 @@ public final class FactoryStore: Identifiable {
     func changed(_ need: Need, isShown: Bool) {
         let wasRead = isWanted(need)
         readAt[need] = nil
-        if need == .asks || isShown && (wasRead || front.contains(need)) {
+        if need == .asks || need.isResult && asking[need] != nil || isShown && (wasRead || front.contains(need)) {
             ask(need)
         }
     }
@@ -580,11 +609,11 @@ public final class FactoryStore: Identifiable {
             let its = MemoriesParams(factory: id, bot: bot)
             await take(need, \.[about: bot]) { try await $0.call(.botAbout, its) }
         case .results:
-            let its = ResultsParams(factory: id, limit: Self.most)
-            await take(need, \.results) { try await $0.call(.resultList, its) }
+            let its = ResultsParams(factory: id, limit: ResultsParams.maximum)
+            await takeFromLink(need, \.results) { try await $0.call(Method.resultList, its) }
         case .picture(let card, let side):
             let one = ResultPictureParams(factory: id, card: card, side: side)
-            await take(need, \.[picture: one]) { try await $0.call(.resultPicture, one) }
+            await takeFromLink(need, \.[picture: one]) { try await ResultPictures.read(one, over: $0) }
         case .settings:
             await take(need, \.settings) { try await $0.call(.settingsGet, NoParams()) }
         case .secrets: await take(need, \.secrets) { try await $0.call(.secretList, factory) }
@@ -635,6 +664,19 @@ public final class FactoryStore: Identifiable {
         } catch {
             ask(need)
             return Self.words(for: error) ?? Self.notReached
+        }
+    }
+
+    /// Results are shared by phone and Mac, though their picture replies differ.
+    private func takeFromLink<Value: Sendable>(
+        _ need: Need, _ path: WritableKeyPath<Shelf, Loaded<Value>>,
+        _ call: @Sendable (any Link) async throws -> Value
+    ) async {
+        do {
+            shelf[keyPath: path] = Loaded(value: try await call(link))
+            readAt[need] = clock.now()
+        } catch {
+            if let words = Self.words(for: error) { shelf[keyPath: path].problem = words }
         }
     }
 

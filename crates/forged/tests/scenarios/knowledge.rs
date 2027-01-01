@@ -94,7 +94,9 @@ async fn knowledge_is_listed_with_its_last_commit_and_a_pin_outlives_a_reload() 
         (glossary.kind, glossary.run),
         (ArtifactKind::Glossary, None)
     );
+    assert_eq!(glossary.project, None, "factory document");
     let brief = by_path(&listed, "knowledge/briefs/export.md");
+    assert_eq!(brief.project, None, "older specs stay in Knowledge");
     assert_eq!(
         (brief.kind, brief.by.as_deref(), brief.at_ms),
         (ArtifactKind::Brief, None, None),
@@ -252,6 +254,11 @@ async fn the_main_projects_product_and_design_are_shown_from_its_folder() {
     let listed = list(&client).await;
     assert_eq!(listed.len(), 2, "{listed:?}");
     let product = by_path(&listed, "app/PRODUCT.md");
+    assert_eq!(product.project.as_deref(), Some(MAIN));
+    assert_eq!(
+        get(&client, product.id).await.unwrap().artifact.project,
+        product.project
+    );
     assert_eq!(
         (product.kind, product.title.as_str(), product.run),
         (ArtifactKind::Product, "Product", Some(7))

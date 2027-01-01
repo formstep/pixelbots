@@ -250,6 +250,13 @@ fn projects_and_folders() -> Vec<(&'static str, Value)> {
         // All that's a project's, for good.
         (method::PROJECT_DELETION, json!({ "name": MAIN })),
         (method::PROJECT_DELETE, json!({ "name": MAIN })),
+        // Another bot, or itself.
+        (method::BOT_DELETION, json!({ "bot": "developer" })),
+        (method::BOT_DELETE, json!({ "bot": "developer" })),
+        (
+            method::BOT_RENAME,
+            json!({ "bot": "developer", "to": "backend-developer" }),
+        ),
         (method::FOLDER_LIST, Value::Null),
         (
             method::FOLDER_LINK,
@@ -269,6 +276,10 @@ fn projects_and_folders() -> Vec<(&'static str, Value)> {
 /// its bots, and your Chrome.
 fn starting_and_installing() -> Vec<(&'static str, Value)> {
     vec![
+        // The whole factory's pause belongs only to a person.
+        (method::FACTORY_WORK_STATE, json!({"factory": MAIN})),
+        (method::FACTORY_PAUSE, json!({"factory": MAIN})),
+        (method::FACTORY_RESUME, json!({"factory": MAIN})),
         // What starts bots without you.
         (method::ROUTINE_LIST, Value::Null),
         (method::ROUTINE_GET, json!({ "name": "review" })),

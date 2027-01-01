@@ -13,6 +13,7 @@ use forge_core::config::{
 use forge_core::digest::sha256_hex;
 use forge_core::face::Face;
 use forge_core::new_bot::NewBot;
+use forge_proto::DeletedBot;
 use forge_store::{StoreError, Tx, channels, events, faces, messages, projects, snapshots};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -26,9 +27,23 @@ pub struct Loaded {
     pub snapshot: String,
     /// Each of its bots' face.
     faces: BTreeMap<String, Face>,
+    /// That of each bot you deleted.
+    deleted: BTreeMap<String, Face>,
 }
 
 impl Loaded {
+    /// The bots you deleted, for whoever shows what they said and did.
+    pub fn deleted_bots(&self) -> Vec<DeletedBot> {
+        let each = self.deleted.iter().map(|(id, face)| DeletedBot {
+            id: id.clone(),
+            face: forge_proto::Face {
+                shape: face.shape,
+                hue: face.hue,
+            },
+        });
+        each.collect()
+    }
+
     /// The face of `bot`, one of the factory's.
     pub fn face(&self, bot: &Slug) -> Face {
         let face = self.faces.get(bot.as_str());
@@ -46,10 +61,12 @@ impl Loaded {
     /// files are in it and trusted, or why it wouldn't.
     pub fn with_bots(&self, new: &[NewBot]) -> Result<Self, String> {
         let mut factory = self.factory.clone();
-        let mut faces = self.faces.clone();
+        let (mut faces, mut deleted) = (self.faces.clone(), self.deleted.clone());
         for bot in new {
-            let others: Vec<Face> = faces.values().copied().collect();
-            faces.insert(bot.id.to_string(), Face::pick(bot.id.as_str(), &others));
+            let others: Vec<Face> = faces.values().chain(deleted.values()).copied().collect();
+            let had = deleted.remove(bot.id.as_str());
+            let face = had.unwrap_or_else(|| Face::pick(bot.id.as_str(), &others));
+            faces.insert(bot.id.to_string(), face);
             factory.bots.insert(bot.id.clone(), bot.loaded()?);
         }
         let (snapshot, _) = snapshot_of(&factory);
@@ -57,6 +74,7 @@ impl Loaded {
             factory,
             snapshot,
             faces,
+            deleted,
         })
     }
 
@@ -86,8 +104,8 @@ pub(super) enum Config {
 impl FactoryHost {
     /// No load begins while this is held: files Forge writes and trusts in
     /// two steps are never read between them, where they'd be asked about.
-    pub async fn hold_loads(&self) -> tokio::sync::MutexGuard<'_, ()> {
-        self.loading.lock().await
+    pub async fn hold_loads(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        Arc::clone(&self.loading).lock_owned().await
     }
 
     /// Load and validate the factory folder again. On success the new config
@@ -164,10 +182,10 @@ impl FactoryHost {
                     tx.event("factory.loaded", "factory", data)?;
                 }
                 say_ignored(tx, &main, &ignored)?;
-                faces::settle(tx, &bots)
+                Ok((faces::settle(tx, &bots)?, faces::deleted(tx.conn())?))
             })
             .await;
-        let faces = match stored {
+        let (faces, deleted) = match stored {
             Ok(faces) => faces,
             Err(e) => {
                 let issues = vec![issue("forge.db", e.to_string())];
@@ -182,6 +200,7 @@ impl FactoryHost {
             factory,
             snapshot,
             faces,
+            deleted,
         });
         *self.config.write().expect("config lock poisoned") = Config::Ready(Arc::clone(&loaded));
         Ok(loaded)

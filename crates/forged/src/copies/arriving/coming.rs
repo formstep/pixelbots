@@ -232,6 +232,9 @@ impl Coming<'_> {
     }
 
     async fn bring_in(&self, on_it: Option<&Path>, from: &str, to: &str) -> Result<(), NotIn> {
+        // A signed Done answer reads this checkout while holding copies,
+        // and keeps it through acceptance. Do not move it under that read.
+        let _one_at_a_time = self.host.copies.lock().await;
         let dir = self.folder.path.as_path();
         let env = worktrees::git_env(self.daemon, on_it.unwrap_or(dir)).await;
         let branch = &self.onto;

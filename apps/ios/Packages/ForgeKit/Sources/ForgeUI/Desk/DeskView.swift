@@ -13,13 +13,14 @@ public struct DeskView: View {
 
     @State private var whereabouts = Whereabouts()
     @State private var chosen: DeskPlace?
+    @State private var lastProject: String?
     @State private var enlarged: Enlarged?
+    @State private var pictureAnswers: AnswerInteraction?
     @State private var installing: Installing?
     @State private var aside: DeskAside?
     @State private var deleting = Deleting()
     /// A card shown over the first place, for a script that takes pictures.
     private let pushed: Place?
-    private let beside: Int?
     private let ask: Int?
     /// `chat:/new`: what's in the prompt then.
     private let draft: String?
@@ -29,33 +30,27 @@ public struct DeskView: View {
     public init(session: Session, opening: String? = nil) {
         self.session = session
         ask = opening.flatMap { $0.hasPrefix("waiting:") ? Int($0.dropFirst(8)) : nil }
-        first = ask == nil ? opening.flatMap(DeskPlace.init) ?? .chat : .waiting
+        first = opening.flatMap(DeskPlace.init) ?? .chat
         draft = opening.flatMap { $0.hasPrefix("chat:") ? String($0.dropFirst(5)) : nil }
         pushed = opening.flatMap(Place.init(written:))
-        beside = CommandLine.arguments.last.flatMap(Int.init)
     }
 
     public var body: some View {
         // Its column can't be put away by accident: what waits is there.
         NavigationSplitView(columnVisibility: $columns) {
-            DeskSidebar(session: session, chosen: $chosen, deleting: deleting)
+            DeskSidebar(
+                session: session, chosen: $chosen, deleting: deleting, project: sidebarProject,
+                chatIsOpen: chosen == .chat && (whereabouts.open[whereabouts.tab]?.isEmpty ?? true),
+                shownBot: sidebarBot)
                 .navigationSplitViewColumnWidth(
                     min: Desk.sidebar.least, ideal: Desk.sidebar.ideal, max: Desk.sidebar.most)
         } detail: {
             NavigationStack(path: path) {
                 if let store = session.shown, let chosen {
-                    DeskRoot(session: session, store: store, place: chosen, card: beside)
+                    DeskRoot(session: session, store: store, place: chosen)
                         .id(chosen)
                         .navigationDestination(for: Place.self) { place in
-                            Group {
-                                if case .card(let number) = place {
-                                    DeskCardPage(session: session, store: store, number: number)
-                                } else {
-                                    PushedScreen(session: session, place: place, tab: whereabouts.tab)
-                                        .onDesk(title(of: place))
-                                }
-                            }
-                            .asLargeAsTheWindow()
+                            DeskPushed(session: session, store: store, place: place).asLargeAsTheWindow()
                         }
                 } else if session.isHere, session.reach == nil, session.factories.value?.isEmpty == true {
                     DeskFirst(session: session)
@@ -74,11 +69,23 @@ public struct DeskView: View {
         .environment(\.device, device)
         .environment(\.reached, session.reach.map { Reached(reach: $0, session: session) })
         .environment(\.run, Handed(does: run))
-        .environment(\.enlarge, Handed { enlarged = $0 })
+        .environment(\.deskConversation, Handed(does: talk))
+        .environment(\.deskDestination, Handed(does: go))
+        .environment(\.deskBackName, backName)
+        .environment(\.openReference, Handed { @MainActor reference in
+            switch reference {
+            case .project(let name): go(to: .project(name))
+            case .card(let number): whereabouts.open(.card(number))
+            }
+        })
+        .environment(\.enlarge, Handed { picture.wrappedValue = $0 })
         .environment(
             \.sidebar,
             Binding(get: { columns != .detailOnly }, set: { columns = $0 ? .all : .detailOnly }))
-        .overlay { EnlargedView(shown: $enlarged) }
+        .disabled(enlarged != nil)
+        .accessibilityHidden(enlarged != nil)
+        .overlay { EnlargedView(shown: picture) }
+        .onDisappear { picture.wrappedValue = nil }
         .animation(Motion.fade, value: enlarged)
         .frame(minWidth: Desk.leastWindow.width, minHeight: Desk.leastWindow.height)
         .onChange(of: session.shown?.id, initial: true) { _, shown in
@@ -90,8 +97,9 @@ public struct DeskView: View {
                 whereabouts.writeHere(on: .lead)
             }
         }
-        .onChange(of: chosen) { before, _ in
-            (whereabouts.open, whereabouts.beside) = ([:], nil)
+        .onChange(of: chosen) { before, now in
+            if case .bot = now {} else { lastProject = now?.project }
+            whereabouts.open = [:]
             // Once the first place is there: the stack forgets what's pushed
             // while it's made.
             if before == nil, let pushed {
@@ -105,10 +113,19 @@ public struct DeskView: View {
         .onChange(of: projects) { before, now in
             if let open = chosen?.project, before.contains(open), !now.contains(open) { go(to: .chat) }
         }
+        .onChange(of: bots) { before, now in
+            if let open = chosen?.bot, before.contains(open), !now.contains(open) { go(to: .chat) }
+        }
         // Outside of the environment above, so it's told the device.
         .modifier(
             DeskDeleting(
-                deleting: deleting, store: session.shown, open: whereabouts.project(at: chosen), device: device))
+                deleting: deleting, store: session.shown, open: whereabouts.deletable(at: chosen), device: device))
+        .onExitCommand {
+            guard enlarged == nil else { return }
+            if whereabouts.open[whereabouts.tab]?.isEmpty == false {
+                whereabouts.open[whereabouts.tab]?.removeLast()
+            }
+        }
         .task { session.start() }
         // The Dock says it while the window is behind others.
         .onChange(of: session.waitingInAll, initial: true) { _, waits in
@@ -127,9 +144,80 @@ public struct DeskView: View {
         }
     }
 
+    /// Set the dispatch gate in the same action that opens or closes the
+    /// picture, not a later onChange. The question stays mounted underneath.
+    private var picture: Binding<Enlarged?> {
+        Binding {
+            enlarged
+        } set: { shown in
+            if shown != nil, pictureAnswers == nil { pictureAnswers = session.shown?.answerInteraction }
+            pictureAnswers?.isEnlarged = shown != nil
+            enlarged = shown
+            if shown == nil { pictureAnswers = nil }
+        }
+    }
+
+    private var backName: String {
+        let path = whereabouts.open[whereabouts.tab] ?? []
+        if path.count > 1 {
+            switch path[path.count - 2] {
+            case .project(let name), .chat(let name), .projectResults(let name): return inALine(name)
+            case .bot(let name), .old(let name): return inALine(name)
+            case .card(let number), .asked(let number):
+                return (session.shown?[card: number].value?.card.title).map(inALine) ?? "Work"
+            case .factorysChat: return session.shown?.lead?.id ?? "Chat"
+            default: return "Back"
+            }
+        }
+        switch chosen {
+        case .chat: return session.shown?.lead?.id ?? "Chat"
+        case .project(let name), .board(let name), .files(let name), .projectResults(let name): return inALine(name)
+        case .bot(let name): return inALine(name)
+        case .settings, .knowledge, .memory, .about: return "Settings"
+        case .used: return "Used today"
+        case .bots, .activity: return "Bots"
+        case nil: return "Back"
+        }
+    }
+
+    private var sidebarBot: String? {
+        if let last = whereabouts.open[whereabouts.tab]?.last {
+            switch last {
+            case .bot(let bot), .old(let bot): return bot
+            default: return nil
+            }
+        }
+        return chosen?.bot
+    }
+
+    private var sidebarProject: String? {
+        for place in (whereabouts.open[whereabouts.tab] ?? []).reversed() {
+            switch place {
+            case .project(let name), .chat(let name), .projectResults(let name): return name
+            case .card(let number), .asked(let number):
+                if let project = session.shown?[card: number].value?.card.project { return project }
+            default: break
+            }
+        }
+        return chosen?.project ?? lastProject
+    }
+
     private var device: Device { session.isHere ? .here : .away }
 
     private var projects: [String] { (session.shown?.projects.value ?? []).map(\.name) }
+    private var bots: [String] { (session.shown?.bots.value ?? []).map(\.id) }
+
+    private func talk(_ opening: DeskConversation) {
+        go(to: .chat)
+        whereabouts.ask = opening.question
+        whereabouts.deskFile = opening.file
+        guard let store = session.shown else { return }
+        let chat = store.chat(.lead)
+        if !opening.words.isEmpty, !chat.draft.hasPrefix(opening.words) {
+            chat.draft = opening.words + chat.draft
+        }
+        whereabouts.writeHere(on: .lead)
+    }
 
     /// Goes where a command says, or has it done. Gives why it can't be.
     private func run(_ called: Called, in store: FactoryStore) -> String? {
@@ -138,9 +226,11 @@ public struct DeskView: View {
         }
         switch called.command {
         case .chat: go(to: .chat)
-        case .waiting: go(to: .waiting)
+        case .waiting:
+            whereabouts.questions(in: store).open(whereabouts.ask.map(QuestionID.ask) ?? whereabouts.leftRun.map(QuestionID.run))
+            go(to: .chat)
         case .activity: go(to: .activity)
-        case .results: go(to: .results)
+        case .results: return "Open a project's Done to see what is finished."
         case .knowledge: go(to: .knowledge)
         case .used: go(to: .used)
         case .settings: go(to: .settings)
@@ -164,15 +254,6 @@ public struct DeskView: View {
             Task { _ = await store.set(routinesPaused: called.command == .pause) }
         }
         return nil
-    }
-
-    /// What's in its head too is said there in other words.
-    private func title(of place: Place) -> String {
-        switch place {
-        case .run(let number): "Run #\(number)"
-        case .routine: "Routine"
-        default: barTitle(place, factory: session.shownFactory?.name ?? "") ?? ""
-        }
     }
 
     private func go(to place: DeskPlace) {
@@ -206,11 +287,11 @@ extension Place {
 enum DeskPlace: Hashable {
     /// The factory's chat, where the lead answers.
     case chat
-    case waiting
     case activity
+    case bots
     case used
-    /// What the bots finished, to look at.
-    case results
+    /// All the accepted results of this project, from its Done section.
+    case projectResults(String)
     /// The documents all projects share.
     case knowledge
     case settings
@@ -224,7 +305,15 @@ enum DeskPlace: Hashable {
     /// The project whose chat, board or files it is.
     var project: String? {
         switch self {
-        case .project(let name), .board(let name), .files(let name): name
+        case .project(let name), .board(let name), .files(let name), .projectResults(let name): name
+        default: nil
+        }
+    }
+
+    /// The bot whose work, memories or rules it is.
+    var bot: String? {
+        switch self {
+        case .bot(let bot), .memory(let bot), .about(let bot): bot
         default: nil
         }
     }
@@ -235,10 +324,11 @@ enum DeskPlace: Hashable {
         let parts = written.split(separator: ":", maxSplits: 1).map(String.init)
         switch (parts.first, parts.dropFirst().first) {
         case ("chat", nil): self = .chat
-        case ("waiting", nil): self = .waiting
+        case ("waiting", nil): self = .chat
         case ("activity", nil): self = .activity
+        case ("bots", nil): self = .bots
         case ("used", nil): self = .used
-        case ("results", nil): self = .results
+        case ("done", let name?): self = .projectResults(name)
         case ("knowledge", nil): self = .knowledge
         case ("settings", nil): self = .settings
         case ("files", let name?): self = .files(name)
@@ -257,31 +347,31 @@ private struct DeskRoot: View {
     let session: Session
     let store: FactoryStore
     let place: DeskPlace
-    /// Beside a board, for a script that takes pictures.
-    let card: Int?
-
     var body: some View {
         switch place {
         case .chat:
-            ChatScreen(session: session, store: store, talk: .lead).onDesk("Chat")
-        case .waiting:
-            DeskWaiting(session: session, store: store)
+            ChatScreen(session: session, store: store, talk: .lead).onDesk(store.lead?.id ?? "Chat")
+                .environment(\.deskHeadFace, store.lead.flatMap { store.looks[$0.id] })
         case .activity:
-            ActivityScreen(session: session, store: store, tab: .bots)
-                .onDesk("Activity", hasRail: true)
+            DeskBot(session: session, store: store)
+        case .bots:
+            DeskBot(session: session, store: store)
         case .used:
-            UsedScreen(session: session, store: store, tab: .bots).onDesk("Used")
-        case .results: DeskResults(store: store)
+            UsedScreen(session: session, store: store, tab: .chats).onDesk("Used today")
+                .environment(\.isDeskSettingsChild, true)
+        case .projectResults(let name): DeskResults(session: session, store: store, project: name)
         case .project(let name): DeskProject(session: session, store: store, name: name)
         case .board(let name):
-            DeskProject(session: session, store: store, name: name, opensWith: card, side: .board)
+            DeskProject(session: session, store: store, name: name)
         case .files(let name):
-            DeskProject(session: session, store: store, name: name, side: .files)
-        case .knowledge: DeskKnowledge(session: session, store: store)
+            DeskFiles(session: session, store: store, project: name)
+        case .knowledge: DeskKnowledge(session: session, store: store).environment(\.isDeskSettingsChild, true)
         case .settings: DeskSettings(session: session, store: store)
         case .bot(let bot): DeskBot(session: session, store: store, bot: bot)
-        case .memory(let bot): DeskBot(session: session, store: store, bot: bot, side: .memory)
-        case .about(let bot): DeskBot(session: session, store: store, bot: bot, side: .about)
+        case .memory(let bot): DeskMemory(session: session, store: store, bot: bot).onDesk("Memory")
+                .environment(\.isDeskSettingsChild, true)
+        case .about(let bot): DeskBotAbout(session: session, store: store, bot: bot).onDesk("What it may do")
+                .environment(\.isDeskSettingsChild, true)
         }
     }
 }
@@ -316,14 +406,10 @@ extension View {
     /// same ground from side to side.
     @ViewBuilder
     func onDesk(
-        _ title: String, wide: CGFloat = Desk.page, hasRail: Bool = false, saysName: Bool = true,
+        _ title: String, wide: CGFloat = Desk.page, saysName: Bool = true,
         @ViewBuilder beside: () -> some View = { EmptyView() }
     ) -> some View {
-        if hasRail {
-            deskColumn(wide).besideRail().underDeskHead(title, saysName: saysName, beside: beside)
-        } else {
-            deskColumn(wide).underDeskHead(title, saysName: saysName, beside: beside)
-        }
+        deskColumn(wide).underDeskHead(title, saysName: saysName, beside: beside)
     }
 
     /// Whatever it would need: the window asks for its least size at no width
@@ -391,6 +477,10 @@ private struct DeskHead<Beside: View>: View {
     @Environment(\.sidebar) private var sidebar
     @Environment(\.reached) private var reached
     @Environment(\.accessibilityReduceMotion) private var isStill
+    @Environment(\.isDeskSettingsChild) private var isSettingsChild
+    @Environment(\.deskDestination) private var destination
+    @Environment(\.deskHeadFace) private var face
+    @Environment(\.deskBackName) private var backName
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -415,11 +505,21 @@ private struct DeskHead<Beside: View>: View {
                     SidebarButton().padding(.leading, Desk.lights)
                 }
                 if whereabouts.open[whereabouts.tab]?.isEmpty == false {
-                    DeskButton(symbol: "chevron.left", spoken: "Back") {
+                    Button {
                         whereabouts.open[whereabouts.tab]?.removeLast()
+                    } label: {
+                        Label { Text(verbatim: backName) } icon: { Symbol.back.drawn(Desk.icon) }
                     }
+                    .buttonStyle(AnswerStyle(isQuiet: true))
                     .keyboardShortcut("[")
                 }
+                if isSettingsChild {
+                    Button { destination.does(.settings) } label: {
+                        Label { Text("Settings") } icon: { Symbol.back.drawn(Desk.icon) }
+                    }
+                    .buttonStyle(AnswerStyle(isQuiet: true))
+                }
+                if let face { FaceView(look: face, pixel: Pixel.name) }
                 Text(verbatim: title)
                     .type(.headline)
                     .foregroundStyle(Paint.text)
@@ -441,13 +541,13 @@ extension Session {
 
 /// A button of a head: a symbol, as large as is easy to hit.
 struct DeskButton: View {
-    let symbol: String
+    let symbol: Symbol
     let spoken: LocalizedStringKey
     let act: () -> Void
 
     var body: some View {
         Button(action: act) {
-            Image(systemName: symbol)
+            symbol.drawn(Desk.icon)
                 .foregroundStyle(Paint.muted)
                 .frame(width: Desk.button, height: Desk.button)
                 .contentShape(.rect)
@@ -464,7 +564,7 @@ struct SidebarButton: View {
     @Environment(\.accessibilityReduceMotion) private var isStill
 
     var body: some View {
-        DeskButton(symbol: "sidebar.left", spoken: "Show or hide the sidebar") {
+        DeskButton(symbol: .sidebar, spoken: "Show or hide the sidebar") {
             withAnimation(isStill ? nil : .default) { sidebar.wrappedValue.toggle() }
         }
         .keyboardShortcut("s", modifiers: [.command, .control])

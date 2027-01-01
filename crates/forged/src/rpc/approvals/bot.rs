@@ -28,16 +28,16 @@ use forge_proto::ApprovalInfo;
 use forge_store::approvals::{self, Approval, NewApproval};
 use forge_store::memories::gone;
 use forge_store::runs::Run;
-use forge_store::{StoreError, Tx};
+use forge_store::{StoreError, Tx, faces};
 use std::sync::Arc;
-use tokio::sync::MutexGuard;
+use tokio::sync::OwnedMutexGuard;
 
 /// New bots whose files are written and not yet yours. No load of the
 /// factory begins meanwhile.
 pub(super) struct Written<'a> {
     host: &'a FactoryHost,
     bots: Vec<BotFiles>,
-    _no_load: MutexGuard<'a, ()>,
+    _no_load: OwnedMutexGuard<()>,
 }
 
 /// Load the factory as its files are now, without what a killed forged left
@@ -83,6 +83,16 @@ impl<'a> Written<'a> {
             }
             trust_yours(tx, &wrote, &[])?;
             loaded.keep(tx)?;
+            // These are actual replacements now: their files are written and
+            // trusted in this transaction. A plan may start their first cards
+            // before reload, so settle their faces (and deleted marks) here.
+            let bots = loaded
+                .factory
+                .bots
+                .keys()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>();
+            faces::settle(tx, &bots)?;
             tells(tx)
         }
     }

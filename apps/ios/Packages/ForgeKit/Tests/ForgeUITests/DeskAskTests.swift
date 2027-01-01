@@ -34,7 +34,7 @@ import Testing
         for answer in [takes.yes, takes.no].compactMap(\.self) + takes.choices {
             #expect(labels.contains { $0.hasSuffix(answer) }, "\(kind): \(answer) in \(labels)")
         }
-        #expect(labels.contains("Allow more") == (takes.keeps != nil), "\(kind)")
+        #expect(labels.contains("More") == (takes.keeps != nil), "\(kind)")
         #expect(!labels.contains { $0.contains("Face ID") })
     }
 
@@ -43,7 +43,7 @@ import Testing
         let ask = try #require(try Asks.withOneMore("command").last)
         let (stage, _) = try await stage(Asks.info(ask))
         let labels = try await buttons(stage)
-        for answer in ["Allow once", "Deny", "Allow more", "Edit"] { #expect(!labels.contains(answer)) }
+        for answer in ["Allow once", "Deny", "More", "Edit"] { #expect(!labels.contains(answer)) }
         #expect(try await stage.heard().contains { $0.label.contains("forge approval show 3") })
     }
 

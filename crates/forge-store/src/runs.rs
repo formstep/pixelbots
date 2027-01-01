@@ -193,6 +193,7 @@ fn must_get(conn: &Connection, id: &str) -> Result<Run> {
 /// Create a run in `queued` with the next run number.
 pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
     crate::projects::must_exist(tx.conn(), new.project)?;
+    crate::deleted_bots::must_stay(tx.conn(), new.bot)?;
     let number = counters::next(tx, "run")?;
     let by = new.started_by;
     let chain = by.chain(new.id);
@@ -371,6 +372,11 @@ fn change_status(
     by: Caller,
 ) -> Result<Run> {
     let run = must_get(tx.conn(), id)?;
+    // Every claim, including a live session going on after an answer,
+    // uses the same durable gate in this transaction.
+    if to == RunStatus::Running && !crate::pause::may_start(tx.conn(), &run.project)? {
+        return Err(StoreError::Paused);
+    }
     if !run.status.can_transition_to(to) {
         return Err(StoreError::Conflict(format!(
             "run #{} is {} and can't become {to}",

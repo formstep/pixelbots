@@ -57,7 +57,7 @@ at once. No makes nothing. Commit the new folder to share the bot with your team
 A bot made so may do as much as one of the bots Forge ships, but never as much as its lead. For more,
 change the `[permissions]` in its `bot.toml` yourself: no bot can.
 
-To have a bot work otherwise from now on, tell the lead: `qa should always test with an empty file`. It
+To have a bot work otherwise from now on, tell the lead: `tester should always test with an empty file`. It
 proposes the new instructions, and you see the lines that go and come. Nothing else of the bot changes.
 If you edited them while the ask waited, yes writes nothing and you're asked again with yours.
 
@@ -67,6 +67,13 @@ new message.
 This takes a line in `bots/lead/bot.toml`, under `[permissions]`: `bots = "ask"`. A new factory's lead
 has it. In a factory you already have, add it, commit it and run `forge factory reload`; or
 save the file and say yes to it in Waiting. There's no `always`: you say yes to each.
+
+## Rename one
+
+Only you may change a bot's id, on the Mac with its factory. Use
+`forge bot rename reviewer code-reviewer`, not a folder move or an edit to `bot.id`.
+Its history, memories and permissions come along; [renaming a bot](renaming-bots.md)
+says what to finish first and which references to check afterwards.
 
 ## Add a bot yourself
 
@@ -135,19 +142,37 @@ forge factory reload
 you've confirmed it in Waiting (see [asks.md](asks.md)). More bots come from the lead,
 or from a template (`/install <url>`).
 
+## Delete a bot
+
+On the Mac that has the factory, choose **Delete…** from the bot's sidebar row in the Mac app, or press **⌘⌫** while its page is open. From the shell:
+
+```sh
+forge bot delete docs-writer
+```
+
+Forge asks first. **This can't be undone.** The question names its folder, counts its memories and open cards, and lists the projects that go on without it. Cancel is the default in the app; Return deletes nothing. In the shell, only a yes deletes (`--yes` gives that yes in a script).
+
+Its folder in the factory's repository goes, as a change that's yours to commit: Forge neither commits nor pushes it. Committed files are still in Git's history; changes you haven't committed are lost. Its memories go at once, those already let go too. If any remain, Forge's older backups of the whole factory go too, replaced by one without those memories.
+
+What it said and did stays, with its name and face. Its open cards stay without an assignee and start nobody. Its name goes from projects' lists of bots, and what you always allowed it on this Mac is forgotten. A new bot with the same id gets none of its memories or those answers.
+
+Forge refuses while the bot leads the factory: make another the lead first (`default_bot` under `[chat]` in `forge.toml`). A routine, workflow or policy that names it must be changed first. A run that's queued, at work or waiting must end, and an open ask must be answered. The refusal says which and what to do. A delete stops no work. No bot can delete one or propose its deletion, and neither can a paired phone or Mac.
+
+Removing the folder by hand, or pulling a teammate's commit that removes it, works as before: the bot leaves the team, but this Mac's memories, grants, runs and card assignments stay. If its folder returns, it gets those memories and grants back. To erase them here, delete it through Forge here.
+
 ## Ask a bot
 
 You talk to bots in the factory's chat, in a project's chat and on a card. In the factory's chat is
 every bot; in a project's chat are its bots and the lead.
 
-The Mac app's sidebar leads to Waiting, the factory's chat, Activity, Used, Knowledge, Settings,
-your projects and the bots. Choose a project for its Chat, Board, Files and About; choose a bot
-for its work and memories. A card has its own prompt. What you write on a bot's page goes to the
-factory's chat, to that bot. Drafts stay with their chat or card.
+The Mac app's sidebar has the lead, bots and projects. Choose a project for Now, Done, Next and
+Files; choose a bot for Now and its timeline. Only Chat has a prompt. Talk to a bot, Talk about
+a project and Talk about this work open Chat with the right words begun, keeping your draft.
+Settings holds knowledge, memory, routines and the team's controls.
 
-Mention the bots you want, by id (`@qa`) or by the `name` in their `bot.toml`, and they answer.
-Forge shows every bot by its id, the lead as `lead`. The line over the prompt says whom your
-message starts; Enter sends it. On a bot's page you needn't mention it.
+Mention the bots you want, by id (`@tester`) or by the `name` in their `bot.toml`, and they answer.
+The line over the prompt says whom your message starts; Enter sends it. Talk to a bot begins
+its mention for you.
 
 A message that names no bot goes to your factory's lead, at once: each one is a run. The lead is
 the bot `lead`, or the one `default_bot` under `[chat]` in `forge.toml` names, and it's in every
@@ -173,8 +198,8 @@ You say which bots are in a project, and what it's about, which every run in it 
 is in the factory's files, so nothing you pull changes them, and no bot can:
 
 ```sh
-forge project new docs --bots docs-writer,reviewer --about "The README and the user guide." --folder shop
-forge project change docs --bots docs-writer,reviewer,qa
+forge project new docs --bots docs-writer,code-reviewer --about "The README and the user guide." --folder shop
+forge project change docs --bots docs-writer,code-reviewer,tester
 forge project list
 ```
 
@@ -187,7 +212,7 @@ lists more than `all`, and says which commands make each channel a project befor
 file. The project made under a channel's name has its messages.
 
 Bots leave each other notes and ask each other questions without you. A bot that writes
-`@developer` starts nothing: it waits in Waiting until you say yes. Its `@you` lands there too.
+`@backend-developer` starts nothing: it waits in Waiting until you say yes. Its `@you` lands there too.
 
 A bot saves memories for its later runs. What it learns in a project stays in that project: its runs
 there start with those memories, the ones that share words with what it's asked first. For something

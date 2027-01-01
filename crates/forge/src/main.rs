@@ -35,6 +35,10 @@ enum Command {
     Status,
     /// Check the setup and say what to fix.
     Doctor,
+    /// Pause all work in the factory, including runs already at work.
+    Pause,
+    /// Let the factory's paused and queued work go on.
+    Resume,
     /// Your handle on this Mac: bots mention you by it, and by @you.
     Me {
         /// The handle to set: lowercase letters, digits and `-`.
@@ -83,6 +87,9 @@ enum Command {
     /// What waits on you: permission asks and other approvals.
     #[command(subcommand)]
     Approval(cmd::approvals::ApprovalCommand),
+    /// Rename or delete one of the factory's bots; only you may do either.
+    #[command(subcommand)]
+    Bot(cmd::bots::BotCommand),
     /// A bot's memories: see and search them, and those that went lately.
     #[command(subcommand)]
     Memory(cmd::memory::MemoryCommand),
@@ -196,6 +203,8 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             match command {
                 Command::Status => cmd::admin::status(&client).await,
                 Command::Doctor => cmd::admin::doctor(&client).await,
+                Command::Pause => cmd::pause::pause(&client, factory).await,
+                Command::Resume => cmd::pause::resume(&client, factory).await,
                 Command::Me { handle, clear } => cmd::admin::me(&client, handle, clear).await,
                 Command::Say { chat, card, text } => {
                     let place = card.map_or(chat, |number| format!("#{number}"));
@@ -207,6 +216,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Card(c) => cmd::cards::card(&client, factory, c).await,
                 Command::Approval(c) => cmd::approvals::approval(client, factory, c).await,
                 Command::Git(c) => cmd::git::git(&client, factory, c).await,
+                Command::Bot(c) => cmd::bots::bot(&client, factory, c).await,
                 Command::Memory(c) => cmd::memory::memory(&client, factory, c).await,
                 Command::Factory(c) => cmd::admin::factory(&client, factory, c).await,
                 Command::Project(c) => cmd::projects::project(&client, factory, c).await,

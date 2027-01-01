@@ -11,8 +11,10 @@ mod duration;
 mod grants;
 mod guarded;
 mod load;
+mod naming;
 mod narrowing;
 mod read;
+mod renaming;
 mod said;
 mod schema;
 mod skills;
@@ -27,8 +29,10 @@ pub use load::mcp::{Auth, Instances, McpServer, Reach, ServerToml, ServersToml};
 pub use load::routines::{ActionToml, GuardsToml, On, RoutineSection, RoutineToml, TriggerToml};
 pub use load::workflows::{StepToml, WorkflowSection, WorkflowToml};
 pub use load::{Verified, load_factory, load_factory_with};
+pub use naming::NeededBy;
 pub use narrowing::{narrowed, taken as narrowing_taken, widenings};
 pub use read::{Unread, read_bytes, read_text};
+pub use renaming::{renamed_bot_file, renamed_mentions};
 pub use said::{Said, grant_said, said};
 pub use schema::{
     AutoMerge, BoardModes, BotBudgets, BotSection, BotToml, Budgets, ChatSection, CommandRuleToml,

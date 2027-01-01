@@ -96,10 +96,24 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams, by: Caller) -> Result<Pos
     let host = host(daemon, p.factory.as_deref())?;
     let loaded = crate::rpc::loaded(&host)?;
     let text = words(&p.text)?;
+    renamed_mentions(&host, &text).await?;
     let projects = host.projects();
     let channel = as_kept(&loaded.factory, p.channel);
     let on = place(&host, &loaded.factory, &projects, &channel).await?;
     if crate::models::command(&text) {
+        let _files = host.factory_file.lock().await;
+        renamed_mentions(&host, &text).await?;
+        if host
+            .store
+            .read(forge_store::renamed_bots::pending)
+            .await?
+            .is_some()
+        {
+            return Err(Failure::conflict(
+                "a bot rename is unfinished; restart forged to finish it",
+            ));
+        }
+        let loaded = crate::rpc::loaded(&host)?;
         if by.phone().is_some() {
             return Err(Failure::new(
                 code::FORBIDDEN,
@@ -176,6 +190,23 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams, by: Caller) -> Result<Pos
         note,
         unknown_mentions: asked.unknown,
     })
+}
+
+/// An old @ name never silently forwards work to the renamed bot.
+async fn renamed_mentions(host: &FactoryHost, text: &str) -> Result<(), Failure> {
+    let named = mentions(text);
+    let renamed = host.store.read(forge_store::renamed_bots::all).await?;
+    for (old, new) in renamed {
+        if named
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(old.as_str()))
+        {
+            return Err(Failure::conflict(format!(
+                "`{old}` is now called `{new}`; use @{new}"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// What you wrote, if it's something and not too long.
@@ -416,6 +447,11 @@ impl Said {
             let asked = (&message, by, self.not_as.as_ref());
             came.of(tx, self.starter.as_deref(), planned, asked)?;
         }
+        if !self.runs.is_empty() && forge_store::pause::paused_at(tx.conn())?.is_some() {
+            let text = "Everything is paused. Bots answer when you resume.";
+            crate::host::post_notice(tx, &format!("pause-{}", self.id), &self.channel, text, None)?;
+            came.note = Some(text.into());
+        }
         Ok((message, came))
     }
 }
@@ -504,6 +540,7 @@ fn keep_ends(text: &str) -> String {
 /// confirm it (spec §6.2).
 pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
+    renamed_mentions(&host, &p.text).await?;
     let loaded = crate::rpc::loaded(&host)?;
     let f = &loaded.factory;
     let projects = host.projects();
@@ -550,7 +587,14 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
     let read = move |c: &forge_store::Connection| places.asked_in(c, &place);
     let project = Some(host.store.read(read).await?).filter(|project| *project != main);
     for (bot, _) in asked.runs() {
-        plan(&host, &starter, (f, bot), project.as_ref(), &mut preview).await?;
+        plan(
+            (daemon, &host),
+            &starter,
+            (f, bot),
+            project.as_ref(),
+            &mut preview,
+        )
+        .await?;
     }
     preview.unknown_mentions = asked.unknown;
     Ok(preview)
@@ -560,7 +604,7 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
 /// with its model, or the work on the card it's written on. `project` is
 /// said if it isn't the main one.
 async fn plan(
-    host: &FactoryHost,
+    (daemon, host): (&Daemon, &FactoryHost),
     starter: &Arc<Starter>,
     (factory, bot): (&Factory, &str),
     project: Option<&String>,
@@ -580,10 +624,18 @@ async fn plan(
             Some(Err(Held::Cannot(_))) | None => {}
         }
     }
-    let model = factory.bots.get(bot);
+    let selected = crate::models::for_run(daemon, &host.id, bot)
+        .await
+        .map_err(|e| Failure::internal(e.to_string()))?;
+    let model = selected.or_else(|| {
+        factory
+            .bots
+            .get(bot)
+            .and_then(|bot| crate::context::model(factory, bot))
+    });
     preview.runs.push(PlannedRun {
         bot: bot.to_string(),
-        model: model.and_then(|bot| crate::context::model(factory, bot)),
+        model,
         card,
         project: project.cloned(),
     });

@@ -3,6 +3,8 @@
 //! asks must be so still; if not, nothing is done and you're asked anew,
 //! which the refusal says.
 
+mod signed;
+
 use super::super::{Failure, arrivals, chat};
 use super::cards::{sets_off, start};
 use super::{as_shown, info, name_shown, redactor_for};
@@ -13,7 +15,7 @@ use crate::host::FactoryHost;
 use crate::rpc::wire;
 use crate::{copies, redaction};
 use forge_core::Slug;
-use forge_core::approval::{DoneAsk, DoneChanged, EditedFile, LastSaid};
+use forge_core::approval::{DoneAsk, DoneChanged, EditedFile, LastSaid, Via};
 use forge_core::redact::Redactor;
 use forge_core::text::Lines;
 use forge_proto::{
@@ -37,30 +39,43 @@ pub(super) async fn answer(
     (approval, run): (&Approval, Option<&Run>),
     ask: &DoneAsk,
     p: &ApprovalResolveParams,
+    via: Option<Via>,
 ) -> Result<ApprovalInfo, Failure> {
+    // Places precedes copies, as for project deletion; loads is taken last.
+    // Move all guards into acceptance so cancellation cannot unlock them
+    // while the store transaction is queued.
+    let places_stay = Arc::clone(&host.places).lock_owned().await;
+    let copies_stay = copies::left::answering(daemon, host, ask.card).await?;
+    let loads_stay = host.hold_loads().await;
     let secrets = redaction::for_factory(daemon, host).await;
     let starter = Arc::new(Starter::new(daemon, host, secrets).map_err(Failure::conflict)?);
     let answer = read(daemon, host, &starter, ask, p)?;
-    copies::left::answering(daemon, host, ask.card).await?;
+    let snapshot =
+        signed::Snapshot::after_settling(daemon, host, approval, run, via.as_ref()).await?;
     let (id, asked) = (approval.id, ask.clone());
-    let (taken, begun) = host
+    let (taken, begun, guards) = host
         .write(daemon.now_ms(), move |tx| {
+            // The store owns its returned value until COMMIT finishes, even
+            // when the caller is cancelled. Callback locals drop too soon.
+            let guards = (places_stay, copies_stay, loads_stay);
+            snapshot.holds(tx)?;
             // Work may have begun on the card since it was read, and closed it.
             let open = approvals::still_open(tx.conn(), id)?;
             // Kept even though your answer isn't taken, so it's no error yet.
             if let Some(stale) = starter.asked_anew(tx, &asked)? {
-                return Ok((Err(stale), Vec::new()));
+                return Ok((Err(stale), Vec::new(), guards));
             }
             let (taken, begun) = match &answer {
-                Answer::Done => starter.yes(tx, &open, &asked)?,
+                Answer::Done => starter.yes(tx, &open, &asked, via.as_ref())?,
                 Answer::NotDone(said, bot) => {
                     let taken = done::no(tx, &open)?;
                     (taken, works_on(tx, &starter, asked.card, bot, said)?)
                 }
             };
-            Ok((Ok(taken), begun))
+            Ok((Ok(taken), begun, guards))
         })
         .await?;
+    drop(guards);
     match taken {
         Ok(answered) => {
             board::drive(daemon, host, begun);
@@ -385,7 +400,7 @@ mod tests {
         host.write(2, between).await.expect("written");
         let yes = serde_json::json!({ "id": read.id, "answer": "once" });
         let yes = serde_json::from_value(yes).expect("an answer");
-        let refused = answer(&daemon, &host, (&read, None), &ask, &yes).await;
+        let refused = answer(&daemon, &host, (&read, None), &ask, &yes, None).await;
         let Failure(refused) = refused.expect_err("it isn't as it was");
         let now = move |c: &forge_store::Connection| {
             Ok((

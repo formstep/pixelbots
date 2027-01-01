@@ -1165,6 +1165,14 @@ by itself after one and nothing else. `image.get`, `image.put` and `phone.push` 
 that builds each ([§12](#12-milestones)), and any other method with the card that shows it on the
 phone. Whoever adds one adds it to the test beside the list too.
 
+**Factory pause (card #330).** A paired phone or Mac may read `factory.work_state` and write
+`factory.pause` or `factory.resume`, before the apps add their menu items. All three require an
+explicit nonempty `factory`, refuse unknown fields, and return `{ paused_at_ms }` (null while
+not paused). Writes take the usual `request_id`; retrying an old pause after a newer resume
+returns its saved answer and never pauses again. No signed approval is needed: this is the
+person's work switch, not an answer to a bot's ask. A bot's session is always refused. The
+pause is durable, applies to every run-start path, and never discards a message (spec §7.3.1).
+
 **Every line from a phone goes through `phone/calls.rs`, in this order:**
 
 1. Before a hello was answered, only `session.hello` is read (`HELLO_REQUIRED` else, as today).
@@ -1195,6 +1203,30 @@ phone. Whoever adds one adds it to the test beside the list too.
   answered with that code.
 - Every factory registered on this Mac can be named; `factory.list` shows them.
 
+**Results (card #329).** `result.list` takes `{ factory, limit? }`; `factory` is required, not
+inferred from another open view. It returns the Mac's `ResultInfo` shape (redacted words, taint
+mark, card/project/bot/run, time, tried, and which picture sides), never local paths. Filtering
+precedes `limit` (at most 200): only a completed run's result on a card already in Done, without
+a pending Done ask. Work still waiting for your yes is not in Results.
+
+`result.picture` takes `{ factory, card, side, offset?, sha256? }`. It reads only that factory's
+stored result picture, never a file or another kind of picture. It is available only from a
+completed run, on a card in Done or one with a current pending Done ask (the before/after preview).
+A missing or unavailable result/side is `NOT_FOUND`. Unknown fields (including paths and picture
+ids), a missing factory, and invalid offsets are refused. Each reply is
+`{ mime_type, offset, total, sha256, data }`: base64 of at most **192 KiB** of raw bytes, at most
+**2 MiB** in all. Start at offset zero; later offsets are multiples of 196608 below `total`,
+with the first reply's `sha256`. A missing continuation hash is `INVALID_PARAMS`; a different
+hash is `CONFLICT`, "this result picture changed; read it again". This bounds every reply far
+below 6 MiB without truncating an image. Every stored result already fits 2 MiB, so no reduced
+copy is needed to fit the phone limit. The app joins only matching pieces and verifies the whole
+hash before showing a picture. It discards partial reads on an error. No path from the original
+file is returned, and `result.shown` is still not an event sent to a phone.
+
+These are additions within phone version 1: an older phone keeps its existing calls and asks;
+it doesn't gain a Done answer until its app knows that signed kind. Local socket result calls
+are unchanged (whole `ToolImage` pictures); bots still cannot call either method.
+
 **What that leaves out, plainly.** A phone can't change a bot, a permission, a routine, a secret, a
 project or the trust in factory files; can't start a workflow; can't read a file, git, memory or
 the event log; can't pair or remove a phone. It can write to a bot, and a message from a phone is
@@ -1203,7 +1235,7 @@ yours: the bot then does what it may do when you ask.
 ### 5.5 A write is done once
 
 Each write carries `request_id` in its params: a UUID as 36 lowercase characters. That's
-`channel.post`, `run.cancel`, `approval.resolve` and `question.answer` now, and `image.put` and
+`factory.pause`, `factory.resume`, `channel.post`, `run.cancel`, `approval.resolve` and `question.answer` now, and `image.put` and
 `phone.push` with the steps that build them. The app makes one for each thing a person does, and sends the same one when it sends that again.
 
 - Without one, or with one that's no UUID, the answer is an error: "a phone's write needs a
@@ -1230,7 +1262,7 @@ Each write carries `request_id` in its params: a UUID as 36 lowercase characters
 `session.subscribe { factory, since_seq, deltas }` works as on the Mac: what was missed is
 replayed, then events come as they happen. A phone is sent the `event` notifications whose kind
 starts with `message.`, `run.`, `approval.`, `card.`, `channel.`, `routine.` or `artifact.`, and
-`factory.loaded`, `project.made`, `project.changed` and `project.deleted`: what the methods of the list let it read
+`factory.loaded`, `factory.paused`, `factory.resumed`, `project.made`, `project.changed` and `project.deleted`: what the methods of the list let it read
 anyway. It isn't sent `memory.`, `git.`, `mcp.`, `note.`, `setup.`, `workflow.`, `factory.trusted`, any
 other kind of `project.`, or any kind outside those seven groups, a later one included. Each is as a
 client on the Mac gets it. A second subscription to a factory takes the place of the first.
@@ -1438,6 +1470,7 @@ Settled by Onur on 2026-12-24 (ADR 42). forged refuses the rest whatever the app
 | `mention` | `approval.resolve` with `once` or `deny` |
 | `question` | `question.answer` ([§7.3](#73-answering)) |
 | `permission`, `budget`, `run_start`, `gate` | `approval.resolve` with `once` or `deny`, signed after Face ID ([§6.2](#62-the-signature)), while the Mac's switch is on |
+| `done` | `approval.resolve` with `once`, signed after Face ID while that same switch is on. A no goes in the card's chat (`channel.post`); `deny` here is `FORBIDDEN`, "say what's missing in the card's chat". |
 | `trust`, `proposal`, `skill_change`, `mcp_tools`, `brief`, `term`, `decision`, `read_code`, and any kind added later | shown. `FORBIDDEN`, "answer this on the Mac" |
 
 Refused for every kind:
@@ -1446,11 +1479,11 @@ Refused for every kind:
   keep a rule on the Mac";
 - an edited command (`command` in the params): `FORBIDDEN`, "a phone can't edit a command".
 
-Refused for the third row: `words` with an answer, `FORBIDDEN`, "a phone's answer takes no words; say
+Refused for both signed rows: `words` with an answer, `FORBIDDEN`, "a phone's answer takes no words; say
 why on the Mac". The bot would read them, and they aren't in what the phone signs.
 
 **The switch** is `signed_answers` in `phone.toml`, on unless you turn it off with
-`forge phone answers off` or in the settings. Off, the third row is answered like the fourth:
+`forge phone answers off` or in the settings. Off, both signed rows are answered like the Mac-only row:
 `FORBIDDEN`, "this Mac takes that answer on the Mac only". The hello tells the app
 ([§5.3](#53-hello-and-versions)), so it shows those asks without the buttons.
 
@@ -1474,8 +1507,15 @@ shown = SHA-256("forge-phone ask v1" ‖ 0x00 ‖ the JSON of
 
 An ask that isn't sent whole has no `shown`, and so can't be answered from a phone: a write or a
 card's changed description whose diff leaves lines out (`more` over 0), or a write whose diff isn't
-there at all. A card's text and a comment are always sent whole. What you approve on a phone is what
-you could read there. `shown` is there while the switch is off too.
+there at all. A card's text and a comment are always sent whole. A `done` ask with a branch that
+isn't brought in by pull request and lacks `comes_in` has no `shown` either: forged couldn't say
+what a yes would bring in. The hash covers the same Done description the Mac gets, including
+`tainted`, `missed`, and the branch's arrival description. What you approve on a phone is what
+you could read there. After settling the card's copy, forged checks the verified hash against the
+live description again. Folder/check settings and copy/arrival checkout changes are held
+consistent through acceptance; any intervening store write refuses the answer before approval,
+arrival or dependent work is recorded. Arrival still rechecks Git changes made outside forged.
+`shown` is there while the switch is off too.
 
 The JSON is forged's own writing of those six fields, in that order, as this phone's version gets
 them and with what forged takes out of text as secrets at that moment. The app never works `shown`
@@ -2011,7 +2051,7 @@ and none is ever removed or weakened.
 | forged, writes | no `request_id`; one that's no UUID; one used again with other params; one whose first try forged didn't finish, or failed at after it had stored something; the 61st write in a minute; the 17th open request |
 | forged, a removed phone | its next line; its next connection; the rest of an answer that's going out, but for what the link has taken already ([§4.6](#46-removing-a-phone)), and its events; all of it also while the file can't be written, and as forged stops; a write it had begun is finished and not answered |
 | forged, answers | every kind against every answer of [§6.1](#61-what-it-may-answer); an edited command; `words` with a signed answer; the switch off; `:model` in `channel.post`; `approval.resolve` of a phone that isn't a write with a `request_id`; the six checks of [§6.2](#62-the-signature): a phone with no answer key, one that isn't paired, one that's removed, also while the file can't be written, no `signed`, an ask already answered, an ask that isn't sent whole (a cut diff, a write without one), a changed ask, the Mac's key not at hand, a signature by another key, one for another ask, factory, Mac, answer or `request_id`, the same line twice |
-| forged, events | every kind outside the seven groups and the four whole names of [§5.6](#56-events), those near the three of `project.` too; a field of these three that `project.list` doesn't have |
+| forged, events | every kind outside the seven groups and the six whole names of [§5.6](#56-events), those near the three of `project.` too; a field of these three that `project.list` doesn't have |
 | `ask_you`, `question.answer` | every row of [§7.3](#73-answering) and [§7.4](#74-limits); `ask_you` in an answer-only run |
 | Pictures | every row of `image.put` in [§8.2](#82-imageput-and-imageget); a picture of another factory, of another caller, or already on a message in `channel.post`; a fifth picture; `view_picture` of one the bot can't read; every refusal of `show_picture`; the child opening a file in your home folder, and connecting out |
 | Notifications | each "not sent when" of [§9.3](#93-when-one-is-sent) |

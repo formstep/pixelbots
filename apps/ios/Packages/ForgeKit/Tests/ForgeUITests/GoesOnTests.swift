@@ -18,7 +18,7 @@ import Testing
         let state = try #require(heard.first { $0.label.hasPrefix("can go on, ") })
         let says = try #require(heard.first { $0.label == Self.there })
         #expect(says.frame.minY >= state.frame.maxY - Space.s && says.frame.minX == Space.margin)
-        let stop = try #require(heard.first { $0.label == "Stop developer's run" })
+        let stop = try #require(heard.first { $0.label == "Stop backend-developer" })
         #expect(stop.isOn && stop.frame.maxY <= says.frame.midY, "it can still be stopped")
         #expect(!heard.contains { $0.label.hasSuffix("run go on") }, "no button that does nothing")
         try stage.picture().keep("card-can-go-on-\(setting.name)")
@@ -45,7 +45,7 @@ import Testing
         _ place: Place, standing: String, _ setting: Setting = .dark
     ) async throws -> Stage {
         let run = """
-            {"number": 151, "id": "01JFW6ZK3T0000000000000151", "bot": "developer", "channel": "#83",
+            {"number": 151, "id": "01JFW6ZK3T0000000000000151", "bot": "backend-developer", "channel": "#83",
              "status": "waiting", "wait_reason": "subscription", "standing": "\(standing)",
              "authorization": "you_confirmed", "mode": "autonomous", "created_at_ms": 1798108740000,
              "updated_at_ms": 1798108860000, "error": null, "tokens_in": 52000, "tokens_out": 4000,
@@ -57,9 +57,9 @@ import Testing
             isWriting: false)
         let demo = try await Demo(link: link)
         let whereabouts = Whereabouts()
-        whereabouts.tap(.projects)
+        whereabouts.tap(.chats)
         return try await Stage(
-            PushedScreen(session: demo.session, place: place, tab: .projects),
+            PushedScreen(session: demo.session, place: place, tab: .chats),
             of: demo.session, setting, whereabouts, at: place)
     }
 }

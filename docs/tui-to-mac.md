@@ -187,3 +187,12 @@ Keep these before the removal enters main:
 
 The removal may be built on its branch now, but goes into main only after all three cards are in.
 `forge` keeps its commands; without a command it explains how to open the Mac app and lists them.
+
+### Integration update
+
+The operator confirmed on card #255 that #296, #297 and #298 are settled in `dogfood-run`.
+#297 and #298 were dropped for the simpler Mac app (#327): their earlier About, board-action
+and Waiting proposals are not work to recreate. #296's card references and recall remain;
+Talk about a loaded kept file now carries it into the sole Chat prompt. Documents have no
+prompt attachment. The chosen navigation and question controls are in `docs/spec-mac.md` §4–6.
+The historical inventory above is unchanged.
