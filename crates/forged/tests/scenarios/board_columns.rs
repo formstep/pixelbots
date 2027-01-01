@@ -429,11 +429,14 @@ async fn a_boards_toml_changes_no_board_and_its_command_gives_the_columns() {
     }
 
     // Each command as a shell reads it.
-    let commands: Vec<&str> = why.split('`').filter(|c| c.starts_with("forge ")).collect();
+    let commands: Vec<&str> = why
+        .split('`')
+        .filter(|c| c.starts_with("pixelbots "))
+        .collect();
     assert_eq!(commands.len(), 2, "{why}");
     for command in &commands {
         let words = std::process::Command::new("sh")
-            .args(["-c", &command.replacen("forge", "printf '%s\\n'", 1)])
+            .args(["-c", &command.replacen("pixelbots", "printf '%s\\n'", 1)])
             .output()
             .expect("sh");
         let words = String::from_utf8(words.stdout).expect("text");

@@ -207,7 +207,7 @@ pub fn read(root: &Path, skills: &[Skill], args: &ReadSkillArgs, secrets: &Redac
         forge_core::browser::builtin_skill(skill.id.as_str()),
     ) {
         return if file == SKILL_MD {
-            Outcome::done(format!("{SKILL_MD} (built into Forge):\n{text}"), None)
+            Outcome::done(format!("{SKILL_MD} (built into Pixelbots):\n{text}"), None)
         } else {
             Outcome::refused(format!(
                 "Forge's `{}` skill has only its {SKILL_MD}.",
@@ -415,7 +415,7 @@ mod tests {
         let read = |a: ReadSkillArgs| read(root.path(), &skills, &a, &Redactor::default());
         let own = read(args("browser", None));
         assert!(
-            own.ok && own.text.contains("forge browser goto <url>"),
+            own.ok && own.text.contains("pixelbots browser goto <url>"),
             "{}",
             own.text
         );

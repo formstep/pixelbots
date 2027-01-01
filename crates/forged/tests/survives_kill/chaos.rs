@@ -279,8 +279,8 @@ async fn shows_the_cut_step(you: &Client, project: &Path, run: u64, said: &str) 
     );
     assert!(
         [
-            "Forge stopped while this was running; check the state before retrying",
-            "Forge stopped while these were running; check the state before retrying",
+            "Pixelbots stopped while this was running; check the state before retrying",
+            "Pixelbots stopped while these were running; check the state before retrying",
         ]
         .contains(&why),
         "{named:?}: {said}"

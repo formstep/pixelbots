@@ -58,7 +58,7 @@ use std::sync::Arc;
 
 /// What the model is told about a call that was running when Forge stopped.
 pub const UNKNOWN_OUTCOME: &str =
-    "Forge stopped while this was running; check the state before retrying.";
+    "Pixelbots stopped while this was running; check the state before retrying.";
 
 /// What a call that would write with its result is told in a run that has
 /// ended.

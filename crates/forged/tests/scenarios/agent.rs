@@ -14,7 +14,7 @@ use serde_json::json;
 use std::path::Path;
 
 const UNKNOWN_OUTCOME: &str =
-    "Forge stopped while this was running; check the state before retrying.";
+    "Pixelbots stopped while this was running; check the state before retrying.";
 
 /// A project folder with one source file and a `.git`.
 fn project() -> tempfile::TempDir {
@@ -540,7 +540,7 @@ async fn without_a_folder_no_file_or_command_tools_are_offered_or_run() {
     assert_eq!(
         tool_results(&requests[1].messages),
         [
-            "This run's project has no folder to work in; the person can link one with `forge \
+            "This run's project has no folder to work in; the person can link one with `pixelbots \
              folder link` and give it to the project with `pixelbots project change --folder`."
         ]
     );
@@ -637,7 +637,7 @@ async fn a_call_cut_off_by_a_crash_is_reported_not_repeated() {
     assert_eq!(
         shown[shown.len() - 2..],
         [
-            "  ! outcome unknown for step 2: Forge stopped while this was running; \
+            "  ! outcome unknown for step 2: Pixelbots stopped while this was running; \
              check the state before retrying"
                 .to_string(),
             "  resume with `pixelbots run resume 1`".to_string(),

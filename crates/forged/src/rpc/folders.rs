@@ -229,7 +229,7 @@ pub(super) async fn still_open(
             if let Some(w) = found.iter().find(|w| here(&w.project)) {
                 let (n, status) = (w.number, w.status);
                 let work = format!("workflow run #{n} ({status})");
-                let end = format!("forge workflow cancel {n}");
+                let end = format!("pixelbots workflow cancel {n}");
                 return Ok(Some(said(work, &w.project, end)));
             }
         }

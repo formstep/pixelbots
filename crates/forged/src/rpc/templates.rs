@@ -486,6 +486,7 @@ mod tests {
         assert!(left.contains("forge.lock has no entry for it"), "{left}");
         assert!(left.contains("remove templates/retro"), "{left}");
         assert!(!left.contains("forge template update"), "{left}");
+        assert!(!left.contains("pixelbots template update"), "{left}");
 
         let mut lock = ForgeLock::default();
         lock.templates.push(Locked {

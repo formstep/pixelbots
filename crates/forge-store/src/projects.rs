@@ -167,7 +167,7 @@ fn must_find(conn: &Connection, name: &Slug) -> Result<Project> {
 
 fn there_is_none(name: &str) -> StoreError {
     StoreError::NotFound(format!(
-        "there's no project `{name}`; `forge project list` shows which there are"
+        "there's no project `{name}`; `pixelbots project list` shows which there are"
     ))
 }
 
