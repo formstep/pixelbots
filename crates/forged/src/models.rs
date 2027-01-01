@@ -161,6 +161,13 @@ fn effective(selected: Option<String>, pin: Option<String>) -> Option<String> {
     }
 }
 
+/// Chat history distinguishes saves from queries. The CLI keeps its
+/// original status line and any usage examples.
+pub struct Status {
+    pub history: String,
+    pub note: String,
+}
+
 /// Handle a bot-specific command before the normal factory-wide command.
 /// Reuse the same validation and atomic store. A post never starts the bot.
 pub async fn bot_command(
@@ -168,7 +175,7 @@ pub async fn bot_command(
     id: &str,
     factory: &forge_core::config::Factory,
     text: &str,
-) -> io::Result<Option<String>> {
+) -> io::Result<Option<Status>> {
     let mut words = text.split_whitespace().skip(1);
     let Some(bot) = words.next().and_then(|word| word.strip_prefix('@')) else {
         return Ok(None);
@@ -198,7 +205,12 @@ pub async fn bot_command(
     let name = effective(selected, pin)
         .or_else(|| crate::context::model(factory, config))
         .unwrap_or_else(|| "Claude default".into());
-    Ok(Some(format!(":model @{bot} · {name} · {detail}")))
+    let saved = if change.is_some() { " · saved" } else { "" };
+    let note = format!(":model @{bot} · {name} · {detail}");
+    Ok(Some(Status {
+        history: format!("{note}{saved}"),
+        note,
+    }))
 }
 
 #[cfg(test)]

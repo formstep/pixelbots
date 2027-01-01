@@ -489,6 +489,11 @@ async fn settings_can_read_and_switch_models_without_starting_a_bot() {
         assert_eq!(history(&client, "all").await, before);
         let saved = post(&client, "all", command).await;
         assert!(saved.runs.is_empty());
+        assert!(saved.message.text.ends_with(" · saved"));
+        assert!(!saved.message.text.contains(":model @bot"));
+        let query = post(&client, "all", ":model").await;
+        assert!(!query.message.text.ends_with(" · saved"));
+        assert_eq!(query.note, saved.note);
         current = command;
         assert_eq!(
             preview(&client, "all", ":model").await.note.as_deref(),
@@ -540,7 +545,9 @@ async fn individual_models_are_scoped_and_never_start_a_bot() {
     }
     let read = post(&client, "all", ":model @developer").await;
     assert!(read.message.text.contains("gpt-6.3-astra"));
+    assert!(!read.message.text.ends_with(" · saved"));
     let reset = post(&client, "all", ":model @developer default").await;
+    assert!(reset.message.text.ends_with(" · saved"));
     assert!(
         reset
             .message

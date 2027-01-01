@@ -143,18 +143,22 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams, by: Caller) -> Result<Pos
                         .unwrap_or("Claude default")
                 )
             });
-            format!(":model · {label} · {}", crate::models::HELP)
+            let saved = if change.is_some() { " · saved" } else { "" };
+            crate::models::Status {
+                history: format!(":model · {label}{saved}"),
+                note: format!(":model · {label} · {}", crate::models::HELP),
+            }
         };
         let new = Posted {
             channel: &channel,
-            text: &status,
+            text: &status.history,
             from: Origin::You(Caller::Mac),
         };
         let (message, _, _) = publish(daemon, &host, Said::new(daemon, &host, new, &[])?).await?;
         return Ok(PostResult {
             message: message_info(message),
             runs: vec![],
-            note: Some(status),
+            note: Some(status.note),
             unknown_mentions: vec![],
         });
     }
