@@ -11,6 +11,9 @@ extension FactoryStore {
     public func answer(
         _ ask: Int, _ answer: DeskAnswerParams.Answer, command: String? = nil, words: String? = nil
     ) async -> String? {
+        guard answerInteraction.allows(words == nil ? .button : .words, to: ask) else {
+            return Unanswered.noWay.said
+        }
         let its = DeskAnswerParams(
             factory: id, id: ask, answer: answer, command: command, words: words)
         return await answered { try await $0.call(.approvalResolve, Wire.encode(its)) }
@@ -18,11 +21,13 @@ extension FactoryStore {
 
     /// To a question: one of its choices, the first being 1.
     public func answer(question: Int, choice: Int) async -> String? {
+        guard answerInteraction.allows(.button, to: question) else { return Unanswered.noWay.said }
         let its = ReplyParams(factory: id, id: question, choice: choice)
         return await answered { try await $0.call(.questionAnswer, Wire.encode(its)) }
     }
 
     public func answer(question: Int, words: String) async -> String? {
+        guard answerInteraction.allows(.words, to: question) else { return Unanswered.noWay.said }
         let its = ReplyParams(factory: id, id: question, text: words)
         return await answered { try await $0.call(.questionAnswer, Wire.encode(its)) }
     }

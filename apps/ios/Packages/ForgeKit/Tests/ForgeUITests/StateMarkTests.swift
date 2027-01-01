@@ -72,7 +72,9 @@ import Testing
 
     /// On the Mac's pages the moving tiles stand to the pixel where they rest
     /// with Reduce Motion: in the sidebar, on a card, in a chat's line.
-    @MainActor @Test(arguments: [("board:shop", 4), ("bot:developer", 3)])
+    // The simple project and bot pages name the current work without a
+    // second tiles mark. The two working bots still have theirs in the sidebar.
+    @MainActor @Test(arguments: [("board:shop", 2), ("bot:developer", 2)])
     func theyMoveWhereTheyRest(_ place: String, _ count: Int) async throws {
         var setting = Self.window
         setting.isStill = false
@@ -90,9 +92,11 @@ import Testing
     }
 
     /// The others on real pages: each as often as it's said there, and none
-    /// between two pixels.
+    /// between two pixels. Project names no longer repeat their work's field;
+    /// the old run link opens the work, without its former failure/step marks;
+    /// Waiting opens the chat's one question, not its old marked heading.
     @MainActor @Test(arguments: [
-        ("board:shop", PixelMark.crack, 1), ("board:shop", .field, 6), ("run:145", .crack, 3), ("waiting", .field, 4),
+        ("board:shop", PixelMark.crack, 1), ("board:shop", .field, 5), ("run:145", .crack, 0), ("waiting", .field, 3),
     ])
     func allAreSharpOnTheirPages(_ place: String, _ mark: PixelMark, _ count: Int) async throws {
         let stage = try await desk(place, Self.window, isInFront: true)
