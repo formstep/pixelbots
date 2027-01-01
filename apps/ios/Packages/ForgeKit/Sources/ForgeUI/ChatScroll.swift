@@ -11,6 +11,10 @@ final class ChatScroll {
     private static let free = ScrollPosition(idType: ChatAnchor.self)
     var position = free
     private(set) var isAtEnd = true
+    // Requesting the bottom does not mean SwiftUI has reached it.
+    // Keep the control tappable through any remaining momentum.
+    private var returning = false
+    var showsNewest: Bool { returning || (!isAtEnd && !follows) }
     private(set) var isNearTop = false
     private(set) var faded: CGFloat = 0
     /// The first row of those laid out whole. Keep the same group while the
@@ -179,6 +183,8 @@ final class ChatScroll {
 
     func measures(_ group: ChatAnchor, frame: CGRect?) {
         groups[group] = frame
+        // The scroll can report the bottom before the lazy page appears.
+        if group == .newest, frame != nil, returning, isAtEnd { returning = false }
     }
 
     /// Rebuild rank only when reading order changes, not during scrolling.
@@ -383,6 +389,7 @@ final class ChatScroll {
         locate()
         if faded != now.faded { faded = now.faded }
         if isAtEnd != now.isAtEnd { isAtEnd = now.isAtEnd }
+        if returning && now.isAtEnd && !missesNewest { returning = false }
         if isNearTop != now.isNearTop { isNearTop = now.isNearTop }
         // Rows not drawn yet have guessed heights. Correct only while the
         // reader follows, never while a finger or an animation moves them.
@@ -461,6 +468,7 @@ final class ChatScroll {
     }
 
     func moves(_ phase: ScrollPhase, in geometry: ScrollGeometry, startsAtTop: Bool) {
+        let wasManual = isManual
         if phase == .idle { motion.ends() } else { motion.begins() }
         isManual = phase == .tracking || phase == .interacting || phase == .decelerating
         switch phase {
@@ -471,8 +479,12 @@ final class ChatScroll {
             takesOver()
         case .idle:
             direction = nil
-            if isReaders, geometry.isAtEnd { resumes() }
-            keepsEnd(geometry.offEnd, startsAtTop: startsAtTop)
+            // A short drag away from newest is deliberate. Only a
+            // non-touch scroll may settle a little short and snap down.
+            if isReaders, geometry.isAtEnd || (!wasManual && geometry.isNearEnd) { resumes() }
+            // Coasting can consume the first edge request. Address the
+            // newest group directly once the gesture is over.
+            keepsEnd(geometry.offEnd, startsAtTop: startsAtTop, byName: returning && !geometry.isAtEnd)
             onMeasure?(nil)
         default: break
         }
@@ -489,10 +501,10 @@ final class ChatScroll {
 
     /// At once, whatever else moves: an animated scroll while the chat
     /// opens has been seen to stop at the top and never report completion.
-    private func keepsEnd(_ off: CGFloat, startsAtTop: Bool) {
-        guard follows, !startsAtTop else { return }
+    private func keepsEnd(_ off: CGFloat, startsAtTop: Bool, byName: Bool = false) {
+        guard follows, !startsAtTop || returning else { return }
         let sought = seeksNewest
-        seeksNewest = missesNewest && (seeksNewest || abs(off) <= 1)
+        seeksNewest = byName || (missesNewest && (sought || abs(off) <= 1))
         if seeksNewest {
             atOnce { position = ScrollPosition(id: ChatAnchor.newest, anchor: .bottom) }
         } else if sought || abs(off) > 1 {
@@ -532,6 +544,7 @@ final class ChatScroll {
     }
 
     private func cancelEndRetry() {
+        returning = false
         nextTry?.cancel()
         nextTry = nil
         misses = 0
@@ -542,8 +555,10 @@ final class ChatScroll {
     /// An animation through estimated lazy pages can stop short or overshoot.
     /// Only actual layout changes need the normal following corrections.
     func toEnd() {
+        let keepArrow = showsNewest
         endsJump()
         cancelEndRetry()
+        returning = keepArrow
         atOnce {
             resumes()
             position = Self.free
@@ -609,8 +624,11 @@ extension ScrollGeometry {
         contentOffset.y + contentInsets.top < containerSize.height
     }
 
-    /// Whether the last line is in view, or nearly.
     fileprivate var isAtEnd: Bool {
+        visibleRect.maxY - contentInsets.bottom >= contentSize.height - 1
+    }
+
+    fileprivate var isNearEnd: Bool {
         visibleRect.maxY - contentInsets.bottom >= contentSize.height - Space.tap
     }
 }

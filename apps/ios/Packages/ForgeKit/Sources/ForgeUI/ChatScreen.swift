@@ -191,7 +191,7 @@ struct ChatScreen: View {
         let startsAtTop = self.startsAtTop
         let isPinned = !size.isAccessibilitySize
         let isReadable = room.isReadable(measures)
-        let showsNewest = !scroll.isAtEnd && !scroll.follows
+        let showsNewest = scroll.showsNewest
         return ScrollView {
             // Each thing has the room to the next under it, as the pieces of
             // a long message have none between them.

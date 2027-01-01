@@ -77,6 +77,54 @@ struct ChatScrollTests {
         #expect(!scroll.follows && scroll.browses && scroll.showsPrevious)
     }
 
+    @Test func aShortSwipeAwayKeepsTheArrowUntilTheRequestedReturnArrives() {
+        let scroll = ChatScroll()
+        let bottom = geometry(at: 600)
+        let above = geometry(at: 570)
+        scroll.stands(bottom, startsAtTop: false)
+        scroll.moves(.interacting, in: bottom, startsAtTop: false)
+        scroll.stands(above, startsAtTop: false)
+        scroll.moves(.decelerating, in: above, startsAtTop: false)
+        #expect(!scroll.isAtEnd && scroll.browses)
+        scroll.moves(.idle, in: above, startsAtTop: false)
+        #expect(!scroll.follows && scroll.showsNewest)
+        scroll.toEnd()
+        #expect(scroll.showsNewest && scroll.position.edge == .bottom)
+        scroll.stands(bottom, startsAtTop: false)
+        #expect(!scroll.showsNewest && scroll.follows)
+    }
+
+    @Test func aReturnConsumedByMomentumRetriesOnceTheChatStops() {
+        let scroll = ChatScroll()
+        let above = geometry(at: 200)
+        scroll.moves(.interacting, in: above, startsAtTop: false)
+        scroll.stands(above, startsAtTop: false)
+        scroll.moves(.decelerating, in: above, startsAtTop: false)
+        scroll.toEnd()
+        #expect(scroll.showsNewest)
+        scroll.stands(geometry(at: 180), startsAtTop: false)
+        scroll.moves(.idle, in: geometry(at: 180), startsAtTop: false)
+        #expect(scroll.position.viewID(type: ChatAnchor.self) == .newest && scroll.showsNewest)
+        scroll.stands(geometry(at: 600), startsAtTop: false)
+        #expect(scroll.position.edge == .bottom && !scroll.showsNewest)
+        scroll.stands(geometry(at: 600, high: 1_400), startsAtTop: false)
+        #expect(!scroll.showsNewest, "a growing reply is followed silently")
+    }
+
+    @Test func aGuessedBottomDoesNotHideTheArrowUntilNewestIsLaidOut() {
+        let scroll = ChatScroll()
+        let history = ChatAnchor.history("first")
+        scroll.laysOut(ChatOrder(rows: ["first", "last"], groups: ["first": history, "last": .newest]))
+        scroll.measures(history, frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        scroll.browse()
+        scroll.stands(geometry(at: 200), startsAtTop: false)
+        scroll.toEnd()
+        scroll.stands(geometry(at: 600), startsAtTop: false)
+        #expect(scroll.showsNewest)
+        scroll.measures(.newest, frame: CGRect(x: 0, y: 200, width: 400, height: 400))
+        #expect(!scroll.showsNewest)
+    }
+
     @Test func onlyAReaderAtTheEndResumesFollowing() {
         let scroll = ChatScroll()
         let browsing = geometry(at: 200)

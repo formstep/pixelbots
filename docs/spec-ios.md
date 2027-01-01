@@ -451,7 +451,9 @@ use the same board icon in muted grey.
 
 Drawing: [iphone-chat.png](design/simple/iphone-chat.png). The single conversation with the lead
 opens at its newest line and follows a reply until the person scrolls away. The round newest
-button returns there immediately. Both jump controls have a 44-point tap area around a smaller visible surface.
+button jumps there immediately and stays available until the end is measured. A short drag away from the
+bottom stays where released. If momentum interrupts the jump, retry when the swipe stops.
+Both jump controls have a 44-point tap area around a smaller visible surface.
 Paging older messages and jumping to your previous message preserve the
 draft and the text being read. The lead's name stands at the top left and opens its page. Every bot reply and result
 shows its author's face, name and clock time, including replies from the lead. The main project's `answers` identifies the lead;
