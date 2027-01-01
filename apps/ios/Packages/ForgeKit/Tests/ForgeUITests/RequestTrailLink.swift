@@ -8,10 +8,12 @@ final class RequestTrailLink: DeskLink {
     private let demo = DemoLink(hasPast: true)
     let title: String
     let description: String?
+    let hasResult: Bool
 
-    init(title: String = "Original request", description: String? = nil) {
+    init(title: String = "Original request", description: String? = nil, hasResult: Bool = true) {
         self.title = title
         self.description = description
+        self.hasResult = hasResult
     }
 
     var states: AsyncStream<LinkState> { demo.states }
@@ -20,6 +22,7 @@ final class RequestTrailLink: DeskLink {
     func close() { demo.close() }
 
     func call(_ method: ForgeWire.Method, _ params: Data) async throws -> Data {
+        if method == .resultList, !hasResult { return Data("[]".utf8) }
         let answer = try await demo.call(method, params)
         if method == .cardShow,
            var detail = try JSONSerialization.jsonObject(with: answer) as? [String: Any],

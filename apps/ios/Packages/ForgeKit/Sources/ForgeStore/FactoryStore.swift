@@ -382,7 +382,9 @@ public final class FactoryStore: Identifiable {
         // A project says how many of its cards are left, and whether
         // something in it waits for you.
         // Accepting a brief can add a project document.
-        case "approval": Set([.asks, .projects]).union(resultsChanged()).union(onShelf("artifact"))
+        case "approval":
+            Set([.asks, .projects]).union(resultsChanged()).union(onShelf("artifact"))
+                .union(chats.keys.flatMap { [Need.chat($0), .history($0)] })
         case "card":
             changed(card: event.about("card").flatMap { Int($0) })
                 .union(event.data?.toProject.map { [.board(project: $0), .boards] } ?? [])

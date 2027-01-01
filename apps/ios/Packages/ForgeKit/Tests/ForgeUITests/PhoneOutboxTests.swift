@@ -52,8 +52,10 @@ import Testing
         #expect(!heard.contains { $0.label.contains("Say what you want, and it proposes") }, "a retained outbox is not an empty new chat")
         #expect(heard.contains { $0.label == refusal })
         #expect(heard.contains { $0.label == "Not sent yet" })
-        let sends = heard.filter { $0.label == "Send again" && $0.role == "AXButton" }
+        let prompt = try #require(heard.first { $0.role == "AXTextField" })
+        let sends = heard.filter { ["Send", "Send again"].contains($0.label) && $0.role == "AXButton" && $0.frame.maxY < prompt.frame.minY }
         try #require(sends.count == 2)
+        #expect(sends.map(\.label) == ["Send again", "Send"], "retention is not an attempt")
         #expect(heard.count { $0.label == "Delete" && $0.role == "AXButton" } == 2)
         try stage.picture().keep("phone-retained-\(talk == .card(84) ? "card" : "project")-\(setting.name)")
         for (index, send) in sends.enumerated() {

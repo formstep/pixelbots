@@ -40,11 +40,28 @@ extension FactoryStore {
         do {
             let newest = try await messages(in: talk)
             chat.take(newest: newest.read, limit: newest.limit)
+            // The newest page may not reach an old notice already being
+            // read. Its ask can have ended without posting another message.
+            try await refreshNotices(in: chat, before: newest.read.first?.seq)
             chat.problem = nil
             chat.forget(runs.value ?? [])
             wasRead(need ?? .chat(talk))
         } catch {
             chat.problem = Self.words(for: error) ?? chat.problem
+        }
+    }
+
+    /// Refresh only pages containing retained, unresolved notices. Settled
+    /// resolutions are immutable. Never read resolution from event data or
+    /// drop the reader's older history to refresh a notice.
+    private func refreshNotices(in chat: ChatStore, before first: Int?) async throws {
+        guard let first else { return }
+        var pending = chat.messages.filter { $0.seq < first && $0.approval != nil && $0.ended == nil }
+        while let newest = pending.last {
+            let page = try await messages(in: chat.talk, before: newest.seq + 1)
+            chat.refreshNotices(from: page.read)
+            let covered = Set(page.read.map(\.id))
+            pending.removeAll { covered.contains($0.id) || $0.id == newest.id }
         }
     }
 

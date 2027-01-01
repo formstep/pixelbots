@@ -49,7 +49,7 @@ struct DeskWorkPage: View {
                         }
                     }
                 }
-                if detail.finishedRequest != nil {
+                if detail.request(showingResult: result != nil) != nil {
                     DeskWorkLabel(name: "What was asked")
                     asked
                 }
@@ -62,9 +62,9 @@ struct DeskWorkPage: View {
     }
 
     @ContentBuilder private var asked: some View {
-        if let text = card.isDone ? detail.finishedRequest : detail.asksFor {
+        if let text = detail.request(showingResult: result != nil) {
             WrittenBy(written: detail.written, looks: store.looks)
-            MarkdownView(text: text, style: .asked(by: detail.descriptionBy, naming: Set(store.team.map(\.id))))
+            MarkdownView(text: text, style: .asked(by: detail.written.by, naming: Set(store.team.map(\.id))))
                 .equatable()
                 .textSelection(.enabled)
         }

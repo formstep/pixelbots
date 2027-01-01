@@ -43,7 +43,7 @@ struct PhoneWork: View {
                 // a long request arrives over the initial skeleton.
                 VStack(alignment: .leading, spacing: 0) {
                     if let result { PhoneFinishedWork(store: store, result: result) }
-                    if let words = detail.card.isDone ? detail.finishedRequest : detail.asksFor {
+                    if let words = detail.request(showingResult: result != nil) {
                         if result != nil { PhoneSection(name: "What was asked") }
                         PhoneWorkText(detail: detail, words: words, store: store, seen: seen)
                     }

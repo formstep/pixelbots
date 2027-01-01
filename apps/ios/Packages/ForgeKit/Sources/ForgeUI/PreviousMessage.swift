@@ -48,6 +48,10 @@ final class PreviousMessage {
     @ObservationIgnored private var first: VisibleRow?
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
+    /// Keep the requested message, not just its current row: completion can
+    /// fold that row into a later reply while the measured jump is pending.
+    @ObservationIgnored private var requested: MessageInfo?
+    @ObservationIgnored private var showing: ((MessageInfo) -> String)?
 
     var isBusy: Bool { state == .looking || destination != nil }
     /// Results keep automatic top paging out until a deliberate scroll.
@@ -61,6 +65,9 @@ final class PreviousMessage {
     func laysOut(_ order: ChatOrder) {
         guard self.order != order else { return }
         self.order = order
+        if destination != nil, let requested, let showing {
+            destination = showing(requested)
+        }
         updateCandidate()
     }
 
@@ -122,7 +129,11 @@ final class PreviousMessage {
     ) {
         cancel()
         let chat = store.chat(talk)
-        if let message = chat.messages.first(where: { $0.id == id }) { return finds(showing(message)) }
+        self.showing = showing
+        if let message = chat.messages.first(where: { $0.id == id }) {
+            requested = message
+            return finds(showing(message))
+        }
         state = .looking
         let ticket = generation
         job = Task { [weak self] in
@@ -131,7 +142,11 @@ final class PreviousMessage {
                 guard let self, generation == ticket else { return }
                 if case .failed(let why) = page { state = .failed(why); return }
                 if case .cancelled = page { state = .idle; return }
-                if let message = chat.messages.first(where: { $0.id == id }) { finds(showing(message)); return }
+                if let message = chat.messages.first(where: { $0.id == id }) {
+                    requested = message
+                    finds(showing(message))
+                    return
+                }
                 if !chat.hasOlder { break }
             }
             guard let self, generation == ticket else { return }
@@ -202,6 +217,8 @@ final class PreviousMessage {
     func lands(on id: String) {
         landed = id
         destination = nil
+        requested = nil
+        showing = nil
         state = .idle
         updateCandidate()
     }
@@ -214,6 +231,8 @@ final class PreviousMessage {
         job = nil
         state = .idle
         destination = nil
+        requested = nil
+        showing = nil
         landed = nil
         updateCandidate()
     }

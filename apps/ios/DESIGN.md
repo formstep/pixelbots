@@ -694,7 +694,7 @@ anchored at the bottom.
 | Pictures | `.pictures`, `.picture` | 132 by 96, `r-picture`, at most four. Yours at the trailing edge over your bubble, a bot's under its words |
 | A picture's note | `.picture-note` | Footnote, muted: "from outside" |
 | A picture not kept | `.picture.gone` | `image` and "no longer kept" on `raised` |
-| To the newest | `.to-newest` | A round glass button with `arrow-down`, centered, `space-m` over the prompt, only when you've scrolled up |
+| To the newest | `.to-newest` | A round glass button over a solid `raised` circle, with `arrow-down` in `text`, `tap` wide and high, centered, `space-m` over the prompt, only when you've scrolled up. Prose and table cells never show through its symbol |
 
 - **Your bubble is `panel`, not the accent.** The accent is what you're about to send, not what you sent.
 - **A bot's words are never in a bubble,** and what you say never out of one. Only the text of a card you
@@ -721,7 +721,7 @@ anchored at the bottom.
 
 The card's text belongs to the work, not to a separate conversation. Show it whole,
 with the person or bot who wrote it and any warning about outside content. The rules
-below distinguish their words even without color.
+below distinguish their words even without color. Without a description, the original title stands under What was asked only when a loaded result sentence replaced it at the top. Its author is not known from the description's author: VoiceOver says “What the card asks for”, without crediting it to anyone.
 
 - **Yours stands bare,** in Body with 24 a line. Its Markdown is as on the canvas: code on `panel` in its
   language's colors, a wide table to the screen's edge. The bots you name are semibold, as in a bubble.
@@ -792,7 +792,7 @@ button above it: `field` and “1 question waits” in `on-accent` on `accent-fi
 Nothing in the prompt is lost. A new question doesn't displace words being written.
 
 The question's head reserves its right edge for Later; its words end before the controls.
-On the Mac, the position and both arrows share that row too. On the iPhone only, when
+On the Mac, the position and both arrows share that row too. A one-line head is vertically centered with its face and controls; a longer head starts at the top (operator, #349). On the iPhone only, when
 more than one question waits, the controls have their own right-aligned row above the
 head, with `space-s` below it, so a long head keeps its width. With one question Later
 stays beside the head. Every iPhone control keeps its `tap` target (operator, #348).

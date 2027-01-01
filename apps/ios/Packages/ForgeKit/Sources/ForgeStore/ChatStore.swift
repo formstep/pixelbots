@@ -81,6 +81,10 @@ public struct Outgoing: Identifiable, Hashable, Sendable {
         (self.id, self.text, self.state, request) = (id, text, state, id)
     }
 
+    /// Retention alone is not a sending attempt. This is the same recorded
+    /// attempt time used by delivery, including after outbox restoration.
+    public var hasBeenAttempted: Bool { firstSent != nil }
+
     /// The Mac keeps for 7 days what came of a message, by its id
     /// (docs/spec-relay.md §5.5). After that it would be another one to it.
     private static let longest = 6 * 24 * 60 * 60 * 1_000
@@ -178,6 +182,15 @@ public final class ChatStore {
         let first = messages.first?.seq ?? .max
         messages = older.filter { $0.seq < first } + messages
         hasOlder = older.count >= limit
+    }
+
+    /// Only notice metadata changes here, not the history boundary or the
+    /// identity/position of any message the person is reading.
+    func refreshNotices(from page: [MessageInfo]) {
+        let byId = Dictionary(page.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for at in messages.indices where messages[at].approval != nil {
+            if let fresh = byId[messages[at].id] { messages[at].ended = fresh.ended }
+        }
     }
 
     /// The Mac took a message of yours, into this chat.

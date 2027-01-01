@@ -19,7 +19,7 @@ struct PhoneWorkText: View {
             WrittenBy(written: detail.written, looks: seen.looks)
             MarkdownPiece(
                 reading: reading, parts: 0..<reading.parts.count,
-                style: .asked(by: detail.descriptionBy, naming: Set(store.team.map(\.id)))
+                style: .asked(by: detail.written.by, naming: Set(store.team.map(\.id)))
             )
             .equatable()
             if let count = reading.cutFrom {

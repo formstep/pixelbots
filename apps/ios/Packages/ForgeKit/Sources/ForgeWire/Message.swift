@@ -16,6 +16,9 @@ public struct MessageInfo: Decodable, Hashable, Sendable {
     public var reply: Int?
     /// What a notice of Forge's is about, if it's about an ask.
     public var approval: ApprovalNotice?
+    /// How that ask ended, including for old history. None while waiting or
+    /// when the ask is gone; neither is evidence that it was answered.
+    public var ended: AskEnded?
 
     public init(seq: Int = 0, id: String = "", channel: String = "", author: String,
                 authorKind: Word<AuthorKind>, text: String, tsMs: Int = 0,
