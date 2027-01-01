@@ -1,0 +1,42 @@
+import ForgeStore
+import ForgeText
+import SwiftUI
+
+/// The phone's quiet top-right menu. Pausing joins it with #330; nothing
+/// here claims to pause work before forged supports it.
+struct PhoneMenu: View {
+    let session: Session
+    let pairAgain: PairAgain?
+    let settings: () -> Void
+
+    @Environment(Whereabouts.self) private var whereabouts
+
+    var body: some View {
+        Menu {
+            Button("Used today", systemImage: "chart.pie") { whereabouts.push(.used) }
+            Button("Settings", systemImage: "gearshape", action: settings)
+            if (session.factories.value?.count ?? 0) > 1 {
+                Section("Factories") {
+                    ForEach(session.factories.value ?? [], id: \.id) { factory in
+                        Button { session.choose(factory.id) } label: {
+                            Text(verbatim: inALine(factory.name))
+                            if let under = FactoryMenu.under(
+                                factory, waiting: session.stores[factory.id]?.waiting ?? 0)
+                            {
+                                Text(verbatim: under)
+                            }
+                            if factory.id == session.shown?.id { Image(systemName: "checkmark") }
+                        }
+                    }
+                }
+            }
+            if let again = FactoryMenu.offers(pairAgain, session.reach) {
+                Section { Button("Pair again", systemImage: "qrcode", action: again.act) }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .frame(minWidth: Space.tap, minHeight: Space.tap)
+        }
+        .accessibilityLabel("More")
+    }
+}

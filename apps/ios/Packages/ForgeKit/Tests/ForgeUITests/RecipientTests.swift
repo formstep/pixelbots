@@ -84,20 +84,20 @@ struct RecipientTests {
     }
 
     @Test(arguments: [
-        ("> | A |\n> |---|\n> | ` @developer #62` |", "@qa\n> | A |\n> |---|\n> | ` @developer #62` |"),
-        ("[^a]: note ` @developer #62`", "@qa [^a]: note ` @developer #62`"),
+        ("@qa\n> | A |\n> |---|\n> | ` @developer #62` |", "@qa\n> | A |\n> |---|\n> | ` @developer #62` |"),
+        ("@qa [^a]: note ` @developer #62`", "@qa [^a]: note ` @developer #62`"),
         ("  @developer Please check \n", "@developer Please check"),
-        (" \n~~~sh\n@developer\n~~~ \n", "@qa\n~~~sh\n@developer\n~~~"),
+        (" \n@qa\n~~~sh\n@developer\n~~~ \n", "@qa\n~~~sh\n@developer\n~~~"),
     ])
-    func previewAndSendAgreeOnTheBotsPage(draft: String, expected: String) async throws {
+    func previewAndSendAgreeInTheOneChat(draft: String, expected: String) async throws {
         let link = StagedLink(isWriting: false)
         let demo = try await Demo(link: link)
         let whereabouts = Whereabouts()
         whereabouts.tap(.chats)
-        whereabouts.draft = draft
-        let place = Place.bot("qa")
-        let screen = PushedScreen(session: demo.session, place: place, tab: .chats)
-        let stage = try await Stage(screen, of: demo.session, .dark, whereabouts, at: place)
+        whereabouts.questions(in: demo.store).later()
+        demo.store.chat(.lead).draft = draft
+        let screen = FirstScreen(session: demo.session, tab: .chats)
+        let stage = try await Stage(screen, of: demo.session, .dark, whereabouts)
         try await until { link.calls.contains(.channelPreview) }
         let send = try #require(try await stage.heard().first { $0.label == "Send" })
         send.press()

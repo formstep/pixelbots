@@ -1,7 +1,7 @@
-# Product: Forge for iPhone
+# Product: Pixelbots for iPhone
 
 Who the iPhone app is for and what it must do, for whoever designs or builds its screens. It adds
-to [PRODUCT.md](../../PRODUCT.md) at the repository's root, which holds for all of Forge: its
+to [PRODUCT.md](../../PRODUCT.md) at the repository's root, which holds for all of Pixelbots: its
 positioning, personality, anti-references and design principles apply here and aren't said again.
 What each screen does is in [docs/spec-ios.md](../../docs/spec-ios.md), and what a phone may see
 and do is in [docs/spec-relay.md](../../docs/spec-relay.md) and
@@ -13,7 +13,7 @@ Everything here was decided by Onur or follows from those files. What isn't deci
 
 ## Who it's for
 
-Anyone who runs Forge on a Mac and has an iPhone. They're away from the Mac, or it's in another
+Anyone who runs Pixelbots on a Mac and has an iPhone. They're away from the Mac, or it's in another
 room, and the bots go on working. The phone is in one hand, often for less than a minute, often
 because a notification said a bot needs them.
 
@@ -24,8 +24,8 @@ they installed nothing but the app.
 
 1. **Answer.** A bot waits. The person reads what it asks, whole, and answers with one tap, or
    with one tap and a look at the phone.
-2. **Talk.** They write to the lead, or to any other bot, in the factory's chat, in a project or on a
-   card, and read the reply as it's written.
+2. **Talk.** They write to the lead, or address another bot in that same chat, and read the reply
+   as it's written. A project's or a piece of work's button begins the words there.
 3. **See.** What the bots finished, what each is doing, what went on, and how much of their Claude
    limits is used.
 
@@ -38,25 +38,25 @@ answer in a moment, and let me put the phone away."
   never have written code. A bot "is working", "is finished", "got stuck" or "needs you". How it
   works stays on the Mac: no run, step, script, command, tool call, token, session or model on a
   screen, but for an ask.
-- **Open on a list of conversations:** the lead's chat first, then the projects, then the bots,
-  each with a large face, one grey line and the time. The Mac app's sibling, after the chat app
-  whose pictures Onur gave.
-- **Have five places at the foot,** as symbols alone, the chosen one filled: **Chats**, **Waiting**, **Results**,
-  **Activity**, **Used**. Waiting has how many wait. The last three are the Mac app's pages, made
-  for a phone: before and after to slide, the timeline, the rings.
-- **Make the chat the heart:** the face of who answers over it, bubbles on both sides, a long
-  reply as several short ones, what waits for you as a card where it arose.
-- Show everything that waits for the person whole on a page of its own, in Forge's words. A row
-  of Waiting and a card in a chat open that page; neither answers. A bot never puts an ask in its
-  own words.
-- Show an ask as carefully as the Mac does: the exact command, where it runs, what the answer
-  covers, all of it, with a bot's words kept apart from Forge's. This is the one place where
-  nothing is hidden or made simpler.
-- Show the bots with their pixel faces, each with what it's doing in one plain line, and send
-  what's written on a bot's page to the factory's chat with that bot addressed. There's no chat
-  with a single bot.
-- Say that a bot works in one quiet line with its face, and let the person stop it with a plain
-  "Stop". Say what failed in one sentence, with what they can do about it.
+- **Open in the chat with the lead.** This is the one place to write and answer. Address
+  another bot with @ in that same chat. The lead passes on what's meant for a piece of work.
+- **Have three places at the foot: Chat, Projects, Bots.** The symbols have no words under
+  them. The chosen one is filled. Chat carries the number of questions that wait, wherever
+  you are. Each place remembers where you were.
+- **Put what waits over the prompt.** One question at a time, the oldest first. You can read
+  another, answer in your own words or put them away until later. Nothing answers by itself.
+- **Show an ask as carefully as the Mac does.** The exact command, where it runs, what the
+  answer covers and every warning are whole. A bot's words are kept apart from Pixelbots'
+  and yours. This is the one place where nothing is made simpler.
+- **Show what came of the work.** Accepted results come into Chat. A project has its work
+  now, its newest results and what comes next. Its results belong to that project; there's
+  no page of everybody's results. Before and After can be seen whole and large.
+- **Show the bots together.** Their faces stand over one timeline. Choose a face to see
+  just that bot's work; choose it again to see everyone.
+- **Make talking one step away.** “Talk to developer”, “Talk about shop” and “Talk about
+  this” return to Chat with the words begun. They preserve what you wrote and send nothing.
+- **Keep the rest under …** Used today and Settings are there. Pause all work joins them
+  when the Mac supports it. Other factories and pairing again remain in reach when needed.
 - Show the limits of the person's Claude subscription by name, percent and reset time, and never whose
   account it is.
 - Tell the person when a bot needs them or answered them, in a notification that names no bot and
@@ -76,18 +76,20 @@ answer in a moment, and let me put the phone away."
 
 ## Limits
 
-A project's files and Knowledge exist on the Mac, but their methods aren't allowed to phones, so
-the phone has no page for them. A phone may read Results only from a Forge on the Mac that allows
-it; with an older one the page says so. Sending pictures isn't built.
+A phone can't read a project's Files or the factory's Knowledge. Neither has a place on
+the phone. A result and its pictures are read as results, never as files. An older Mac
+that can't supply results says so. Sending pictures isn't built.
 
 - iPhone only, upright only, iOS 27.0 and later. The Mac runs macOS.
 - Made for the latest iPhone (today the iPhone 18 Pro, 402 points wide) at the normal text size.
   Older phones, other widths and larger text aren't designed for or tested (Onur, 2026-12-30).
 - English. Every word is in a string catalog.
 - A phone reaches one Mac. That Mac may have several factories.
-- What a phone may answer: a question and a mention freely; a permission, a budget, a run's start
-  and a gate with "once" or "deny", after Face ID, while the Mac allows it. Every other ask is
-  shown and answered on the Mac.
+- A phone may answer a question and a mention freely. While the Mac allows signed answers,
+  it may answer a permission, a budget, a run's start and a gate with once or deny after
+  Face ID. A yes to “Is it done?” is signed too. Saying what's missing is a message,
+  not a signed denial. An ask the phone can't show whole or isn't allowed to answer is
+  answered on the Mac.
 
 ## Voice
 
@@ -106,8 +108,8 @@ The person may use VoiceOver, Reduce Motion, Increase Contrast, or one thumb. So
 
 - Nothing an ask shows is ever cut. Text stays in the system's styles, so it grows with the
   person's setting; how that looks isn't worked on.
-- A state is a mark and a word, never color alone. On the Mac "working" is its moving mark alone in the
-  sidebar and on a board's cards, where VoiceOver and the tooltip say the word.
+- A state has a distinct mark and a word, never color alone. In the small space under a
+  face or at the end of a project's row, the mark stands for the word and VoiceOver reads it.
 - Everything that's tapped measures at least 44 by 44 points.
 - VoiceOver reads a row as one thing: its name, its state, what a tap does. A command is read as
   it's written.

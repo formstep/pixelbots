@@ -54,7 +54,7 @@ struct ChatScreen: View {
     private var needs: Set<Need> {
         if case .project = talk, isGone { return [.bots, .projects] }
         var needs: Set<Need> = [.bots, .projects, .runs, .asks, .boards, .chat(talk)]
-        if isDesk, talk == .lead { needs.formUnion(store.busyBoards.union(Need.ofActivity)) }
+        if talk == .lead { needs.formUnion(Need.ofAsks(in: store)) }
         if case .card(let number) = talk { needs.insert(.card(number)) }
         // Which card starts after it.
         if let project = card?.card.project { needs.insert(.board(project: project)) }
@@ -170,6 +170,11 @@ struct ChatScreen: View {
         .defaultScrollAnchor(startsAtTop || !scroll.follows ? .top : .bottom)
         // One that fits starts under the bar, with the room at its foot.
         .defaultScrollAnchor(.top, for: .alignment)
+        // The phone's eager newest page changes height as a reply streams.
+        // A bottom size-change anchor compensates for that growth a second
+        // time after ChatScroll has found the end, leaving an empty viewport.
+        // Keep its measured top; ChatScroll alone follows the growing end.
+        .defaultScrollAnchor(isDesk && !startsAtTop && scroll.follows ? .bottom : .top, for: .sizeChanges)
         .scrollPosition($scroll.position)
         .scrollDismissesKeyboard(.immediately)
         // A phone has the system's soft blur where they pass under the bar and
@@ -199,9 +204,10 @@ struct ChatScreen: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.screen = $0 }
         .docked(
             hint, writer, under: room.head, fades: !showsNewest, isWriting: $isWriting)
-        .environment(\.questionContext, isDesk && talk == .lead ? QuestionContext(store: store, seen: seen) : nil)
+        .environment(\.questionContext, talk == .lead ? QuestionContext(store: store, seen: seen) : nil)
         .background(Paint.canvas)
-        .chatBar(isDesk || isGone ? nil : who(seen))
+        .chatBar(isDesk || isGone || talk == .lead ? nil : who(seen))
+        .watchesAnswers(of: store)
         .modifier(OpensCards())
         .environment(\.isMacAway, seen.isAway)
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
@@ -220,6 +226,12 @@ struct ChatScreen: View {
         // It goes while you write, as the tabs do.
         let card = isPinned && !isWriting && !isGone ? card : nil
         VStack(alignment: .leading, spacing: 0) {
+            if !isDesk, talk == .lead {
+                PhoneLeadHead(who: who(seen))
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, Space.l)
+                    .background(Paint.canvas)
+            }
             if reach != nil || problem != nil || card != nil {
                 VStack(alignment: .leading, spacing: 0) {
                     if let reach { ChatReach(reach: reach, calendar: session.clock.calendar) }
@@ -416,7 +428,7 @@ struct ChatScreen: View {
     }
 
     @ViewBuilder private func receiptLines(after anchor: String?) -> some View {
-        if isDesk, talk == .lead {
+        if talk == .lead {
             let receipts = whereabouts.questions(in: store).receipts.filter { $0.after == anchor }
             if !receipts.isEmpty {
                 let answered = Set(chat.messages.compactMap { $0.approval?.answers?.id })
@@ -494,7 +506,7 @@ struct ChatScreen: View {
         case .day(let day): DayLine(day: day)
         case .forges(let message): ForgeLine(words: flowing(message.text))
         case .asks(_, let id, let what):
-            if !isDesk || talk != .lead {
+            if talk != .lead {
                 AskInChat(id: id, what: what, store: store, seen: seen)
             }
         case .ended(let run):
@@ -516,7 +528,7 @@ struct ChatScreen: View {
     @ViewBuilder
     private func head(_ line: ChatLine, _ messages: [MessageInfo], _ seen: Seen) -> some View {
         if case .bots(let message, let earlier) = line {
-            if !isDesk || talk != .lead || message.author != store.lead?.id {
+            if talk != .lead || message.author != store.lead?.id {
                 Who(
                     name: inALine(message.author), look: seen.looks[message.author],
                     time: time(message.tsMs, seen))
@@ -525,7 +537,7 @@ struct ChatScreen: View {
                 store.steps(of: message, among: messages), earlier, id: message.replyId
             ) { store.steps(of: $0, among: messages) }
         } else if let reply = reply(in: line) {
-            if !isDesk || talk != .lead || reply.bot != store.lead?.id {
+            if talk != .lead || reply.bot != store.lead?.id {
                 Who(
                     name: inALine(reply.bot), look: seen.looks[reply.bot],
                     time: run(of: reply).map { time($0.createdAtMs, seen) },
@@ -634,6 +646,9 @@ struct ChatScreen: View {
 
     private var hint: Hint? {
         let general = Hint(store.leader, bots: store.bots.value)
+        if !isDesk, talk == .lead, general != nil, let lead = store.leader.called {
+            return .message(inALine(lead))
+        }
         guard case .card = talk, !isGone else {
             return switch talk {
             case .bot: nil

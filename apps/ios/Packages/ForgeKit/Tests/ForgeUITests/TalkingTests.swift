@@ -15,8 +15,9 @@ struct TalkingTests {
     @Test func thePromptShowsThatItListens() async throws {
         let demo = try await Demo()
         let whereabouts = at(.chats)
+        whereabouts.questions(in: demo.store).later()
         let stage = try await Stage(
-            ChatsScreen(session: demo.session, store: demo.store), of: demo.session, .dark, whereabouts,
+            FirstScreen(session: demo.session, tab: .chats), of: demo.session, .dark, whereabouts,
             ears: .hearing("Add a dark theme to the shop"))
         try stage.picture().keep("talk")
         let button = try #require(try await stage.heard().first { $0.label == "Talk" })
@@ -25,14 +26,16 @@ struct TalkingTests {
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label == "Stop listening" } && !heard.contains { $0.label == "Talk" })
         try stage.picture().keep("talk-listening")
-        #expect(whereabouts.draft == "Add a dark theme to the shop")
+        #expect(demo.store.chat(.lead).draft == "Add a dark theme to the shop")
     }
 
     /// Where the phone doesn't know your language, the words start at the edge.
     @Test func withoutEarsThereIsNoButton() async throws {
         let demo = try await Demo()
+        let whereabouts = at(.chats)
+        whereabouts.questions(in: demo.store).later()
         let stage = try await Stage(
-            ChatsScreen(session: demo.session, store: demo.store), of: demo.session, .dark, at(.chats), ears: nil)
+            FirstScreen(session: demo.session, tab: .chats), of: demo.session, .dark, whereabouts, ears: nil)
         #expect(try await !stage.heard().contains { $0.label == "Talk" })
         try stage.picture().keep("talk-none")
     }

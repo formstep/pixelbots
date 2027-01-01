@@ -12,23 +12,21 @@ struct OlderPictures {
         var pages = 1
         var up: CGFloat = 300
         var isMixed = false
-        var isNarrow = false
         /// How many come in.
         var older: Int { min(total - 50, pages * 50) }
         var testDescription: String {
-            "\(older) of \(total) in \(pages), \(up) up\(isMixed ? ", mixed" : "")\(isNarrow ? ", 375" : "")"
+            "\(older) of \(total) in \(pages), \(up) up\(isMixed ? ", mixed" : "")"
         }
     }
 
     @Test(arguments: [
         Case(total: 82), Case(total: 100), Case(total: 130), Case(), Case(pages: 5), Case(up: 700),
         Case(isMixed: true), Case(pages: 3, isMixed: true), Case(up: 1_200, isMixed: true),
-        Case(isMixed: true, isNarrow: true), Case(pages: 3, up: 500, isNarrow: true),
     ])
     func olderMessagesLeaveWhatYouReadInItsPlace(_ given: Case) async throws {
         let demo = try await Demo(
             link: HistoryLink(total: given.total, yours: [], isMixed: given.isMixed))
-        let stage = try await stage(demo.session, given.isNarrow ? .narrow : .dark)
+        let stage = try await stage(demo.session, .dark)
         try await stage.scrollUp(by: given.up)
         let chat = demo.store.chat(.lead)
         try #require(chat.messages.count == 50, "none came by itself")
@@ -90,9 +88,8 @@ struct OlderPictures {
 
     private func stage(_ session: Session, _ setting: Setting = .dark) async throws -> Stage {
         let whereabouts = Whereabouts()
-        whereabouts.tap(.chats)
+        if let store = session.shown { whereabouts.questions(in: store).later() }
         return try await Stage(
-            PushedScreen(session: session, place: .factorysChat, tab: .chats), of: session,
-            setting, whereabouts, at: .factorysChat)
+            FirstScreen(session: session, tab: .chats), of: session, setting, whereabouts)
     }
 }

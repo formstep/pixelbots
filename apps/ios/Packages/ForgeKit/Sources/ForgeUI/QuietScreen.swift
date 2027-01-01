@@ -26,7 +26,7 @@ struct QuietScreen: View {
                 let time = seen.moment.brief(project.lastAtMs)
                 let isNew = store.hasNews(in: project.name)
                 ChatsRow(
-                    place: .chat(project.name), looks: project.bots.prefix(4).map { seen.looks[$0] },
+                    place: .project(project.name), looks: project.bots.prefix(4).map { seen.looks[$0] },
                     symbol: .project, name: name, time: time, isNew: isNew,
                     spoken: [name, project.start, time, isNew ? "new messages" : nil]
                         .compactMap(\.self).joined(separator: ", ")

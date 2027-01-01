@@ -1,23 +1,22 @@
 import ForgeStore
 import SwiftUI
 
-/// The app's five places, in the order the tab bar has them.
+/// The phone's places, in the order its own tabs draw them.
 enum Tabs: CaseIterable {
-    /// The conversations: the lead's, each project's, and the bots under them.
+    /// The single conversation with the lead.
     case chats
-    /// Everything that waits for you.
-    case waiting
-    /// What the bots finished and show.
-    case results
-    case activity
-    case used
+    case projects
+    case bots
+
+    static let allCases: [Tabs] = [.chats, .projects, .bots]
+
 }
 
 /// Where the person is: the tab in front, what's open on each, and what
 /// they wrote and didn't send. Each tab keeps its own place.
 @MainActor @Observable
 final class Whereabouts {
-    /// The app opens on its conversations.
+    /// The phone opens in its conversation with the lead.
     private(set) var tab = Tabs.chats
     var open: [Tabs: [Place]] = [:]
     /// Grows each time a tab's first screen is asked to go to its top.
@@ -68,6 +67,17 @@ final class Whereabouts {
         open(talk)
     }
 
+    /// A phone's Talk button returns to the one conversation. Existing words
+    /// stay after the context; tapping again never duplicates that context.
+    func talk(about context: PhoneTalkAbout, in store: FactoryStore) {
+        let chat = store.chat(.lead)
+        let beginning = context.beginning
+        if !chat.draft.hasPrefix(beginning) { chat.draft = beginning + chat.draft }
+        tab = .chats
+        open[.chats] = []
+        writesOn = .lead
+    }
+
     /// The same for a chat that's shown already, or is about to be.
     func writeHere(on talk: Talk) { writesOn = talk }
 
@@ -79,8 +89,23 @@ final class Whereabouts {
     }
 
     func push(_ place: Place) {
-        open[tab, default: []].append(place)
+        // Notifications and old links still name an ask. There is only one
+        // place to answer it now; never push a second answering screen.
+        switch place {
+        case .ask(let id): showQuestion(id)
+        case .questions: showQuestion(nil)
+        default: open[tab, default: []].append(place)
+        }
     }
+
+    func showQuestion(_ id: Int?) {
+        ask = id
+        tab = .chats
+        open[.chats] = []
+        wantsQuestions = true
+    }
+
+    var wantsQuestions = false
 
     /// Another tab comes to the front as it was left. The one in front goes
     /// to its first screen, and from there to its top.
@@ -118,10 +143,9 @@ final class Whereabouts {
 enum Place: Hashable {
     /// A project's cards, by its name.
     case project(String)
-    #if os(macOS)
-        /// All finished work reached from one Mac project's Done section.
-        case projectResults(String)
-    #endif
+    case next(String)
+    /// All finished work reached from one project's Done section.
+    case projectResults(String)
     /// And its chat.
     case chat(String)
     case factorysChat
@@ -129,6 +153,8 @@ enum Place: Hashable {
     case card(Int)
     /// What waits for you, whole and with its answers, by its number.
     case ask(Int)
+    /// Temporary access to the existing ask pages until #328's tray arrives.
+    case questions
     /// By its id.
     case bot(String)
     /// And its old chat.
@@ -155,21 +181,18 @@ struct StartsAt: Equatable {
     init?(_ written: String) {
         let parts = written.split(separator: ":", maxSplits: 1).map(String.init)
         switch (parts.first, parts.dropFirst().first) {
-        case ("chats", nil): break
-        case ("waiting", nil): tab = .waiting
-        case ("results", nil): tab = .results
-        case ("activity", nil): tab = .activity
-        case ("used", nil): tab = .used
+        case ("chat", nil): break
+        case ("projects", nil): tab = .projects
+        case ("bots", nil): tab = .bots
+        case ("used", nil): places = [.used]
         case ("quiet", nil): places = [.quiet]
-        case ("chat", nil): places = [.factorysChat]
-        case ("chat", let name?): places = [.chat(name)]
-        case ("project", let name?): places = [.chat(name), .project(name)]
+        case ("project", let name?): (tab, places) = (.projects, [.project(name)])
         case ("card", let number?):
             guard let number = Int(number) else { return nil }
             places = [.card(number)]
         case ("ask", let number?):
             guard let number = Int(number) else { return nil }
-            (tab, places) = (.waiting, [.ask(number)])
+            places = [.ask(number)]
         case ("bot", let bot?): places = [.bot(bot)]
         case ("settings", nil): isSettings = true
         default: return nil

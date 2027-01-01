@@ -3,8 +3,8 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// The app: five places, each kept as it was left, with the tabs at the foot
-/// of their first screens and the factory's menu over them
+/// The app: Chat, Projects and Bots, each kept as it was left, with its own
+/// tabs and the menu at the top right
 /// (docs/spec-ios.md §2).
 public struct RootView: View {
     let session: Session
@@ -16,8 +16,6 @@ public struct RootView: View {
 
     @State private var whereabouts = Whereabouts()
     @State private var showsSettings = false
-    /// The screen's width.
-    @State private var wide: CGFloat = 0
 
     /// `opening` is what shows first, for a script that takes pictures.
     public init(session: Session, opening: String? = nil) {
@@ -40,7 +38,6 @@ public struct RootView: View {
         .monospacedDigit()
         .tint(Paint.text)
         .sheet(isPresented: $showsSettings) { SettingsSheet(session: session) }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide = $0 }
         .environment(whereabouts)
         .environment(\.tabMarks, TabMarks(session.shown))
         .onChange(of: session.shown?.id, initial: true) { old, shown in
@@ -72,13 +69,24 @@ public struct RootView: View {
                 .navigationTitle(Text(tab.name))
                 .toolbarTitleDisplayMode(.inline)
                 .toolbar {
-                    // The tab says where you are: the bar has the factory alone.
+                    if tab != .chats {
+                        #if os(iOS)
+                            ToolbarItem(placement: .topBarLeading) {
+                                Text(tab.name).type(.title1).foregroundStyle(Paint.text)
+                                    .padding(.leading, Phone.pageInset - Space.l)
+                                    .accessibilityAddTraits(.isHeader)
+                            }
+                        #else
+                            ToolbarItem(placement: .navigation) {
+                                Text(tab.name).type(.title1).foregroundStyle(Paint.text)
+                                    .padding(.leading, Phone.pageInset - Space.l)
+                                    .accessibilityAddTraits(.isHeader)
+                            }
+                        #endif
+                    }
                     ToolbarItem(placement: .principal) { Color.clear.accessibilityHidden(true) }
-                    ToolbarItem(placement: .navigation) {
-                        FactoryMenu(
-                            session: session, pairAgain: pairAgain,
-                            most: BarRoom.mostFactory(wide: wide)
-                        ) {
+                    ToolbarItem(placement: .primaryAction) {
+                        PhoneMenu(session: session, pairAgain: pairAgain) {
                             showsSettings = true
                         }
                     }
@@ -88,14 +96,15 @@ public struct RootView: View {
                         .pushed(place, in: session)
                 }
         }
+        .solidPhoneBar()
     }
 }
 
 extension View {
-    /// A pushed screen's bar, with the system's back button. It has no tabs:
-    /// a chat's prompt and an ask's answers have the foot.
+    /// A pushed screen's bar, with the system's back button. Its current
+    /// tab stays lit; sheets, pictures and the keyboard hide the tabs.
     fileprivate func pushed(_ place: Place, in session: Session) -> some View {
-        let title = barTitle(place, factory: session.shownFactory?.name ?? "")
+        let title = phoneBarTitle(place, store: session.shown, factory: session.shownFactory?.name ?? "")
         return self
             // What the back button's own menu calls it.
             .navigationTitle(Text(verbatim: title ?? ""))
@@ -106,15 +115,25 @@ extension View {
                 }
             }
             .hidesSystemTabs()
+            .environment(\.hasTabs, place.keepsPhoneTabs)
     }
 }
 
 extension Place {
+    /// The legacy ask pages keep their original room and controls until
+    /// #328 replaces them. Work and reading pages retain the current tab.
+    var keepsPhoneTabs: Bool {
+        switch self {
+        case .ask, .questions: false
+        default: true
+        }
+    }
+
     /// Whether the screen puts something of its own in the middle of the bar:
     /// a chat has the face of who answers there.
     var hasItsOwnHead: Bool {
         switch self {
-        case .chat, .factorysChat, .card: true
+        case .chat, .factorysChat, .card, .project, .next: true
         default: false
         }
     }
@@ -128,11 +147,11 @@ struct FirstScreen: View {
     var body: some View {
         if let store = session.shown {
             switch tab {
-            case .chats: ChatsScreen(session: session, store: store)
-            case .waiting: WaitingScreen(session: session, store: store)
-            case .results: ResultsScreen(session: session, store: store)
-            case .activity: ActivityScreen(session: session, store: store, tab: tab)
-            case .used: UsedScreen(session: session, store: store, tab: tab)
+            case .chats:
+                ChatScreen(session: session, store: store, talk: .lead)
+                    .environment(\.isLeadHome, true)
+            case .projects: PhoneProjects(session: session, store: store)
+            case .bots: PhoneBots(session: session, store: store)
             }
         } else {
             BeforeFactories(session: session, tab: tab)
@@ -142,6 +161,7 @@ struct FirstScreen: View {
 
 /// What a row opens.
 struct PushedScreen: View {
+    @Environment(Whereabouts.self) private var whereabouts
     let session: Session
     let place: Place
     let tab: Tabs
@@ -149,18 +169,30 @@ struct PushedScreen: View {
     var body: some View {
         if let store = session.shown {
             switch place {
-            #if os(macOS)
-                case .projectResults(let name): DeskResults(session: session, store: store, project: name)
-            #endif
+            case .projectResults(let name):
+                #if os(macOS)
+                    DeskResults(session: session, store: store, project: name)
+                #else
+                    ResultsScreen(session: session, store: store, project: name, tab: tab)
+                #endif
             case .quiet: QuietScreen(session: session, store: store, tab: tab)
             case .project(let name):
-                ProjectScreen(session: session, store: store, name: name, tab: tab)
-            case .chat(let name): chat(.project(name), store)
+                PhoneProject(session: session, store: store, name: name, tab: tab)
+            case .next(let name):
+                PhoneProjectNext(session: session, store: store, name: name, tab: tab)
+            case .chat(let name):
+                PhoneProject(session: session, store: store, name: name, tab: tab)
             case .factorysChat: chat(.lead, store)
-            case .card(let number): chat(.card(number), store)
-            case .ask(let id): AskScreen(session: session, store: store, id: id, tab: tab)
-            case .old(let bot): chat(.bot(bot), store)
-            case .bot(let bot): BotScreen(session: session, store: store, bot: bot, tab: tab)
+            case .card(let number):
+                PhoneWork(session: session, store: store, number: number, tab: tab)
+            case .ask, .questions:
+                ChatScreen(session: session, store: store, talk: .lead)
+                    .onAppear {
+                        if case .ask(let id) = place { whereabouts.showQuestion(id) }
+                        else { whereabouts.showQuestion(nil) }
+                    }
+            case .old(let bot), .bot(let bot):
+                PhoneBots(session: session, store: store, tab: tab, bot: bot)
             case .message(let talk, let id):
                 MessageScreen(
                     session: session, store: store, tab: tab, talk: talk,
@@ -169,14 +201,16 @@ struct PushedScreen: View {
                 MessageScreen(
                     session: session, store: store, tab: tab, talk: .card(card),
                     text: store.longText(ofCard: card))
-            case .activity: ActivityScreen(session: session, store: store, tab: tab)
+            case .activity: PhoneBots(session: session, store: store)
             case .used: UsedScreen(session: session, store: store, tab: tab)
             case .run(let number):
-                RunScreen(session: session, store: store, number: number, tab: tab)
-            case .runs: RunsScreen(session: session, store: store, tab: tab)
-            case .routine(let name):
-                RoutineScreen(session: session, store: store, name: name, tab: tab)
-            case .routines: RoutinesScreen(session: session, store: store, tab: tab)
+                if let card = store.runs.value?.first(where: { $0.number == number })?.card {
+                    PhoneWork(session: session, store: store, number: card, tab: tab)
+                } else {
+                    PhoneBots(session: session, store: store, tab: tab)
+                }
+            case .runs: PhoneBots(session: session, store: store, tab: tab)
+            case .routine, .routines: SettingsSheet(session: session)
             }
         } else {
             NotBuilt()

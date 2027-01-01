@@ -10,6 +10,8 @@ import SwiftUI
 enum Hint: Hashable {
     /// To the lead, or to the bot you name.
     case lead(String)
+    /// The phone's one chat, with the lead named above it.
+    case message(String)
     /// The factory has no lead.
     case nameABot
     /// To a project, or to the bot you name.
@@ -39,6 +41,7 @@ enum Hint: Hashable {
     func shown(isLarge: Bool) -> String {
         switch self {
         case .lead(let lead): "Write to \(lead)" + (isLarge ? "" : " · @ another bot")
+        case .message(let lead): "Message \(lead) · @ a bot"
         case .nameABot: "Name a bot with @"
         case .project(let project): "Write to \(project)" + (isLarge ? "" : " · @ a bot")
         case .bot(let bot): "Write to \(bot)"
@@ -64,6 +67,7 @@ enum Hint: Hashable {
     var spoken: String {
         switch self {
         case .lead(let lead): "Write to \(lead), or to another bot with @"
+        case .message(let lead): "Message \(lead), or a bot with @"
         case .project(let project): "Write to the project \(project), or to a bot with @"
         case .nameABot, .bot, .about, .missing, .whatToDo, .note: shown(isLarge: false)
         }
@@ -108,7 +112,7 @@ private struct Docked: ViewModifier {
     }
 
     @ViewBuilder private var dock: some View {
-        if isDesk || whereabouts.answers == nil {
+        if isDesk || whereabouts.answers == nil || writer?.talk == .lead {
             Dock(
                 hint: hint, writer: writer, room: room, head: head, fades: fades,
                 hasSafeFoot: hasSafeFoot, isRaised: $isWriting)
@@ -149,6 +153,9 @@ struct Dock: View {
     @Environment(\.measures) private var measures
     @Environment(\.isDesk) private var isDesk
     @Environment(\.hasTabs) private var hasTabs
+    @Environment(\.isLeadHome) private var isLeadHome
+    @Environment(\.phoneTalk) private var phoneTalk
+    @Environment(\.tabMarks) private var marks
     @Environment(\.run) private var run
     @Environment(\.questionContext) private var questionContext
     @Environment(\.openReference) private var openReference
@@ -167,18 +174,22 @@ struct Dock: View {
         let free = room - head - height
         // Less than a line between the two fades would only be scraps of one.
         let showsList = free - Space.l - Space.xxl >= measures.line
+        let tabsRoom = hasTabs && !isRaised && whereabouts.answers == nil ? Space.tap + Space.m : 0
+        let questionRoom = max(0, room - Space.xxl - (isDesk ? 0 : head + tabsRoom))
         VStack(spacing: Space.m) {
             if let questionContext {
                 // One that arrives waits beside a saved draft too; opened, it may be answered.
-                PromptQuestions(context: questionContext, isWriting: isWriting || !draft.isEmpty, room: room - Space.xxl) {
+                PromptQuestions(context: questionContext, isWriting: isWriting || !draft.isEmpty, room: questionRoom) {
                     if let hint { prompt(hint) }
                 }
-            } else if let hint {
-                prompt(hint)
+            } else if !isDesk, let phoneTalk, let store = writer?.store {
+                PhoneTalkButton(about: phoneTalk, store: store)
+            } else {
+                if let hint { prompt(hint) }
             }
             // Under the prompt, and gone while you write. The Mac app has
             // its sidebar for them.
-            if hasTabs, !isRaised, !isDesk {
+            if hasTabs, !isRaised, whereabouts.answers == nil, !isDesk {
                 PhoneTabs().transition(.opacity.animation(Motion.fade))
             }
         }
@@ -187,6 +198,7 @@ struct Dock: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .background {
             if isDesk { BottomEdge(over: !showsList ? max(0, free) : fades ? nil : 0) }
+            else { Rectangle().fill(Paint.canvas).ignoresSafeArea(edges: .bottom) }
         }
         .onChange(of: isWriting) {
             if isWriting { isAtRest = false }
@@ -245,7 +257,7 @@ struct Dock: View {
             )
             .modifier(Previewed(writer: writing, text: draft, preview: $preview))
         }
-        .padding(.horizontal, Space.l)
+        .padding(.horizontal, isDesk ? Space.l : Phone.dockInset)
         // A saved draft isn't writing. When a question replaces the prompt,
         // it also releases the keyboard's answer lock without losing the draft.
         .onChange(of: isWriting, initial: true) { _, writing in
@@ -364,12 +376,16 @@ struct Prompt: View {
     var body: some View {
         let isLarge = size.isAccessibilitySize
         let isEmpty = text.isEmpty
-        // A phone's has the words over its buttons always.
-        let isStacked = !isDesk || isLarge && !isEmpty
+        // The Mac keeps its existing large-text arrangement; the phone's
+        // discs stay beside the words, as in the 402-point drawing.
+        let isStacked = isDesk && isLarge && !isEmpty
         let isResting = isLarge && !isEmpty && !isRaised
         let grownLines = Self.lines(in: room, measures, isStacked: isStacked)
         let lines = isResting ? min(Self.restingLines, grownLines) : grownLines
-        PromptLayout(isStacked: isStacked, isCentered: isLarge, talksAtEnd: !isDesk) {
+        let layout = isDesk
+            ? AnyLayout(PromptLayout(isStacked: isStacked, isCentered: isLarge))
+            : AnyLayout(PhonePromptLayout())
+        layout {
             leading
             ZStack(alignment: .topLeading) {
                 if isEmpty {
@@ -399,7 +415,7 @@ struct Prompt: View {
             .padding(.vertical, Fixed.promptWords)
             Disc(symbol: .send, spoken: "Send", act: canSend ? send : nil)
         }
-        .padding(Self.inset)
+        .padding(isDesk ? Self.inset : (Phone.promptHeight - Space.tap) / 2)
         // Behind the words and the buttons, so a drag that starts on one of
         // them is theirs.
         .modifier(PromptGround())
@@ -581,20 +597,14 @@ struct FaintWhenOff: ButtonStyle {
     }
 }
 
-/// The button to talk where there is one, the words, the send button. Side by side, or at the
-/// accessibility sizes, once you write, the words over the two buttons. One
-/// layout for both, as the words would lose the keyboard if they were moved
-/// from one stack to another. A phone's is always the second: the words on
-/// top, and under them the button to talk beside the one that sends, at the
-/// trailing end. The leading end is left for what attaches a file.
+/// The Mac's button to talk, words and Send. One layout keeps the field's
+/// identity when its large-text arrangement changes; moving between stacks
+/// would otherwise lose the keyboard.
 private struct PromptLayout: Layout {
     let isStacked: Bool
     /// Whether the buttons stand beside the middle of the words and not
     /// beside their last line.
     let isCentered: Bool
-    /// Whether the button to talk stands beside the one that sends.
-    var talksAtEnd = false
-
     /// What stands before the words, beside them.
     private func lead(_ parts: Subviews) -> CGFloat {
         isStacked ? 0 : parts.count > 2 ? Space.tap : Space.s
@@ -626,8 +636,7 @@ private struct PromptLayout: Layout {
         let isBeside = isCentered && !isStacked
         let top = isBeside ? bounds.midY - Space.tap / 2 : bounds.maxY - Space.tap
         if subviews.count > 2 {
-            let x = talksAtEnd ? bounds.maxX - 2 * Space.tap : bounds.minX
-            subviews[0].place(at: CGPoint(x: x, y: top), proposal: .unspecified)
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: top), proposal: .unspecified)
         }
         subviews[subviews.count - 1].place(
             at: CGPoint(x: bounds.maxX - Space.tap, y: top), proposal: .unspecified)

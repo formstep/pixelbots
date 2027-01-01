@@ -13,8 +13,11 @@ import SwiftUI
 /// is swapped in here, in `Faces` and in DESIGN.md's table.
 enum Symbol: String, CaseIterable {
     case chat = "chat-multiple"
+    case phoneChat = "chat"
+    case phoneChatChosen = "chat-filled"
     /// A project's cards.
     case projects = "board"
+    case projectsChosen = "board-filled"
     case asks = "mail-inbox"
     /// What the bots finished, as pictures.
     case results = "image"
@@ -119,7 +122,7 @@ enum Symbol: String, CaseIterable {
     /// against its square, a tab and a button the one for 24 or 20.
     var cut: Int {
         switch self {
-        case .chat, .projects, .asks, .results, .activity, .used, .chatChosen, .asksChosen,
+        case .phoneChat, .phoneChatChosen, .chat, .projects, .projectsChosen, .asks, .results, .activity, .used, .chatChosen, .asksChosen,
             .resultsChosen, .activityChosen, .usedChosen:
             24
         case .noBot, .project, .offline, .add, .talk, .send, .newest, .onMac, .scan: 20
@@ -145,7 +148,8 @@ enum Symbol: String, CaseIterable {
         switch self {
         case .works, .failed, .waits, .warns: nil
         case .chat: "\u{F8D3}"
-        case .projects: "\u{F1E3}"
+        case .phoneChat, .phoneChatChosen: "\u{F287}"
+        case .projects, .projectsChosen: "\u{F1E3}"
         case .asks: "\u{F515}"
         case .results: "\u{F489}"
         case .activity: "\u{F47F}"
@@ -252,7 +256,7 @@ enum Symbol: String, CaseIterable {
         case .asks: 1
         case .onMac: 1.3
         case .locked: 1.1
-        case .scan: Fixed.buttonSymbol
+        case .scan, .phoneChat, .phoneChatChosen: Fixed.buttonSymbol
         case .works, .failed, .waits, .warns: 0.9
         case .done: 0.8
         case .opens: 0.78

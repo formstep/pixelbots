@@ -41,13 +41,11 @@ struct Narrowed: Layout {
 /// screen's own head says it.
 func barTitle(_ place: Place, factory: String) -> String? {
     switch place {
-    case .project(let name), .chat(let name): inALine(name)
-    #if os(macOS)
-        case .projectResults(let name): inALine(name)
-    #endif
+    case .project(let name), .chat(let name), .next(let name), .projectResults(let name): inALine(name)
     case .factorysChat: inALine(factory)
     case .card(let number), .asked(let number): "#\(number)"
     case .ask: nil
+    case .questions: "Questions"
     case .quiet: "Quiet projects"
     case .activity: "Activity"
     case .used: "Used"
@@ -56,6 +54,15 @@ func barTitle(_ place: Place, factory: String) -> String? {
     case .old(let bot): "\(inALine(bot))'s old chat"
     case .message: "Message"
     case .bot, .run, .routine: nil
+    }
+}
+
+/// The phone's work and full-request pages name the work, not its number.
+@MainActor func phoneBarTitle(_ place: Place, store: FactoryStore?, factory: String) -> String? {
+    switch place {
+    case .asked(let number): store?[card: number].value.map { inALine($0.card.title) } ?? "What was asked"
+    case .card(let number): store?[card: number].value.map { inALine($0.card.title) } ?? ""
+    default: barTitle(place, factory: factory)
     }
 }
 

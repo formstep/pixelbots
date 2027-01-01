@@ -61,6 +61,8 @@ private struct Phone<Screen: View>: View {
     let place: Place?
     @ViewBuilder let screen: Screen
 
+    @Environment(Whereabouts.self) private var whereabouts
+
     var body: some View {
         screen
             .safeAreaPadding(.bottom, setting.foot)
@@ -69,19 +71,20 @@ private struct Phone<Screen: View>: View {
                 HStack {
                     if place != nil {
                         glass { Image(systemName: "chevron.left") }
-                    } else if setting.head > 0, let shown = session.shownFactory {
-                        glass {
-                            FactoryLabel(
-                                name: shown.name, waitsElsewhere: session.waitsElsewhere)
-                        }
+                    } else if whereabouts.tab == .projects || whereabouts.tab == .bots {
+                        Text(whereabouts.tab.name).type(.title1).foregroundStyle(Paint.text)
+                            .padding(.leading, ForgeUI.Phone.pageInset - Space.l)
                     }
                     Spacer()
+                    if place == nil, setting.head > 0 {
+                        glass { Image(systemName: "ellipsis") }
+                    }
                 }
                 .overlay {
                     // A chat has the faces of who answers there instead, which
                     // the screen itself gives the system's bar.
                     if let place, !place.hasItsOwnHead,
-                        let title = barTitle(place, factory: session.shownFactory?.name ?? "")
+                        let title = phoneBarTitle(place, store: session.shown, factory: session.shownFactory?.name ?? "")
                     {
                         BarTitleView(title: title)
                     }
@@ -89,6 +92,8 @@ private struct Phone<Screen: View>: View {
                 .dynamicTypeSize(.large)
                 .padding(.horizontal, Space.l)
                 .padding(.top, setting.head)
+                .padding(.bottom, Space.s)
+                .background(Paint.canvas)
                 .accessibilityHidden(true)
             }
             .overlay(alignment: .bottom) {
@@ -98,7 +103,7 @@ private struct Phone<Screen: View>: View {
             }
             .environment(\.tabMarks, TabMarks(session.shown))
             // As the app has it: the tabs stand at the foot of a tab's first screen.
-            .environment(\.hasTabs, place == nil)
+            .environment(\.hasTabs, place?.keepsPhoneTabs ?? true)
     }
 
     private func glass(@ViewBuilder _ label: () -> some View) -> some View {
@@ -258,6 +263,15 @@ final class Stage {
         return list.contentView.bounds.minY + list.contentInsets.top
     }
 
+    /// Read-only distance from the document's actual end. Scrolling to
+    /// measure this would conceal a failure to follow a growing reply.
+    func distanceFromChatEnd() throws -> CGFloat {
+        let list = try #require(views(NSScrollView.self).first)
+        let high = try #require(list.documentView).frame.height
+        let bottom = list.contentView.bounds.maxY - list.contentInsets.bottom
+        return max(0, high - bottom)
+    }
+
     func scrollUp(
         by points: CGFloat, byFinger: Bool = true, held: () async throws -> Void = {}
     ) async throws {
@@ -385,6 +399,8 @@ final class Stage {
         var isOn: Bool
         /// From the screen's top left.
         var frame: CGRect
+        /// The system's adjustable action, as VoiceOver swipes upward.
+        var increment: @MainActor () -> Void = {}
         /// Does what a tap on it does.
         var press: @MainActor () -> Void
     }
@@ -437,7 +453,8 @@ final class Stage {
         return [
             Heard(
                 role: role, label: label, value: value, level: level, isSelected: isSelected,
-                isOn: element.isAccessibilityEnabled(), frame: turned
+                isOn: element.isAccessibilityEnabled(), frame: turned,
+                increment: { _ = element.accessibilityPerformIncrement() }
             ) { _ = element.accessibilityPerformPress() }
         ] + below
     }

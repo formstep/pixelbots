@@ -11,8 +11,19 @@ enum Phone {
     /// smaller, and keep clear of the ground's edge.
     static let plateFace: CGFloat = 32
     static let plateFaces: CGFloat = 16
-    /// The face over a chat, and each of a project's there.
-    static let headFace: CGFloat = 40
+    static let pageInset: CGFloat = 24
+    static let chatInset: CGFloat = 16
+    static let dockInset: CGFloat = 12
+    static let projectFace: CGFloat = 16
+    static let botChoice: CGFloat = 68
+    static let botChoiceHeight: CGFloat = 92
+    static let workRow: CGFloat = 58
+    static let workGap: CGFloat = 14
+    static let resultWidth: CGFloat = 173
+    static let resultHeight: CGFloat = 119
+    static let promptHeight: CGFloat = 52
+    /// Lead over Chat and a face in the Bots strip.
+    static let headFace: CGFloat = 48
     static let headFaces: CGFloat = 24
     /// How much of the screen's text a bot's bubble takes at most.
     static let bubbleShare: CGFloat = 0.86

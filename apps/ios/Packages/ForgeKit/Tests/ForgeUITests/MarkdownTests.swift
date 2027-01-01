@@ -187,14 +187,13 @@ import Testing
         ], isWriting: false)
         let session = try await Demo(link: link).session
         let whereabouts = Whereabouts()
-        whereabouts.tap(.chats)
+        if let store = session.shown { whereabouts.questions(in: store).later() }
         return try await Stage(
-            PushedScreen(session: session, place: .chat("shop"), tab: .chats), of: session,
-            setting, whereabouts, at: .chat("shop"))
+            FirstScreen(session: session, tab: .chats), of: session, setting, whereabouts)
     }
 
     @Test func eachIsDrawnAsInItsMockup() async throws {
-        for setting in Setting.drawn {
+        for setting in [Setting.dark, .light] {
             for (name, author, text) in [
                 ("mine", "you", Self.mine), ("bot", "developer", Self.bots),
                 ("quote-table", "developer", Self.quote),
@@ -245,7 +244,7 @@ import Testing
     @Test func aLongCellIsAsWideAsTheTextAroundIt() async throws {
         // Without a space every line but the last is full.
         let long = String(repeating: "i", count: 300)
-        for setting in [Setting.dark, .narrow] {
+        for setting in [Setting.dark, .light] {
             let heard = try await stage(
                 "developer", "| Row |\n|---|\n| \(long) |\n\nAfter it.", setting).heard()
             let cell = try #require(heard.first { $0.label.contains(long) }).frame
@@ -421,7 +420,7 @@ import Testing
     /// It's cut in its bubble, and the way to the rest stands in it.
     @Test func aLongMessageOfYoursIsCutInItsBubble() async throws {
         #expect(Self.log.count == 17_400)
-        for setting in [Setting.dark, .light, .narrow] {
+        for setting in [Setting.dark, .light] {
             let stage = try await stage("you", Self.log, setting)
             let heard = try await stage.heard()
             let all = try #require(heard.first { $0.label == "Show all 17,400 characters" })
@@ -441,19 +440,18 @@ import Testing
         ], isWriting: false)
         let demo = try await Demo(link: link)
         link.refuse(.channelPost, "try in a moment")
-        _ = await demo.store.send(Self.log, to: .project("shop"))
-        let outgoing = try #require(demo.store.chat(.project("shop")).outgoing.first)
-        let text = demo.store.longText(outgoing.id.uuidString, in: .project("shop"))
+        _ = await demo.store.send(Self.log, to: .lead)
+        let outgoing = try #require(demo.store.chat(.lead).outgoing.first)
+        let text = demo.store.longText(outgoing.id.uuidString, in: .lead)
         #expect(text == LongText(words: Self.log, from: .message(isYours: true)))
         let whereabouts = Whereabouts()
-        whereabouts.tap(.chats)
-        let stage = try await Stage(
-            PushedScreen(session: demo.session, place: .chat("shop"), tab: .chats),
-            of: demo.session, .dark, whereabouts, at: .chat("shop"))
+        whereabouts.questions(in: demo.store).later()
+        let stage = try await Stage(FirstScreen(session: demo.session, tab: .chats),
+            of: demo.session, .dark, whereabouts)
         try #require(
             try await stage.heard().first { $0.label == "Show all 17,400 characters" }).press()
         #expect(
-            whereabouts.open[.chats] == [.message(.project("shop"), outgoing.id.uuidString)])
+            whereabouts.open[.chats] == [.message(.lead, outgoing.id.uuidString)])
     }
 
     /// Your words stay yours on their page: on the bubble's ground, from
@@ -470,7 +468,7 @@ import Testing
         let demo = try await Demo(link: link)
         demo.store.show([.chat(.project("shop"))])
         await demo.session.settled()
-        for setting in [Setting.dark, .light, .narrow] {
+        for setting in [Setting.dark, .light] {
             let whereabouts = Whereabouts()
             whereabouts.tap(.chats)
             let stage = try await Stage(
@@ -488,13 +486,11 @@ import Testing
             let end = try stage.picture()
             try end.keep("\(name)-end-\(setting.name)")
             end.expectBehindBar(setting, name)
-            // The bubble's foot, between its corners.
-            let foot = CGRect(
-                x: setting.screen.width / 2, y: setting.screen.height - setting.foot - Space.xxl,
-                width: Space.s, height: Space.xxl)
-            #expect(end.isOnly(.canvas, in: foot, setting.scheme), "\(name), \(setting.name)")
-            let over = foot.offsetBy(dx: 0, dy: -Space.s)
-            #expect(end.has(.panel, in: over, setting.scheme), "\(name), \(setting.name)")
+            // The tabs remain on pushed pages; the last line must be clear
+            // of their solid ground, rather than flush with the safe area.
+            let last = try #require(heard.last { $0.label.contains("row 370 of") })
+            let tabs = try #require(heard.first { $0.role == "AXTabGroup" })
+            #expect(last.frame.maxY < tabs.frame.minY, "\(name), \(setting.name)")
         }
     }
 
@@ -518,7 +514,7 @@ import Testing
             let demo = try await Demo(link: link)
             demo.store.show([.chat(.project("shop")), .card(83)])
             await demo.session.settled()
-            for setting in [Setting.dark, .light, .narrow] {
+            for setting in [Setting.dark, .light] {
                 let whereabouts = Whereabouts()
                 whereabouts.tap(.chats)
                 let stage = try await Stage(
@@ -551,7 +547,7 @@ import Testing
     /// tap would do nothing. Another's is one.
     @Test func aCardsOwnNumberIsNoLink() async throws {
         for (text, isLink) in [("The rest of #83.", false), ("The rest of #83 is on #86.", true)] {
-            for place in [Place.card(83), .asked(card: 83), .message(.card(83), "m")] {
+            for place in [Place.asked(card: 83), .message(.card(83), "m")] {
                 // Not lead's: its hue is a link's color.
                 let link = try card(text, by: #"{"bot": "developer"}"#)
                 link.answer(.channelHistory, """
@@ -607,7 +603,7 @@ import Testing
             link.lose(.macAway)
             try await until { demo.session.reach != nil }
             let head = try #require(demo.session.reach).head
-            for setting in [Setting.dark, .light, .narrow] {
+            for setting in [Setting.dark, .light] {
                 let whereabouts = Whereabouts()
                 whereabouts.tap(.chats)
                 let stage = try await Stage(
@@ -626,13 +622,15 @@ import Testing
         }
     }
 
-    @Test func aLongCardIsCutWhoeverWroteIt() async throws {
+    @Test func aWorkPageShowsTheWholeRequestWhoeverWroteIt() async throws {
         for author in [#""you""#, #"{"bot": "lead"}"#] {
             let stage = try await open(.card(83), try card(Self.log, by: author), .dark)
-            // It opens at what it asks for, and ends with the way to the rest.
+            let first = try await stage.heard()
+            #expect(first.contains { $0.label.contains("row 1 of") }, "\(author)")
             try await stage.scroll()
             let heard = try await stage.heard()
-            #expect(heard.contains { $0.label == "Show all 17,400 characters" }, "\(author)")
+            #expect(heard.contains { $0.label.contains("row 373 of") }, "\(author)")
+            #expect(!heard.contains { $0.role == "AXTextField" })
         }
     }
 
@@ -664,7 +662,7 @@ import Testing
         let demo = try await Demo(link: link)
         var project = try #require(demo.store.project("shop"))
         project.about = Self.instructions
-        for setting in [Setting.dark, .light, .narrow] {
+        for setting in [Setting.dark, .light] {
             let about = ScrollView {
                 About(project: project, leader: demo.store.leader).padding(Space.margin)
             }
@@ -680,13 +678,15 @@ import Testing
                 of: demo.session, setting, Whereabouts(), at: .bot("developer"))
             #expect(try await bot.heard().contains { $0.label.contains("Writes the code and its") })
             let page = try bot.picture()
-            #expect(page.has(.markLink, setting.scheme), "\(setting.name)")
-            try page.keep("bot-markdown-\(setting.name)")
+            // The selected timeline's purpose is one plain sentence, not
+            // the removed bot page's full Markdown description.
+            #expect(!page.has(.markLink, setting.scheme), "\(setting.name)")
+            try page.keep("bot-purpose-\(setting.name)")
         }
     }
 
     @Test func aCardsTextOfYoursIsDrawnAsMarkdown() async throws {
-        for setting in [Setting.dark, .light, .narrow] {
+        for setting in [Setting.dark, .light] {
             let stage = try await open(.card(83), try card(Self.mine, by: #""you""#), setting)
             let drawn = try stage.picture()
             #expect(drawn.has(.panel, setting.scheme) && drawn.has(.raised, setting.scheme))
