@@ -138,9 +138,11 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 49;
+pub const PROTOCOL_VERSION: u32 = 50;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 50: a result optionally says when it was accepted (`done_at_ms`);
+/// older clients pass over it. Ordering still uses when it was shown.
 /// 49: project pages and totals on `result.list`; without a project the
 /// legacy array reply stays unchanged.
 /// 48: `bot.rename`, which older clients never call.

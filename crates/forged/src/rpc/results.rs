@@ -129,6 +129,7 @@ pub(crate) fn info(shown: Shown, secrets: &Redactor) -> ResultInfo {
         tried: tried.collect(),
         tainted: shown.tainted,
         at_ms: shown.at_ms,
+        done_at_ms: shown.done_at_ms,
         pictures: pictures
             .into_iter()
             .filter_map(|(side, has)| has.then_some(side))
