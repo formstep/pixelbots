@@ -310,6 +310,7 @@ struct AfterSendingTests {
         #expect(target.frame.minY >= 0 && target.frame.maxY < Setting.dark.screen.height / 2)
         #expect(!(heard.contains { $0.label == "This message couldn't be found in the chat." }))
         if folded { #expect(heard.contains { $0.value == "open" }) }
+        #expect(!link.calls.contains(.runGet), "Reading completed replies needs only their messages")
     }
 
     @Test func aReceiptFindsItsExactMessageNotTheNearestOneOfYours() async throws {

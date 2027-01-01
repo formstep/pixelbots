@@ -245,20 +245,17 @@ struct Who: View {
     }
 }
 
-/// What a bot did before it wrote, in a line. A tap shows each step.
+/// Earlier replies from the same run on a card.
 struct Fold: View {
-    let steps: [Step]
-    /// What its run wrote before, once that's folded too.
-    var earlier: [MessageInfo] = []
-    var stepsOfEarlier: (MessageInfo) -> [Step] = { _ in [] }
-    var cards: Set<Int> = []
+    let earlier: [MessageInfo]
+    let cards: Set<Int>
     let isOpen: Bool
     let toggle: () -> Void
 
     @Environment(\.measures) private var measures
 
     var body: some View {
-        let words = (earlier.flatMap(stepsOfEarlier) + steps).summed(earlier: earlier.count)
+        let words = earlier.count == 1 ? "1 earlier message" : "\(earlier.count) earlier messages"
         VStack(alignment: .leading, spacing: 0) {
             Button(action: toggle) {
                 HStack(alignment: .firstTextBaseline, spacing: Fixed.markRoom) {
@@ -281,56 +278,14 @@ struct Fold: View {
             if isOpen {
                 VStack(alignment: .leading, spacing: Space.m) {
                     ForEach(earlier) { message in
-                        list(stepsOfEarlier(message))
                         MarkdownView(text: message.text, cards: cards).equatable()
                     }
-                    list(steps)
                 }
                 .padding(.bottom, Space.m)
             }
         }
         // It's 44 to tap, in the room of its one line.
         .padding(.vertical, -Space.m)
-    }
-
-    @ViewBuilder
-    private func list(_ steps: [Step]) -> some View {
-        if !steps.isEmpty {
-            VStack(alignment: .leading, spacing: Space.xs) {
-                ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
-                    StepLine(step: step)
-                }
-            }
-        }
-    }
-}
-
-/// One step. Where it failed, its mark hangs before the verb, so that the
-/// verbs line up.
-private struct StepLine: View {
-    let step: Step
-
-    @Environment(\.measures) private var measures
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Group {
-                if step.isFailed {
-                    Symbol.failed.drawn(beside: .subheadline, measures)
-                        .foregroundStyle(Paint.failed)
-                } else {
-                    Text(verbatim: " ")
-                }
-            }
-            .frame(width: Space.hang, alignment: .leading)
-            let on = Text(verbatim: held(step.on)).font(measures.mono(.subheadline, share: Fixed.stepShare))
-            Text("\(Text(verbatim: step.verb)) \(on)")
-                .type(.subheadline)
-                .foregroundStyle(Paint.muted)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            Text(verbatim: "\(step.isFailed ? "failed, " : "")\(step.verb) \(step.on)"))
     }
 }
 
