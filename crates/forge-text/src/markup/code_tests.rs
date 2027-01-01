@@ -1,4 +1,4 @@
-//! Compare the code the TUI draws with the shared routing reader, on
+//! Compare the code that markup draws with the shared routing reader, on
 //! messages that exercise code, mentions and card references.
 
 use super::{Block, Piece, Reply, Voice, read};

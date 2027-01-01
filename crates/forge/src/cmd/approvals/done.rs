@@ -90,7 +90,7 @@ fn on_branch(branch: &DoneBranch) -> Vec<String> {
         out.extend(no_place(way, &branch.onto).map(|nowhere| format!("  ! {nowhere}")));
         if let Some(yours) = in_the_way(&way.in_the_way) {
             out.push(format!("  ! {yours}"));
-            out.push(format!("    {}", COMMIT_OR_STASH.replace("`y`", "a yes")));
+            out.push(format!("    {COMMIT_OR_STASH}"));
         }
     }
     out

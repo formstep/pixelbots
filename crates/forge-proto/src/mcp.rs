@@ -1,6 +1,6 @@
-//! `mcp.*`: the factory's MCP servers (spec §11), as `forge mcp` and
-//! `/doctor` show them, and connecting them (`/connect`); and the ask to
-//! OK a server's tools before bots are offered them.
+//! `mcp.*`: the factory's MCP servers (spec §11), as `forge mcp` shows them,
+//! and connecting them; and the ask to OK a server's tools before bots are
+//! offered them.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -30,14 +30,14 @@ pub struct McpServerInfo {
     pub tools: Option<u32>,
     /// Why it last failed, since it last worked.
     pub last_error: Option<String>,
-    /// What `/connect` gives it.
+    /// What connecting gives it.
     pub connect: McpConnect,
     /// Whether it's connected on this Mac: always, for a server that
     /// needs nothing.
     pub connected: bool,
 }
 
-/// What `/connect` gives a server.
+/// What connecting gives a server.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind", content = "names")]
 pub enum McpConnect {

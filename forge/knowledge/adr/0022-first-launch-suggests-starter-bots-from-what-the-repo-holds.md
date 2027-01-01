@@ -1,5 +1,8 @@
 # 22. First launch suggests starter bots from what the repo holds
 
+Archive note (card #255): the terminal drawings named below are preserved at commit `5316268a`.
+Read one with `git show 5316268a:docs/design/Launch.html`. The decision's text is unchanged.
+
 Date: 2026-12-19 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with `candidate/0.1`).
 The form and its suggestions are superseded by ADR 51 (card #134); what the bots Forge ships may do stands.
 

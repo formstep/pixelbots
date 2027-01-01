@@ -2,8 +2,8 @@
 //!
 //! Today: factory fixtures, a fake GitHub ([`github`]), git as a test
 //! runs it ([`git`]), the user guide's examples ([`guide`]), numbers for
-//! tests that try many texts ([`random`]), what the factory page and the
-//! lead's overview say alike ([`overview`]), Forge Relay in Rust
+//! tests that try many texts ([`random`]), what the lead's overview and the
+//! apps say alike ([`overview`]), Forge Relay in Rust
 //! ([`relay`]) and one that reads only when it's asked to ([`held_relay`]),
 //! a Mac's end and a phone for it ([`fake_mac`], [`fake_phone`]), a
 //! certificate nobody trusts ([`certificate`]) and the fixtures the iPhone
@@ -43,9 +43,9 @@ pub const BOTS: &[(&str, &str, &str)] = &[
     ("developer", "Developer", "Write and fix code."),
 ];
 
-/// Each form of the last line the TUI adds to what you write under a page
-/// (spec §17.3). The TUI writes them and forged knows them, each tested
-/// against this list, since neither can see the other's code.
+/// Each form of the last line an app adds to what you write under a page
+/// (spec §6.2), which forged knows as not yours. The iPhone app writes
+/// `from factory`; the others are in what was written before.
 pub const PAGE_LINES: [&str; 9] = [
     "from projects",
     "from projects · #61",

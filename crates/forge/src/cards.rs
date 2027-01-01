@@ -1,11 +1,11 @@
-//! A card in words (spec §10.1), the same in the CLI and the TUI: what its
-//! run is doing, or why a card in Ready hasn't started, and its activity.
+//! A card in words (spec §10.1): what its run is doing, or why a card in
+//! Ready hasn't started, and its activity.
 //!
 //! Text a card holds is written by people and bots; callers pass it through
 //! [`crate::text::clean`] before printing it (spec §16.8). What this module
 //! returns is made from numbers, names and statuses only, cleaned too.
 
-use crate::arrivals::{CANT_START, your_folder};
+use crate::arrivals::your_folder;
 use crate::glyphs;
 use crate::text::{clean, one_line};
 use forge_proto::{
@@ -42,21 +42,14 @@ pub enum State {
 /// it's done, as an ask waits for your answer.
 const FINISHED: &str = "◆";
 
-/// What a run says of itself that goes on once you say it may.
-pub const CAN_GO_ON: &str = "can go on";
-
-/// What a run says of itself that your Claude limit stopped, until the limit
-/// resets.
-pub const WAITS_FOR_CLAUDE: &str = "waits for Claude";
-
 /// `standing` in a word or two, of a card's run or workflow run.
-pub fn word(standing: Standing) -> &'static str {
+fn word(standing: Standing) -> &'static str {
     match standing {
         Standing::Working => "working",
         // What macOS may be asking is yours to answer too.
         Standing::AsksYou | Standing::NotStarting => "asks you",
-        Standing::CanGoOn => CAN_GO_ON,
-        Standing::WaitsForClaude => WAITS_FOR_CLAUDE,
+        Standing::CanGoOn => "can go on",
+        Standing::WaitsForClaude => "waits for Claude",
         Standing::Stopped => "cancelled",
         Standing::NotStarted => "rejected",
         other => other.as_str(),
@@ -68,25 +61,11 @@ fn marked(standing: Standing, words: &str) -> String {
     match standing {
         Standing::Finished => format!("{FINISHED} {words}"),
         Standing::WaitsForClaude => words.into(),
-        other => format!("{} {words}", glyphs::standing(other).glyph),
+        other => format!("{} {words}", glyphs::standing(other)),
     }
 }
 
 impl State {
-    /// Whether the card's work asks you something. One that only has no bot
-    /// waits for one, but asks nothing; and whether runs may go on after your
-    /// limit is one question for them all, which no card asks by itself.
-    pub fn asks_you(&self) -> bool {
-        match self {
-            Self::DidntComeIn => true,
-            Self::Run { standing, .. } | Self::Workflow { standing, .. } => matches!(
-                standing,
-                Standing::AsksYou | Standing::NotStarting | Standing::Finished
-            ),
-            _ => false,
-        }
-    }
-
     /// A glyph and words (spec §17.1): `● run #152`, `waits for #61`.
     pub fn words(&self) -> String {
         let of = |what: &str, standing: Standing| match standing {
@@ -107,28 +86,11 @@ impl State {
             }
             Self::NoBot => "assign a bot to start it".into(),
             Self::NoBranch(folder) => {
-                format!("{CANT_START}: {} is on no branch", your_folder(folder))
+                format!("! can't start: {} is on no branch", your_folder(folder))
             }
             Self::ComesIn { after: Some(card) } => format!("● in after #{card}"),
             Self::ComesIn { after: None } => "● comes in…".into(),
             Self::DidntComeIn => "◆ didn't come in".into(),
-        }
-    }
-
-    /// The same in words alone, without a run's or a workflow run's
-    /// number (spec §17.1 "Overview first"): `● working`, `◆ asks you`,
-    /// `■ workflow paused`. The cards it waits for are the work, so they
-    /// stay.
-    pub fn overview(&self) -> String {
-        match self {
-            Self::Run { standing, .. } => marked(*standing, word(*standing)),
-            Self::Workflow { standing, .. } => {
-                marked(*standing, &format!("workflow {}", word(*standing)))
-            }
-            Self::NoBranch(_) => CANT_START.into(),
-            Self::WaitsFor(_) | Self::NoBot | Self::ComesIn { .. } | Self::DidntComeIn => {
-                self.words()
-            }
         }
     }
 }
@@ -244,8 +206,8 @@ pub fn off(c: &BoardColumn) -> Option<String> {
     (!names.is_empty()).then(|| format!("off: {}", names.join(", ")))
 }
 
-/// A comma-separated list, as the CLI and the board's form take labels:
-/// `none` or nothing is an empty one.
+/// A comma-separated list, such as labels: `none` or nothing is an empty
+/// one.
 pub fn list(text: &str) -> Vec<String> {
     if text.trim() == "none" {
         return Vec::new();
@@ -472,7 +434,7 @@ mod tests {
             (ComingNow::Merging { again: false }, "● comes in…"),
             (ComingNow::Checking("cargo test".into()), "● comes in…"),
         ] {
-            let said = state(&coming(now)).map(|state| state.overview());
+            let said = state(&coming(now)).map(|state| state.words());
             assert_eq!(said.as_deref(), Some(words));
         }
     }
@@ -491,30 +453,6 @@ mod tests {
         }
     }
 
-    /// A card without a bot has the shape of what waits for you, but it
-    /// isn't counted with what asks. Nor is one that may go on: one item with
-    /// the lead asks that for all.
-    #[test]
-    fn a_state_asks_you_or_not() {
-        for (state, asks) in [
-            (run(Standing::Working), false),
-            (run(Standing::AsksYou), true),
-            (run(Standing::NotStarting), true),
-            (flow(Standing::AsksYou), true),
-            (run(Standing::Finished), true),
-            (run(Standing::Failed), false),
-            (State::DidntComeIn, true),
-            (State::ComesIn { after: None }, false),
-            (State::NoBranch("/code".into()), false),
-            (State::NoBot, false),
-            (run(Standing::CanGoOn), false),
-            (run(Standing::WaitsForClaude), false),
-            (State::WaitsFor(vec![62]), false),
-        ] {
-            assert_eq!(state.asks_you(), asks, "{state:?}");
-        }
-    }
-
     #[test]
     fn a_card_that_hasnt_started_says_what_it_waits_for() {
         let mut held = card(Some(Standing::OnNoBranch));
@@ -523,7 +461,6 @@ mod tests {
         let state_of = |card: &CardInfo| state(card).expect("a state");
         let words = "! can't start: /code/shop is on no branch";
         assert_eq!(state_of(&held).words(), words);
-        assert_eq!(state_of(&held).overview(), "! can't start");
         held.standing = Some(Standing::WaitsForCards);
         assert_eq!(state_of(&held).words(), "waits for #60, #59");
         held.standing = Some(Standing::NeedsABot);
@@ -535,56 +472,23 @@ mod tests {
     }
 
     #[test]
-    fn a_cards_state_says_which_run_and_in_overview_not() {
-        for (state, words, overview) in [
-            (run(Standing::Working), "● run #152", "● working"),
-            (run(Standing::AsksYou), "◆ run #152 asks you", "◆ asks you"),
-            (
-                run(Standing::NotStarting),
-                "◆ run #152 asks you",
-                "◆ asks you",
-            ),
-            (run(Standing::Queued), "● run #152 queued", "● queued"),
-            (run(Standing::Failed), "× run #152 failed", "× failed"),
-            (
-                run(Standing::Stopped),
-                "○ run #152 cancelled",
-                "○ cancelled",
-            ),
-            (run(Standing::Finished), "◆ run #152 finished", "◆ finished"),
-            (
-                run(Standing::WaitsForClaude),
-                "run #152 waits for Claude",
-                "waits for Claude",
-            ),
-            (
-                run(Standing::CanGoOn),
-                "◆ run #152 can go on",
-                "◆ can go on",
-            ),
-            (
-                flow(Standing::Working),
-                "● workflow run #3",
-                "● workflow working",
-            ),
-            (
-                flow(Standing::AsksYou),
-                "◆ workflow run #3 asks you",
-                "◆ workflow asks you",
-            ),
-            (
-                flow(Standing::Paused),
-                "■ workflow run #3 paused",
-                "■ workflow paused",
-            ),
-            (
-                flow(Standing::Finished),
-                "◆ workflow run #3 finished",
-                "◆ workflow finished",
-            ),
+    fn a_cards_state_says_which_run() {
+        for (state, words) in [
+            (run(Standing::Working), "● run #152"),
+            (run(Standing::AsksYou), "◆ run #152 asks you"),
+            (run(Standing::NotStarting), "◆ run #152 asks you"),
+            (run(Standing::Queued), "● run #152 queued"),
+            (run(Standing::Failed), "× run #152 failed"),
+            (run(Standing::Stopped), "○ run #152 cancelled"),
+            (run(Standing::Finished), "◆ run #152 finished"),
+            (run(Standing::WaitsForClaude), "run #152 waits for Claude"),
+            (run(Standing::CanGoOn), "◆ run #152 can go on"),
+            (flow(Standing::Working), "● workflow run #3"),
+            (flow(Standing::AsksYou), "◆ workflow run #3 asks you"),
+            (flow(Standing::Paused), "■ workflow run #3 paused"),
+            (flow(Standing::Finished), "◆ workflow run #3 finished"),
         ] {
             assert_eq!(state.words(), words);
-            assert_eq!(state.overview(), overview);
         }
     }
 
@@ -631,7 +535,6 @@ mod tests {
         );
         let older = said(AsksYou, WaitsForClaude, Working);
         assert_eq!(older.words(), "◆ an older run asks you");
-        assert_eq!(older.overview(), "◆ asks you");
     }
 
     #[test]

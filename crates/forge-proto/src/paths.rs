@@ -12,8 +12,11 @@ pub const SOCKET_FILE: &str = "forged.sock";
 /// Locked by the forged that serves the data folder for as long as it runs.
 pub const LOCK_FILE: &str = "forged.lock";
 
-/// The folder in the data folder with the copies you opened in your text
-/// editor. A bot's sandboxed commands reach nothing in there (spec §8.6).
+/// The folder in the data folder with the copies you opened from an older
+/// `forge`, which had screens.
+///
+/// Nothing is put there now, but it may still be there, and a bot's
+/// sandboxed commands reach nothing in it (spec §8.6).
 pub const OPENED_FOLDER: &str = "opened";
 
 pub fn data_dir() -> PathBuf {

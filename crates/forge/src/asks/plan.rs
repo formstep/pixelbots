@@ -1,24 +1,13 @@
 //! A project a bot proposes, and a change it proposes to one, in words
-//! (spec §8.4): the same in the TUI and the CLI. What a yes does is said
-//! from what Forge worked out, never from what the bot wrote.
+//! (spec §8.4). What a yes does is said from what Forge worked out, never
+//! from what the bot wrote.
 
 use super::cards::by_routine;
 use super::{Act, Answer, mark};
 use crate::text::{all_of, clean};
 use forge_proto::{GrantScope, PlanAsk, PlanCard, PlanThen, ProjectChangeAsk};
 
-/// What `ask` is, with who proposes it: `lead proposes the project
-/// csv-export and a new bot`.
-pub fn plan_title(ask: &PlanAsk) -> String {
-    format!(
-        "{} proposes the project {}{}",
-        clean(&ask.by),
-        clean(&ask.project),
-        and_new_bots(ask)
-    )
-}
-
-/// The bots a plan brings, as its title ends: ` and a new bot`, ` and 3 new
+/// The bots a plan brings, after its project: ` and a new bot`, ` and 3 new
 /// bots`; nothing for none.
 fn and_new_bots(ask: &PlanAsk) -> String {
     match ask.new_bots.len() {
@@ -26,15 +15,6 @@ fn and_new_bots(ask: &PlanAsk) -> String {
         1 => " and a new bot".into(),
         more => format!(" and {more} new bots"),
     }
-}
-
-/// The same of a change.
-pub fn change_title(ask: &ProjectChangeAsk) -> String {
-    format!(
-        "{} proposes a change to the project {}",
-        clean(&ask.by),
-        clean(&ask.project)
-    )
 }
 
 pub(super) fn plan_words(ask: &PlanAsk) -> String {
@@ -98,7 +78,7 @@ pub fn before_title(number: usize, card: &PlanCard) -> String {
 /// What a yes to `ask` starts, every bot and card of it, and every routine
 /// it sets off: ``starts developer on cards 1 and 2, triage by the routine
 /// `sort-new` on card 4``.
-pub fn starts_words(ask: &PlanAsk) -> String {
+fn starts_words(ask: &PlanAsk) -> String {
     // Who works, with the numbers of its cards, in the plan's order.
     let mut each: Vec<(String, Vec<String>)> = Vec::new();
     for (at, card) in ask.cards.iter().enumerate() {
@@ -144,7 +124,7 @@ fn on_cards(numbers: &[String]) -> String {
 }
 
 fn once(label: String) -> Answer {
-    Answer::new(&['y', '1'], Act::Answer(GrantScope::Once), label)
+    Answer::new(Act::Answer(GrantScope::Once), label)
 }
 
 /// The answers to a plan: none but no to one that can't be made.
@@ -152,7 +132,7 @@ pub(super) fn plan_answers(ask: &PlanAsk) -> Vec<Answer> {
     let yes = ask.stale.is_none();
     let yes = yes.then(|| once(format!("make it · {}", starts_words(ask))));
     let no = Act::Answer(GrantScope::Deny);
-    let no = Answer::new(&['n'], no, "not this · nothing is made");
+    let no = Answer::new(no, "not this · nothing is made");
     yes.into_iter().chain([no]).collect()
 }
 
@@ -161,7 +141,7 @@ pub(super) fn change_answers(ask: &ProjectChangeAsk) -> Vec<Answer> {
     let yes = ask.stale.is_none();
     let yes = yes.then(|| once("change it · for every run from now on".into()));
     let no = Act::Answer(GrantScope::Deny);
-    let no = Answer::new(&['n'], no, "leave it as it is");
+    let no = Answer::new(no, "leave it as it is");
     yes.into_iter().chain([no]).collect()
 }
 
@@ -213,22 +193,24 @@ mod tests {
             starts_words(&asked),
             "starts developer on cards 1 and 4, qa on card 2, workflow `draft` on card 5"
         );
-        let labels = |ask: &PlanAsk| -> Vec<String> {
+        let given = |ask: &PlanAsk| -> Vec<(Act, String)> {
             let answers = plan_answers(ask).into_iter();
-            answers
-                .map(|a| format!("{} {}", a.key(), a.label))
-                .collect()
+            answers.map(|a| (a.act, a.label.into_owned())).collect()
+        };
+        let yes = |says: &str| (Act::Answer(GrantScope::Once), says.to_string());
+        let no = || {
+            let says = "not this · nothing is made".to_string();
+            (Act::Answer(GrantScope::Deny), says)
         };
         asked.cards.truncate(1);
-        let no = "n not this · nothing is made";
         assert_eq!(
-            labels(&asked),
-            ["y make it · starts developer on card 1", no]
+            given(&asked),
+            [yes("make it · starts developer on card 1"), no()]
         );
         asked.cards[0].then = Backlog;
-        assert_eq!(labels(&asked), ["y make it · starts nothing", no]);
+        assert_eq!(given(&asked), [yes("make it · starts nothing"), no()]);
         asked.stale = Some("there's a project called `csv-export` already".into());
-        assert_eq!(labels(&asked), [no]);
+        assert_eq!(given(&asked), [no()]);
     }
 
     /// A routine starts a bot too, also where none of the cards starts its

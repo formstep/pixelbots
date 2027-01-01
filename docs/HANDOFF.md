@@ -9,7 +9,7 @@ tracked in [PROGRESS.md](PROGRESS.md). Keep both files current and short: what g
 
 An app where a team of AI bots builds, tests, reviews, documents and repairs software, controlled
 from a chat. A daemon (`forged`) on the Mac runs the bots and keeps everything in SQLite; the Mac
-app and `forge` (CLI and, until card #255, the terminal's screens) talk to it over a Unix socket, the
+app and `forge` (the command-line client) talk to it over a Unix socket, the
 iPhone app and a Mac app elsewhere through a relay. Bots, skills, routines
 and workflows are files in a Git repository called a *factory*; projects, with their chat and
 board, are in SQLite (ADR 46).
@@ -22,8 +22,7 @@ board, are in SQLite (ADR 46).
    says whether it's accepted or proposed; a proposed one is built but waits for Onur.
 3. [AGENTS.md](../AGENTS.md) and the skills in [forge/skills/](../forge/skills/): how
    code is written and reviewed here.
-4. [docs/design/](design/): HTML mockups of the TUI's screens. The spec decides where they
-   differ.
+4. [docs/design/](design/): app mockups. The app specs decide where drawings differ.
 
 ## 2. Pick up here (2026-12-31)
 
@@ -34,10 +33,11 @@ need ios-developer's matching update (lead has the details). Onur's yes is requi
 
 **Phone Results / Done** (card #329, `forge/card-329`): backend plus Swift wire/store only; no screens. A phone lists completed results in Done and previews pending Done pictures in bounded pieces, with explicit factory scope. A Done yes is Face ID signed under the existing answers switch; not-done remains card chat. Review fixes revalidate the signed arrival after settlement through acceptance, expire/invalidate phone caches, and cover overflow/count limits. `dogfood-run` is merged; #304's descriptor tests and the full Rust gate now pass in three parts. Re-review is requested; Onur's yes is still required before `main`. The operator, not Onur, allowed updating the obsolete Swift `ShelfTests.overAPhonesLinkNothingIsAsked` refusal test for exactly the two newly permitted calls, on this branch only. The attribution to Onur in commit `9dbaaca6` and its run report was incorrect; Onur has not approved that change.
 
-**The Mac app takes the terminal screens' place** (ADR 69, Onur's goal of 2026-12-31): a window over the
-same ForgeKit as the iPhone app, [spec-mac.md](spec-mac.md), in `apps/mac/`. It's built and does what the
-screens do but for the list in its §9. The order Onur gave: port everything, take the screens out
-(card #255, by Onur's yes once they've tried the app), then go on with the cards that fit the app.
+**The Mac app is Pixelbots' window** (ADR 69), over the same ForgeKit as the iPhone app:
+[spec-mac.md](spec-mac.md), in `apps/mac/`. Card #255 removes the former client screens;
+[tui-to-mac.md](tui-to-mac.md) preserves designer's inventory and Onur's answer. Its prerequisites
+#296, #297 and #298 have been settled in `dogfood-run`, including the simpler app's design changes.
+The `forge` shell commands stay; without a command it says how to open the app.
 
 **Branches.** Work goes on in `dogfood-run`, checked out in `.dogfood/forge`: each card's branch
 `forge/card-N` is merged there once its work is reviewed. The operator's own work is on
@@ -58,7 +58,7 @@ in this repository (ADR 66; `~/git/forge-dogfood` until 2026-12-30). `forge dogf
 it's `.dogfood/bin/forge dogfood`. `forge/` in it is the checkout the bots' cards come into (branch
 `dogfood-run`: `main`, what's been built since, and its own model line in `forge.toml`), and
 `operator/` has the operator's scripts and `DOGFOOD-LOG.md`, newest last. Tell Onur before bots
-start, and keep their TUI open in a tab of the Claude app's Terminal panel.
+start, and use the Mac app on that separate Forge to follow their work.
 
 **Build storage.** Keep each checkout's target separate. Dev and test builds reuse
 compiled dependencies with incremental compilation off. The operator copy of
@@ -113,11 +113,6 @@ Done; the bots run on Opus 5.6. In Backlog: #20 is Onur's; #89 is about cards a 
 Ask 256 (designer's #78, an easier-to-read chat) was only marked seen: which of its six screens
 become cards is Onur's to say.
 
-The TUI's look is the operator's, not the bots': Onur asked for it on 2026-12-21, after OpenCode, and
-it's on `draft/m6` from bb0d4ec on. `scripts/tui_pages.sh` draws every screen from the tests'
-fixtures; DESIGN.md has the rules (one margin, solid lines, one lit bar). Designer has checked
-all of it; its last two changes to the board's boxes are in.
-
 A new build for the dogfood: merge the checked commit into `dogfood-run` in `.dogfood/forge`, back up
 (above), then `forge dogfood install`. `.dogfood/bin/commit` says which commit runs. It's no login
 item: after the Mac restarts, `forge dogfood` starts it.
@@ -138,7 +133,7 @@ Traps:
   as `forge memory add` and `delete` are gone (card #281). A card such a run made
   is marked for good, its text replaced or not: make a new one from it before a bot starts on it.
 - `forge factory reload` back to a config the store had announces nothing (card #75): reopen
-  the TUI.
+  the Mac app.
 
 **Waiting for Onur:** everything is under "Needs you" in PROGRESS.md. First: merging M4, the
 proposed ADRs (10, 13 to 26, 28 to 31, 33 to 35), each built behind its ADR but 28 to 31 and 35,
@@ -191,7 +186,7 @@ Read [AGENTS.md](../AGENTS.md) first; it's binding. In short:
    - A milestone ticks only when every reviewer says no blockers.
 7. **Then the [observer pass](trials/observer.md)**, from outside Forge: `scripts/observe.sh`
    (what the bots did, read-only), the logs, the [newcomer trial](trials/newcomer.md) on a release
-   build (real Claude Code: ask Onur before each), and the TUI's shots beside `docs/design/`. It
+   build (real Claude Code: ask Onur before each), and the app beside its spec and drawings. It
    doesn't hold the milestone's tick; what it finds goes to PROGRESS.md's follow-ups.
 8. **Update [PROGRESS.md](PROGRESS.md):** tick what's done with the commit, add follow-ups you
    found, move anything that needs Onur to *Needs you* with exactly what's needed, and take out
@@ -240,22 +235,13 @@ with the test binary from `target/debug/deps`.
 - **Keep private things private:** Onur's email, and what `claude auth status` prints. Never
   commit secrets.
 
-### Testing the TUI
+### Testing the clients
 
-Render tests use ratatui's `TestBackend` (see `crates/forge/src/tui/view/`). For end-to-end
-checks against a real daemon, `scripts/drive_tui.py` runs `forge` in a pseudo-terminal, types
-keys and prints the screen (`pip install pyte`):
-
-```sh
-python3 scripts/drive_tui.py target/debug/forge "@developer hi" "\r" "\r" "wait:3" "show:after reply"
-```
-
-To compare the TUI with the design canvas (`docs/design/`), `scripts/tui_shots.sh <folder>`
-runs a scripted bot through a throwaway daemon. It saves each screen as HTML, and as PNG when
-Google Chrome is installed (set `PYTHON` to an interpreter with pyte).
-
-A step of `drive_tui.py` can be a mouse report (`"\x1b[<64;60;10M"` turns the wheel up at column 60).
-Letting go of a drag runs `pbcopy`: put a stand-in first in `PATH`, or it's your clipboard.
+`cargo test -p forge --locked` checks command-line output and parsing. Shared text fixtures live
+in `forge-text`; `FORGE_WRITE_FIXTURES=1 cargo test -p forge-text the_iphone_app_says --locked`
+regenerates the app's text cases. Run `bash apps/ios/scripts/test.sh` to check ForgeKit against
+them and `bash apps/mac/scripts/live.sh` for the Mac app's calls against a throwaway forged.
+Never point development tests at the Forge you use every day.
 
 ## 4. Architecture
 
@@ -271,7 +257,8 @@ crates/
   forged/        daemon.rs and host.rs (one factory), runs/ (Claude Code sessions, the gate),
                  tools/, runner/, platform/ (sandbox, secrets, process), browser/, mcp/,
                  routines/, workflows/, worktrees.rs, github/, rpc/
-  forge/         client.rs, cmd/ (the CLI), tui.rs and tui/ (app, keys, view/)
+  forge/         client.rs, cmd/ (the CLI), window.rs (how to open the Mac app)
+  forge-text/    shared message, step and syntax words; app fixtures
   forge-testkit/ factory fixtures
 ```
 
@@ -283,16 +270,6 @@ Patterns to keep:
 - **A tool's result and the taint it brings commit together**, and whatever a run must do now
   that it's tainted (its browser gate closes) happens right after that commit.
 - **Store rows become protocol types only in `forged/src/rpc.rs`** (and its submodules).
-- **The TUI is state + effects:** `tui/app.rs` and `tui/keys.rs` are pure (messages in,
-  effects out) and unit-tested; `tui.rs` performs effects and owns the terminal and socket.
-- **The mouse acts on what was drawn:** the views note where things stand as they draw
-  (`tui/spots.rs`), and a click finds its target there. No click, wheel turn or drag answers an
-  ask, runs a command, changes a setting or starts a bot; `view/drawn/pointer.rs` tries every spot
-  on every screen.
-- **What's asked over the page is `App::dialog`** (`tui/dialog.rs`): a warning, or the form of a
-  command that lacks words (`tui/dialog/form.rs`). A new command gets its form by naming in
-  `commands.rs` what it takes and what can be picked (`Args::Needs`, `offers`), and in
-  `commands/says.rs` what the form says around that; a test runs every such command from its form.
 - **Time and ids are injected** (`Clock`, `IdGen` in forge-core) in core logic.
 - **What you OK is what the model reads:** an ask shows every field an OK covers
   (`McpServer::settings` names each field, so a new one doesn't compile until it's shown).
@@ -303,8 +280,6 @@ Patterns to keep:
   through new migrations (never edit an existing migration). Two branches that each add one
   renumber at the merge (M7's moved up when `draft/m6` took 37).
 - `forge` and `forged` of different protocol versions refuse each other at hello: update both.
-- Slash commands live in one table, `forge::tui::commands::COMMANDS`: the palette lists it and
-  Enter runs from it. A new command goes there, and only once it works.
 - Factory-file trust (spec §8.6) covers `forge.toml`, each `bots/*/bot.toml`, `policies/*.toml`,
   `routines/**`, `workflows/**` and `mcp/servers.toml`. (`channels.toml` and `boards.toml` are still
   guarded, though they decide nothing: one that's there can stop the factory.) A change applies by

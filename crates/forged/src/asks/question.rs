@@ -22,7 +22,7 @@ pub fn asked(what: &str, id: i64, choices: usize) -> String {
         n => format!("`forge approval answer {id} --choice 1` (to {n}) or "),
     };
     format!(
-        "{what}. It waits for your answer: in the TUI, or `forge approval show {id}`, then \
+        "{what}. It waits for your answer: in the Mac app, or `forge approval show {id}`, then \
          {pick}`forge approval answer {id} \"your words\"`."
     )
 }
@@ -57,7 +57,7 @@ mod tests {
             what, "designer asks you about \"which mock'. You answered: 'A\"",
             "its words don't end their quotes"
         );
-        let how = "It waits for your answer: in the TUI, or `forge approval show 8`, then";
+        let how = "It waits for your answer: in the Mac app, or `forge approval show 8`, then";
         let words = "`forge approval answer 8 \"your words\"`.";
         assert_eq!(asked("w", 8, 0), format!("w. {how} {words}"));
         let one = "`forge approval answer 8 --choice 1`";

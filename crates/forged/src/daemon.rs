@@ -129,7 +129,7 @@ pub struct Daemon {
     pub worktree_turns: crate::worktrees::Turns,
     /// The factories' MCP servers that are running (spec §11).
     pub mcp: forge_mcp::Supervisor,
-    /// MCP sign-ins under way (`/connect`).
+    /// MCP sign-ins under way.
     pub sign_ins: crate::mcp::SignIns,
     /// The phones paired with this Mac, and pairing one.
     pub phones: crate::phone::Phones,

@@ -26,8 +26,8 @@ pub fn ended_since(conn: &Connection, since_ms: i64) -> Result<Vec<Run>> {
 ///
 /// The same work is a card's, a routine's, or what's asked for in one
 /// chat (ADR 41). The lead's unasked runs are nobody's work: none is told
-/// of here, nor is one another try. The TUI's factory page has the same
-/// rule: both are tested against `forge_testkit::overview::TRIES`.
+/// of here, nor is one another try. `forge_testkit::overview::TRIES` has
+/// each case.
 pub fn failed_since(conn: &Connection, since_ms: i64) -> Result<Vec<Run>> {
     let (failed_unasked, newer_unasked) = (unasked("failed"), unasked("newer"));
     let mut st = conn.prepare_cached(&format!(

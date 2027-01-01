@@ -247,7 +247,7 @@ impl Browser {
     ) -> Result<Self, String> {
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let chrome = chrome::find(cfg.chrome.as_deref(), home.as_deref()).ok_or(
-            "no Chrome was found. Install Google Chrome; `/doctor` says which one Forge uses.",
+            "no Chrome was found. Install Google Chrome; `forge doctor` says which one Forge uses.",
         )?;
         let profile = profile.to_path_buf();
         let fresh = profile.clone();

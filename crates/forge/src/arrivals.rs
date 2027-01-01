@@ -1,26 +1,16 @@
 //! A finished card's work on its way into your branch, in words (spec
-//! §10.1), the same in the TUI and the CLI: what Forge does with it, that
-//! it's in, or why it isn't, and what became of your own files.
+//! §10.1): what Forge does with it, why it didn't come in, and what's to
+//! know of your own files before it does.
 //!
 //! None of it holds what a program printed or a list of files: whoever shows
 //! those ([`beside`]) sets them apart, so they never pass for Forge's words.
 
 use crate::asks::code;
 use crate::text::{all_of, clean, one_line, tilde_home};
-use forge_proto::{
-    CameIn, CardComing, CardNews, ComesIn, ComingNow, DidntComeIn, NotInWhy, Trouble, YourFiles,
-};
+use forge_proto::{CardComing, ComesIn, ComingNow, DidntComeIn, NotInWhy, Trouble, YourFiles};
 
-/// The state of a card whose work is in, before the time it came.
-pub const CAME_IN: &str = "✓ done";
-/// The state of one whose work isn't.
-pub const DIDNT_COME_IN: &str = "! didn't come in";
-/// The state of one whose run left work that can't be committed.
-pub const NOT_COMMITTED: &str = "! not committed";
-/// The state of one in Ready whose copy can't be made.
-pub const CANT_START: &str = "! can't start";
 /// What to do about a file of yours in the way.
-pub const COMMIT_OR_STASH: &str = "Until you commit or stash them, `y` brings nothing in.";
+pub const COMMIT_OR_STASH: &str = "Until you commit or stash them, a yes brings nothing in.";
 
 /// What Forge does with a card's work now: its state, and the rest, with
 /// each bot as it's `shown_as` there.
@@ -65,36 +55,6 @@ pub fn untouched(coming: &CardComing) -> String {
             format!("{onto} is as it was")
         }
     }
-}
-
-/// What there's to know of a card's work that's in: what it passed, and what
-/// became of your files.
-pub fn came_in(came: &CameIn) -> Vec<String> {
-    let onto = one_line(&came.onto);
-    let passed = match came.checks.as_slice() {
-        [] if came.merge.is_none() => format!("{onto} had it already"),
-        [] => "not tested".into(),
-        checks => format!("{} passed", named(checks)),
-    };
-    let folder = your_folder(&came.folder);
-    let yours = match &came.files {
-        YourFiles::Along => format!("your files in {folder} have it"),
-        YourFiles::OnBranch(branch) => {
-            format!("{folder} is on {}, as it was", one_line(branch))
-        }
-        YourFiles::OnNone => format!("{folder} is on no branch, as it was"),
-        YourFiles::Behind(_) => {
-            format!("your files in {folder} don't have it yet: `git status` there shows why")
-        }
-    };
-    vec![passed, yours]
-}
-
-/// Why a card's work isn't in, and what it did to your files.
-pub fn didnt_come_in(missed: &DidntComeIn) -> Vec<String> {
-    let mut facts = vec![why(missed)];
-    facts.extend(left_as_it_was(missed).then(|| "nothing of yours has changed".into()));
-    facts
 }
 
 /// `conflicts with main`, `` `cargo test` failed again ``.
@@ -209,31 +169,15 @@ pub enum Beside {
     Printed(Vec<String>),
 }
 
-/// What there is to show under `news`, cleaned; nothing for most.
-pub fn beside_news(news: &CardNews) -> Option<Beside> {
-    match news {
-        CardNews::CameIn(came) => match &came.files {
-            YourFiles::Behind(why) => printed(why),
-            _ => None,
-        },
-        CardNews::DidntComeIn(missed) => match &missed.why {
-            NotInWhy::InTheWay { files } => named_files(files),
-            _ => beside(missed),
-        },
-        CardNews::NotCommitted { .. } => None,
-    }
-}
-
-fn named_files(files: &[String]) -> Option<Beside> {
-    let files: Vec<String> = files.iter().map(|file| one_line(file)).collect();
-    (!files.is_empty()).then_some(Beside::Files(files))
-}
-
-/// The same for work that didn't come in, where you're asked again: that
-/// names the files in the way as they are now ([`in_the_way`]).
+/// What there is to show, cleaned, under why it didn't come in, where you're
+/// asked again. The ask itself names the files in the way, as they are now
+/// ([`in_the_way`]).
 pub fn beside(missed: &DidntComeIn) -> Option<Beside> {
     match &missed.why {
-        NotInWhy::Conflicts { files } => named_files(files),
+        NotInWhy::Conflicts { files } => {
+            let files: Vec<String> = files.iter().map(|file| one_line(file)).collect();
+            (!files.is_empty()).then_some(Beside::Files(files))
+        }
         NotInWhy::Check { printed: said, .. } => printed(said),
         NotInWhy::Other(trouble) => trouble.printed.as_deref().and_then(printed),
         NotInWhy::InTheWay { .. } | NotInWhy::Gone | NotInWhy::Unlinked => None,
@@ -323,47 +267,6 @@ mod tests {
         assert_eq!(here(YourFiles::OnBranch("fix".into())), "main is as it was");
     }
 
-    #[test]
-    fn whats_in_says_what_it_passed_and_what_became_of_your_files() {
-        let came = CameIn {
-            onto: "main".into(),
-            merge: Some("3f6f845".into()),
-            checks: vec!["cargo test".into(), "cargo clippy".into()],
-            folder: "/code/shop".into(),
-            files: YourFiles::Along,
-        };
-        assert_eq!(
-            came_in(&came),
-            [
-                "`cargo test` and `cargo clippy` passed",
-                "your files in /code/shop have it"
-            ]
-        );
-        let untested = CameIn {
-            checks: Vec::new(),
-            files: YourFiles::OnBranch("fix-login".into()),
-            ..came.clone()
-        };
-        assert_eq!(
-            came_in(&untested),
-            ["not tested", "/code/shop is on fix-login, as it was"]
-        );
-        // What Git said about it isn't in Forge's words.
-        let behind = CameIn {
-            merge: None,
-            checks: Vec::new(),
-            files: YourFiles::Behind("fatal: ✓ done".into()),
-            ..came
-        };
-        let says = came_in(&behind);
-        assert_eq!(says[0], "main had it already");
-        assert!(!says[1].contains("fatal"), "{says:?}");
-        assert_eq!(
-            beside_news(&CardNews::CameIn(behind)),
-            Some(Beside::Printed(vec!["fatal: ✓ done".into()]))
-        );
-    }
-
     fn missed(why: NotInWhy, again: bool) -> DidntComeIn {
         DidntComeIn {
             onto: "main".into(),
@@ -376,20 +279,15 @@ mod tests {
 
     /// Where you're asked again the ask names them itself.
     #[test]
-    fn files_in_the_way_are_named_under_the_news_alone() {
+    fn files_in_the_way_arent_named_with_why_it_didnt_come_in() {
         for (files, says) in [
-            (vec!["a\u{1b}[2J.rs"], "a file you changed is in the way"),
+            (vec!["a.rs"], "a file you changed is in the way"),
             (vec!["a.rs", "b.rs"], "files you changed are in the way"),
         ] {
             let files: Vec<String> = files.into_iter().map(String::from).collect();
             let not = missed(NotInWhy::InTheWay { files }, false);
-            assert_eq!(didnt_come_in(&not)[0], says);
+            assert_eq!(why(&not), says);
             assert_eq!(beside(&not), None);
-            let shown = beside_news(&CardNews::DidntComeIn(not));
-            let Some(Beside::Files(files)) = shown else {
-                panic!("{shown:?}");
-            };
-            assert_eq!(files[0], "a.rs");
         }
     }
 
@@ -406,7 +304,7 @@ mod tests {
         let conflicts = || NotInWhy::Conflicts {
             files: vec!["src/orders.rs".into()],
         };
-        for (why, again, says) in [
+        for (because, again, says) in [
             (conflicts(), false, "conflicts with main"),
             (conflicts(), true, "conflicts with main again"),
             (failed(None), false, "`cargo test` failed"),
@@ -422,8 +320,7 @@ mod tests {
                 "`cargo test` took longer than 1 second",
             ),
         ] {
-            let facts = didnt_come_in(&missed(why, again));
-            assert_eq!(facts, [says, "nothing of yours has changed"]);
+            assert_eq!(why(&missed(because, again)), says);
         }
         let printed = Beside::Printed(vec!["one".into(), String::new(), "two".into()]);
         assert_eq!(beside(&missed(failed(None), false)), Some(printed));
@@ -453,7 +350,6 @@ mod tests {
         assert_eq!(reason(&still), Some((says, Some("Try again.".into()))));
         let moved = missed(trouble(true), false);
         assert_eq!(at(&moved), "It didn't come in at 14:12.");
-        assert_eq!(didnt_come_in(&moved), ["Git refused to merge it"]);
         let twice = missed(failed(None), true);
         assert_eq!(
             at(&twice),

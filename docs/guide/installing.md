@@ -60,11 +60,11 @@ A new build may change how Forge's database is laid out. It does that the first 
 each factory, after copying the database as it was to `backups/before-schema-<n>.db` in that
 factory's folder (see [where Forge keeps things](trouble.md#where-forge-keeps-things)).
 
-Until the new forged runs, `forge status`, `forge doctor` and the TUI's footer say that another
-build does. `forge daemon install` starts the one that belongs to your `forge`.
+Until the new forged runs, `forge status` and `forge doctor` say that another build does.
+`forge daemon install` starts the one that belongs to your `forge`.
 
-A TUI that's open meanwhile goes on with the new forged. If the two no longer understand each other,
-its footer says that another version runs: `/quit`, then open `forge` again.
+The app reconnects to the new forged. If their protocol versions no longer agree, rebuild the app
+with the same checkout as the daemon and open it again.
 
 ## Go back
 

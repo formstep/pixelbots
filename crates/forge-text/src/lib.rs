@@ -1,9 +1,11 @@
 //! How names, card numbers, code and Markdown are read in messages
-//! (spec §6.2, ADR 33). Who a name calls and how text is drawn belong to the
-//! callers.
+//! (spec §6.2, ADR 33), and what a bot's step did in words. Who a name calls
+//! and how text is drawn belong to the callers.
 
 pub mod code;
 pub mod markup;
+pub mod steps;
+pub mod syntax;
 
 use std::ops::Range;
 

@@ -23,26 +23,22 @@ their `permissions.env` names from your login environment, never one that looks 
 
 ## Answer an ask
 
-A run that needs your answer waits (`waiting: permission`). Its ask appears where it works, on
-its card or in the chat, and in Waiting (`◆ waiting` at the left, or `^o` from anywhere). There one
-ask is open and takes your keys, and every other is a row that says what it asks; `↑/↓` opens
-another. On a project's board a card that asks has a `◆`, and `⏎` goes into its ask. It shows
-the exact command or file, the bot's reason, and the rule that `always` would keep:
+A run that needs your answer waits (`waiting: permission`). Open Waiting in the Mac app's sidebar,
+or open the card where it works. The ask shows the exact command or file, the bot's reason,
+and the rule that a kept answer would write.
 
-| Key | Answer | What it does |
-|---|---|---|
-| `1` | once | allows this one call |
-| `2` or `y` | this run | allows it until this run ends |
-| `3` | this Mac | keeps the rule for this bot on your Mac only, in `local.toml` |
-| `4` | the team | allows it for this run, and proposes the rule for the bot's `bot.toml` |
-| `n`, then `⏎` | deny | refuses it; the bot is told and goes on. Before `⏎` you can write why, or what to do instead |
-| `e` | | edit the command first; the edit is checked again |
+| Answer | What it does |
+|---|---|
+| once | allows this one call |
+| this run | allows it until this run ends |
+| this Mac | keeps the rule for this bot on your Mac only, in `local.toml` |
+| the team | allows it for this run, and proposes the rule for the bot's `bot.toml` |
+| deny | refuses it; the bot is told and goes on. You can write why, or what to do instead |
+| edit command | changes the command first; the edit is checked again |
 
-What you write after `n` goes to the bot with your no, and nowhere else. `esc` goes back to the ask and
-keeps your words for the next `n`. If the ask goes while you write, nothing is sent, and once you
-leave, a line where it stood holds what you wrote. Wherever that isn't in view, the rule over the
-prompt says where it is: `your words are on #80`. If Forge's background service goes away before it
-answers, your no may have arrived or not, and Forge says so.
+Use the menu beside the first answer for the other scopes. Your words with a no go to the bot,
+and nowhere else. If Forge's background service goes away before it answers, your no may have
+arrived or not; check the ask before trying again.
 
 An ask to edit a card shows each field as it would be and as it is. An ask that starts work
 shows the whole card and every bot it starts, on which card. If the card changes while the ask
@@ -63,16 +59,16 @@ forge approval resolve 32 once --command "cargo test -p shop"
 forge approval resolve 33 deny --say "use edit_file"
 ```
 
-With `--say`, or your words after `n`, the bot reads why you said no, or what to do instead, in place of being told only
+With `--say`, or your words with a no in the app, the bot reads why you said no, or what to do instead, in place of being told only
 that nothing ran: `The person said no: use edit_file`. The chat's line about your answer says it
 too. It goes with a no only, and takes at most 4,000 characters; a secret in it is hidden.
 
 ## Answer a bot's question
 
 A bot can ask you something it needs from you before it goes on, with up to four choices. Its run
-waits until you answer. Press a choice's number, or `e` to answer in your own words and `⏎` to send
-them; `y` and `n` do nothing there. If `!` says that the run read content from outside, the question
-may come from that content: don't answer with a secret. From a shell:
+waits until you answer. Choose an answer in the app, or write your own words in its field.
+If the warning says that the run read content from outside, the question may come from that
+content: don't answer with a secret. From a shell:
 
 ```sh
 forge approval show 34
@@ -91,9 +87,9 @@ A card whose bot has finished asks too, whether it's done: see
 Whether a new factory's lead may read your code is asked once, by Forge: see
 [bots.md](bots.md#your-first-conversation).
 
-A project the lead proposes, or a change to one, is an ask you answer with `y` or `n`: there's no rule to
-keep. What you see is all that's made, so read a long one to its end with `pgup` and `pgdn`; `y` waits
-until then. If it can't be made any more, it says why and takes only `n`. See
+A project the lead proposes, or a change to one, is an ask you accept or refuse: there's no rule to
+keep. What you see is all that's made, so read a long one to its end before accepting it.
+If it can't be made any more, it says why and you can only refuse it. See
 [connections.md](connections.md#projects).
 
 A bot the lead proposes, or new instructions for one, is answered in the same way. What the new bot
@@ -141,7 +137,7 @@ forge git restore 7
 ```
 
 `restore` first saves what's there now as another snapshot, so a restore can be undone the
-same way. In the TUI, `/git restore 7` does the same.
+same way. In the Mac app, `/put-back` opens the snapshots.
 
 Some git commands lose what no snapshot can bring back, so bots can't run them at all:
 `git clean -x` (it deletes ignored files such as `.env`), pruning fetches, `reflog expire`,

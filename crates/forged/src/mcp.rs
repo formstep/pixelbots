@@ -1,5 +1,5 @@
 //! The factories' MCP servers, as forged runs them (spec §11): how each is
-//! reached, from `mcp/servers.toml` and what `/connect` kept on this Mac,
+//! reached, from `mcp/servers.toml` and what connecting it kept on this Mac,
 //! and its tools, as listed and kept with their hashes.
 
 mod kept;
@@ -33,11 +33,11 @@ use tokio_util::sync::CancellationToken;
 /// Why a server couldn't be used or connected.
 #[derive(Debug, thiserror::Error)]
 pub enum ServerError {
-    #[error("`{0}` isn't connected on this Mac: `/connect {0}`")]
+    #[error("`{0}` isn't connected on this Mac: `forge mcp connect {0}`")]
     NotConnected(Slug),
     #[error(
         "`{server}` was connected for `{was}`, and mcp/servers.toml now says otherwise: \
-         `/connect {server}` again"
+         `forge mcp connect {server}` again"
     )]
     Moved { server: Slug, was: String },
     #[error("`{0}` needs nothing to connect: it lets Forge in as it is")]
@@ -98,7 +98,7 @@ pub fn instance(host: &FactoryHost, server: &McpServer, run: Option<&str>) -> In
     }
 }
 
-/// What `/connect` keeps for `server`, if it's still where it was.
+/// What connecting keeps for `server`, if it's still where it was.
 fn given(daemon: &Daemon, host: &FactoryHost, server: &McpServer) -> Result<Given, ServerError> {
     let account = kept::account(&host.id, server);
     match kept::read(&daemon.cfg.secrets, &account, server)
@@ -115,9 +115,9 @@ fn given(daemon: &Daemon, host: &FactoryHost, server: &McpServer) -> Result<Give
 
 /// How forged reaches `server`. A local one gets the basic variables of
 /// your login environment, the ones its entry lists and the ones
-/// `/connect` kept for it, nothing else, and starts in a folder of
+/// [`connect`] kept for it, nothing else, and starts in a folder of
 /// Forge's, not a project's. A remote one is sent the token or sign-in
-/// `/connect` kept.
+/// [`connect`] kept.
 pub async fn transport(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -283,7 +283,7 @@ pub fn reach(server: &McpServer) -> String {
     }
 }
 
-/// What `/connect` gives `server`.
+/// What [`connect`] gives `server`.
 pub fn connects(server: &McpServer) -> McpConnect {
     match &server.reach {
         Reach::Command { secrets, .. } if secrets.is_empty() => McpConnect::Nothing,
@@ -301,7 +301,7 @@ pub fn connected(daemon: &Daemon, host: &FactoryHost, server: &McpServer) -> boo
     !server.connects() || given(daemon, host, server).is_ok()
 }
 
-/// `/connect`: keep what `server` needs on this Mac, bound to where it is,
+/// Keep what `server` needs on this Mac, bound to where it is,
 /// and start it again with it. `values` holds `token` for a token, or each
 /// variable a local server gets. A sign-in starts in the background; its
 /// page is returned, to open in your browser.
@@ -413,7 +413,7 @@ async fn connected_now(daemon: &Daemon, host: &FactoryHost, server: &McpServer) 
     journal(daemon, host, server, "mcp.connected").await;
 }
 
-/// `/disconnect`: give up a sign-in to `server` under way, forget what this
+/// Give up a sign-in to `server` under way, forget what this
 /// Mac keeps for it, and stop it. What a call read before it starts nothing
 /// (see [`forge_mcp::Fence`]), and no sign-in or refresh still on its way
 /// is kept after it (see [`Keeping`]).

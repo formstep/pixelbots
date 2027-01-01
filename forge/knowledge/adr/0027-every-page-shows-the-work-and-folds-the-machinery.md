@@ -1,5 +1,8 @@
 # 27. Every page shows the work, and folds the machinery behind one key
 
+Archive note (card #255): the terminal drawings named below are preserved at commit `5316268a`.
+Read one with `git show 5316268a:docs/design/terminal-after-review-screens.md`. The decision's text is unchanged.
+
 Date: 2026-12-19 · Status: accepted (Onur, 2026-12-19, "do recommended": Settings reads only
 what the daemon reports, the insights page stays after 1.0, the `git` tab hides until Git is
 built)

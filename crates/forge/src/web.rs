@@ -1,5 +1,5 @@
 //! Opening a web page in your browser: an MCP server's sign-in page, for
-//! `/connect` and `forge mcp connect`.
+//! `forge mcp connect`.
 
 use std::process::{Command, Stdio};
 

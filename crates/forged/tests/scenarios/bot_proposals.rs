@@ -638,7 +638,7 @@ async fn a_plan_without_new_bots_writes_no_file() {
     assert_eq!(on_disk(&d), before);
 }
 
-/// What `/new-bot` goes by.
+/// What the apps go by to ask for a new one.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_list_of_bots_says_who_may_propose_one() {
     let d = Daemon::start_with([], lead).await;

@@ -1,5 +1,4 @@
-//! Where a card's work is, in words (spec §7.1), the same in the TUI and
-//! the CLI.
+//! Where a card's work is, in words (spec §7.1).
 //!
 //! First how its copy will differ from any other, then its branch and how
 //! much that changed, then the commit it came in as; or why it's done in
@@ -24,21 +23,6 @@ pub fn facts(card: &CardInfo, works: &CardWorks) -> Vec<String> {
             one_line(&tilde_home(folder)),
             one_line(why)
         )],
-    }
-}
-
-/// The facts on `card` while you're asked whether it's done: how to try
-/// what's in its copy, and what was brought along for that.
-pub fn to_try(card: &CardInfo, works: &CardWorks) -> Vec<String> {
-    match works {
-        CardWorks::Copy(copy) if copy.folder.is_some() && !copy.is_in => {
-            let there = vec![
-                one_line(&copy.branch),
-                format!("`cd \"$(forge card folder {})\"`", card.number),
-            ];
-            there.into_iter().chain(with(&copy.brings)).collect()
-        }
-        _ => facts(card, works),
     }
 }
 
@@ -315,8 +299,8 @@ mod tests {
         assert!(facts(&card(CardColumn::Done, None), &checkout).is_empty());
     }
 
-    /// Before it starts, and while you're asked whether it's done, a card
-    /// says what's different about its copy, not what's so for all.
+    /// Before it starts a card says what's different about its copy, not
+    /// what's so for all.
     #[test]
     fn a_card_says_what_its_copy_lacks_of_yours_and_what_was_brought_along() {
         let ready = card(CardColumn::Ready, None);
@@ -345,24 +329,6 @@ mod tests {
             });
             assert_eq!(facts(&ready, &works).join(" · "), expected);
         }
-        let ended = card(CardColumn::InProgress, Some(RunStatus::Completed));
-        assert_eq!(
-            to_try(&ended, &CardWorks::Copy(copy())).join(" · "),
-            "forge/card-80 · `cd \"$(forge card folder 80)\"`"
-        );
-        let brought = CardWorks::Copy(CardCopy {
-            brings: vec![".env".into()],
-            ..copy()
-        });
-        assert_eq!(
-            to_try(&ended, &brought).join(" · "),
-            "forge/card-80 · `cd \"$(forge card folder 80)\"` · with .env"
-        );
-        let gone = CardWorks::Copy(CardCopy {
-            folder: None,
-            ..copy()
-        });
-        assert_eq!(to_try(&ended, &gone), facts(&ended, &gone), "no `cd` to it");
     }
 
     #[test]

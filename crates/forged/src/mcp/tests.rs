@@ -1,4 +1,4 @@
-//! How forged reaches a server: with what `/connect` kept for it, of the
+//! How forged reaches a server: with what connecting kept for it, of the
 //! kind its entry says, or not at all.
 
 use super::*;
@@ -71,7 +71,7 @@ async fn a_local_server_gets_each_variable_its_entry_lists_or_doesnt_start() {
         launch.env.iter().map(|(k, _)| k).collect::<Vec<_>>()
     );
 
-    // Its entry now lists one `/connect` wasn't given.
+    // Its entry now lists one that wasn't given when it was connected.
     let two = local(&["TRACKER_TOKEN", "TRACKER_ORG"]);
     refused(&daemon, &host, &two, "a variable missing").await;
 

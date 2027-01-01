@@ -1,9 +1,8 @@
-//! What the factory page and the lead's overview say alike (ADR 41, ADR 48).
+//! What the lead's overview is held to (ADR 41, ADR 48).
 //!
 //! That's which failed run needs a look, and which sentence of a reply tells
-//! what came of it. The TUI and forged each say the first by themselves,
-//! since neither can see the other's code, and each is tested against these.
-//! The second forge-text says for both, and the iPhone app by itself.
+//! what came of it. The second forge-text says for forged, and the apps by
+//! themselves, each tested against these.
 
 /// How long a failed run is looked at.
 pub const LOOKED_AT_MS: i64 = 72 * 3_600_000;
@@ -135,8 +134,7 @@ pub const TRIES: &[(Try, Try, bool)] = &[
 ];
 
 /// A reply, and its first sentence, without its marks but for `~~`.
-/// forge-text, which the terminal and forged ask, and the iPhone app are both
-/// held to these.
+/// forge-text, which forged asks, and the apps are both held to these.
 ///
 /// - A sentence ends at a stop before a blank and what may start another, or
 ///   where its paragraph, list item or quote does. A line's end is a blank.

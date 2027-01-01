@@ -26,7 +26,7 @@ iPhone app ──WebSocket──▶ Forge Relay ◀──WebSocket── forged 
 
 Mac and phone each connect out to the relay. Inside those two connections they make one TLS 1.3
 connection with each other, which the relay carries as bytes it can't read. Over it the phone speaks
-the protocol the TUI speaks, cut down to a list of methods.
+the Mac's JSON-RPC protocol, cut down to a list of methods.
 
 | Part | Where | What it does |
 |---|---|---|
@@ -1119,14 +1119,14 @@ the version's before. `phone/compat.rs` doesn't exist yet. Points 1, 2 and 5 bel
 first step that serves a phone, 3 and 4 from I12 on.
 
 **How 12 months are kept,** from I12 on. Today a forged serves the last few protocol versions at most
-(`MIN_PROTOCOL_VERSION` to `PROTOCOL_VERSION`), which works because the TUI ships with it. An app
-doesn't, so:
+(`MIN_PROTOCOL_VERSION` to `PROTOCOL_VERSION`); the CLI ships with it. A paired app may be
+updated separately, so:
 
 1. **The phone surface is frozen within a version:** the params and results of the methods of
    [§5.4](#54-what-a-phone-may-call), the `event` and `run.delta` notifications, every shape inside
    them (an ask, a message, a run, a card), and the error codes. A field or a kind may be added;
    none is removed, renamed or given another meaning. These are `forge-proto`'s own types, which the
-   TUI shares, so from the first release that serves phones the rule binds them, also when
+   CLI shares, so from the first release that serves phones the rule binds them, also when
    `PROTOCOL_VERSION` rises for the Mac's clients.
 2. **Fixtures prove it.** `crates/forge-proto/tests/phone/v1/` holds one recorded params and one
    result for each method of the list, one of each event kind a phone is sent, one ask of each
@@ -1148,12 +1148,12 @@ doesn't, so:
 
 `PROTOCOL_VERSION` stays the affair of the Mac's clients, and a phone never sends or sees it. It
 and `MIN_PROTOCOL_VERSION` went to 33 with asks of kind `question` ([§7](#7-ask_you)), which an
-older TUI can't read. How a run, a bot and a card stands (`standing`) made `PROTOCOL_VERSION` 34, and
+older client can't read. How a run, a bot and a card stands (`standing`) made `PROTOCOL_VERSION` 34, and
 whether a tainted run wrote a card (`tainted`) 35. Two things made it 36: `phone.pair.*`,
 `phone.status` and `phone.remove`, which an older forged doesn't know, and how the ask a message is
 about ended (`ended`, on the message in `channel.history` and in the ask's own last event). The setting for
 how many bots work at once made it 37. Both went to 38 with asks of kind `plan` and `project_change`,
-which an older TUI can't read. `phone.set` made `PROTOCOL_VERSION` 42, and asks of kind `read_code` made
+which an older client can't read. `phone.set` made `PROTOCOL_VERSION` 42, and asks of kind `read_code` made
 both 44; what made those between is said beside it. A phone gets `ended` too, and one that doesn't know
 it reads the message as before.
 
@@ -1194,9 +1194,9 @@ pause is durable, applies to every run-start path, and never discards a message 
 **Limits on params:**
 
 - `channel.post`: the text as on the Mac (100,000 characters) and up to 4 pictures
-  ([§8.3](#83-on-messages)). Text that starts with `/` or `!` is text. Slash commands and the `!`
-  shell are the TUI's own, `rpc/chat.rs` gives such text no meaning today, and a test keeps it so
-  for a phone. A line that begins with `:model` isn't text: it chooses what a bot or the factory
+  ([§8.3](#83-on-messages)). Text that starts with `/` or `!` is text: `rpc/chat.rs` gives it
+  no command meaning, and a test keeps it so for a phone. App slash commands are handled locally;
+  Forge has no shell prompt. A line that begins with `:model` isn't text: it chooses what a bot or the factory
   runs with. From a phone it's `FORBIDDEN`, "a phone can't choose a model; do that on the Mac".
 - An answer whose line would pass 6 MiB isn't sent; the phone gets `TOO_LONG` (10), "the answer is too
   long for a phone; ask for less", and asks for fewer (`channel.history`'s `limit`). Nothing else is
@@ -1447,34 +1447,15 @@ They're refused on a phone's channel (not on its list) and on a bot's session, w
 that names `forge` is refused unless it's `forge browser …` (`forge_core::browser::is_forge`).
 `phone.push` is the other way round: a phone's own, refused on the Mac's socket.
 
-### 5.10 The TUI
+### 5.10 The Mac app
 
-Settings gets a part **Phones**. It shows, as every screen does (ADR 38); what it lets you do by a
-key are acts of your own, like answering an ask or giving a secret its value: a bot must never be
-able to do them, so they can't be asked of one from the prompt under the page.
+The Mac app's Settings has **Phones and other Macs**, with pairing, removal and the switch for
+answers from paired devices ([spec-mac.md](spec-mac.md) §8). These acts are yours alone: no bot
+may do them or ask another bot to do them. `forge phone` keeps the command-line equivalents.
 
-```text
-Phones
-  relay      forge-relay.example.workers.dev · connected
-  answers    a phone may say yes or no to permission, budget, run start and gate asks     on
-  1          iPhone 15     paired dec 24     here now
-  2          iPad          paired jan 2      seen jan 3 18:02
-```
-
-| Key | On | Does |
-|---|---|---|
-| `p` | any line of Phones | opens the pairing |
-| `x`, then `y` | a phone's line | removes it |
-| `⏎` | the answers line | switches it |
-
-**The pairing** is a dialog over the page: the QR code, the code's text under it, and how long it's
-still good. When a phone asks, the dialog shows its name and the six digits with `y pair` and
-`n refuse`. A terminal with too few lines or columns for the QR code at the size this code needs
-([§4.4](#44-the-pairing-code)), beside the dialog's own lines, shows the text alone, with a line saying that a taller window
-shows the QR code; `c` copies the text. Without a kept pass the dialog asks for it first, hidden as
-a secret's value is.
-
-Settings never shows the pass, a door or a key.
+Pairing shows the code and its expiry, then the requesting device's name and six digits for you
+to compare (§4.5). The pass is entered hidden if it isn't kept already. Settings never shows
+the pass, a door or a key. The app spec defines the controls; this spec defines what is allowed.
 
 ---
 
@@ -1767,8 +1748,7 @@ The type is read from the bytes, as `image_kind` does today, never from a name. 
 refuses** an id that isn't there or whose picture is gone (`NOT_FOUND`). Pictures are named by id
 only; no method takes a path.
 
-**On the Mac's socket** both methods exist too, bound by its line of 4 MiB. The TUI sends no
-pictures in this version.
+**On the Mac's socket** both methods exist too, bound by its line of 4 MiB.
 
 **The app's part** (ADR 42): before `image.put` it makes the picture at most 2,048 on its longer
 side, in sRGB, and takes the place and camera data off. forged doesn't rely on that
@@ -1877,8 +1857,6 @@ the Mac's own screen (ADR 42).
   may show a key that was on the page, and goes to your phone as it is; a picture you send and a
   bot views goes to Anthropic through Claude Code as it is. Both are accepted risks
   ([§13.1](#131-docsspecmd), §16.9).
-- **The TUI doesn't draw them.** A message's picture is one line under its text,
-  `▣ picture · 1170×2532 · JPEG · 412 kB`, and `gone` once it is.
 
 ---
 
@@ -2173,10 +2151,10 @@ built as one. R2 to R4 need neither the app nor Xcode: the fake phone stands in.
 | **R10** with I6 | The Swift package, with the app's spec: built for a device and the simulator, its tests on the vectors | A Swift test pairs with a throwaway forged and reads a chat, and Onur's phone shows their real factory, read only. The first step that needs Xcode |
 | **R5** with I7 | Writes: `request_id`, `channel.post` (a card's comments too), `run.cancel`, `via`, and `approval.resolve` for a mention. Every other kind is "answer this on the Mac" until R9 | The fake phone posts `@developer hi` and prints the reply as it streams; a post sent twice is one message; a permission ask can't be answered from it |
 | **R9** with I9 | Signed answers: `shown`, the bytes and their check, the switch and `forge phone answers` | The fake phone answers a permission ask with `once`, each of the six checks refuses in its test, and `forge phone answers off` turns the answers off |
-| **R6** | `ask_you`, `question.answer`, the card, `forge approval answer` | A scripted bot asks; Waiting shows the card of the mockup; it's answered once from the TUI and once from the fake phone, and the bot gets the answer |
+| **R6** | `ask_you`, `question.answer`, the card, `forge approval answer` | A scripted bot asks; Waiting shows the card of the mockup; it's answered once from the Mac app and once from the fake phone, and the bot gets the answer |
 | **R11** with I11 | Notifications: the gateway, `phone.push`, `phone/push.rs` | With a fake gateway, each rule of [§9.3](#93-when-one-is-sent) has its test; with Apple's keys in the hosted relay and the app on an iPhone, "A bot needs you" arrives. The first step that needs the Apple Developer Program |
 | **R8** with I8 | Pictures: the store, the child, `image.put` and `image.get`, `pictures` on messages, `view_picture`, `show_picture` | The fake phone sends a PNG and the bot's `view_picture` gets it; a bot's screenshot reaches the fake phone, labelled `external` |
-| **R7** | The settings' Phones part and its pairing dialog. Until then the CLI does it | A phone is paired and removed, and the switch is turned, from the TUI |
+| **R7** | The Mac app's Phones and other Macs settings and pairing sheet; also the CLI | A device is paired and removed, and the switch is turned, from the Mac app |
 | **R12** | For others: hosting your own (`selfhost/`, the README, `live_relay_cases` against `workerd`); moving to another relay (`forge phone relay`, [§4.8](#48-moving-to-another-relay-address)); `phone/compat.rs` and the 12 months ([§5.3](#53-hello-and-versions)), which are promised from I12 on | The steps of [§3.13](#313-hosting-your-own), followed on another machine, end in a paired phone, and a phone is moved to a second relay without pairing again |
 
 **Until R12 a Mac that changes its relay pairs its phones again:** remove them, then pair with
@@ -2190,7 +2168,7 @@ Listed for when this is built. None is made now.
 
 ### 13.1 docs/spec.md
 
-- **§2, "In v1.0"**, after "`forged` under launchd with TUI and CLI clients;": "a paired iPhone
+- **§2, "In v1.0"**, after "`forged` under launchd with Mac app and CLI clients;": "a paired iPhone
   that reaches forged through Forge Relay ([docs/spec-relay.md](spec-relay.md));". **"Known limit
   of v1"** gets: "A phone reaches forged only while the Mac is awake and the relay is up."
 - **§3** gets two rows:

@@ -1,7 +1,5 @@
-//! `forge`: the full-screen TUI (no arguments) and the command line. Both
-//! start forged when needed and talk to it over its socket.
-
-mod tui;
+//! `forge`: the command line. It starts forged when needed and talks to it
+//! over its socket. Without a command it says how to open the Mac app.
 
 // Its `println!` is the one of the modules below it.
 #[macro_use]
@@ -11,8 +9,9 @@ mod cmd;
 mod launch;
 mod render;
 mod replies;
+mod window;
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use cmd::chrome_extension::ChromeExtensionCommand;
 
 #[derive(Parser)]
@@ -25,7 +24,7 @@ struct Cli {
     #[arg(long, global = true, env = "FORGE_FACTORY")]
     factory: Option<String>,
 
-    /// Without a command, the full-screen TUI opens.
+    /// Without a command: how to open the Mac app, and the commands.
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -143,8 +142,8 @@ enum Command {
     /// Start, stop and install the daemon.
     #[command(subcommand)]
     Daemon(cmd::admin::DaemonCommand),
-    /// In a clone of Forge: open the Forge that develops it, apart from
-    /// yours. It's made the first time.
+    /// In a clone of Forge: the Forge that develops it, apart from yours.
+    /// Alone it makes that one the first time, and says how to open it.
     Dogfood(cmd::dogfood::Dogfood),
 }
 
@@ -162,8 +161,7 @@ fn main() -> std::process::ExitCode {
     };
     let done = runtime.block_on(run(cli));
     // Everything the command needed is done; what may still sit on a
-    // blocking thread (a `!` completion listing a folder on a share that
-    // no longer answers) isn't waited for.
+    // blocking thread isn't waited for.
     runtime.shutdown_background();
     match done {
         Ok(()) => std::process::ExitCode::SUCCESS,
@@ -188,7 +186,14 @@ fn failed(e: &anyhow::Error) -> String {
 async fn run(cli: Cli) -> anyhow::Result<()> {
     let factory = cli.factory;
     match cli.command {
-        None => tui::run(factory).await,
+        None => {
+            println!(
+                "{}\n\n{}",
+                window::how_to_open(),
+                Cli::command().render_help()
+            );
+            Ok(())
+        }
         Some(Command::Daemon(c)) => cmd::admin::daemon(c).await,
         // It waits for programs that take minutes, with nothing beside it.
         Some(Command::Dogfood(c)) => cmd::dogfood::run(c),

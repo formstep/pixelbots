@@ -329,7 +329,10 @@ impl Starter {
         if let Some(named) = named {
             let found = all.keys().find(|id| id.as_str() == named);
             return found.map(Some).ok_or_else(|| {
-                format!("its workflow `{named}` isn't in workflows/; name another with /workflow")
+                format!(
+                    "its workflow `{named}` isn't in workflows/; name another with \
+                     `forge card edit --workflow`"
+                )
             });
         }
         // One that works in a branch needs a folder: a card of a project
@@ -340,7 +343,9 @@ impl Starter {
             (None, _) => Ok(None),
             (Some(only), None) => Ok(Some(&only.id)),
             (Some(_), Some(_)) => Err(
-                "the factory has more than one workflow for cards; name one with /workflow".into(),
+                "the factory has more than one workflow for cards; name one with \
+                 `forge card edit --workflow`"
+                    .into(),
             ),
         }
     }

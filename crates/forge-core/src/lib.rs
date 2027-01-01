@@ -1,6 +1,6 @@
 //! Pure domain logic for Forge (spec §14.3).
 //!
-//! This crate knows nothing about tokio, SQL, HTTP, MCP or the TUI. Everything
+//! This crate knows nothing about tokio, SQL, HTTP, MCP or the apps. Everything
 //! here is deterministic and fast to test: ids, the factory configuration and
 //! its validation, the command parser, permission rules, run states and the
 //! authorization model.
