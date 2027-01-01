@@ -79,7 +79,7 @@ import Testing
         let demo = try await Demo()
         demo.store.chat(.lead).draft = "Look at the header row @ba"
         let stage = try await stage(demo)
-        try #require(try await stage.heard().first { $0.label == "backend-developer" }).press()
+        try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label == "backend-developer" }).press()
         let heard = try await stage.heard()
         #expect(heard.first { $0.role == "AXTextField" }?.value == "Look at the header row @backend-developer ")
         #expect(!heard.contains { $0.role == "AXButton" && $0.label == "backend-developer" })
