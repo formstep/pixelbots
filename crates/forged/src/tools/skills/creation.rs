@@ -95,13 +95,13 @@ fn reserved(root: &Path, id: &Slug) -> Result<(), String> {
     if directory(&templates)? {
         let entries = templates
             .read_dir()
-            .map_err(|_| "cannot inspect templates")?;
+            .map_err(|e| format!("cannot inspect templates ({e})"))?;
         for entry in entries {
-            let entry = entry.map_err(|_| "cannot inspect a template")?;
+            let entry = entry.map_err(|e| format!("cannot inspect a template ({e})"))?;
             if Slug::new(entry.file_name().to_string_lossy()).is_ok()
                 && !entry
                     .file_type()
-                    .map_err(|_| "cannot inspect a template")?
+                    .map_err(|e| format!("cannot inspect a template ({e})"))?
                     .is_file()
                 && directory(&entry.path())?
             {
@@ -177,11 +177,11 @@ mod tests {
         let available = |id| free(path, &Slug::new(id).unwrap());
         fs::create_dir_all(path.join("templates/user/skills/tester")).unwrap();
         fs::create_dir_all(path.join("skills/release")).unwrap();
-        assert!(available("new").is_ok());
-        assert!(available("tester").is_err());
-        assert!(available("release").is_err());
-        assert!(available("retrospective").is_err());
+        available("new").unwrap();
+        available("tester").unwrap_err();
+        available("release").unwrap_err();
+        available("retrospective").unwrap_err();
         symlink("release", path.join("skills/other")).unwrap();
-        assert!(available("other").is_err());
+        available("other").unwrap_err();
     }
 }

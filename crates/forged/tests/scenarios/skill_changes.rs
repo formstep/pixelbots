@@ -615,10 +615,12 @@ async fn a_new_skill_waits_for_review_and_never_assigns_itself() {
     assert!(!target.exists());
     run_to_end(&client, &mut notes, "@developer retry", "completed").await;
     let (id, _) = the_change(&client).await;
-    assert!(
+    assert_eq!(
         edit_proposal(&client, id, "---\nname: seed-tests\ndescription: test\n")
             .await
-            .is_err()
+            .unwrap_err()
+            .code,
+        code::INVALID_PARAMS
     );
     let edited = NEW.replace("test-design", "seed-tests");
     edit_proposal(&client, id, &edited).await.unwrap();
@@ -651,12 +653,24 @@ async fn a_new_skill_cannot_replace_any_folder_or_follow_a_swapped_parent() {
     let target = skills.join("fixture/SKILL.md");
     forge_testkit::write(d.factory_path(), "skills/fixture/SKILL.md", "keep");
     assert!(the_change(&client).await.1.stale);
-    assert!(resolve(&client, id, GrantScope::Once, None).await.is_err());
+    assert_eq!(
+        resolve(&client, id, GrantScope::Once, None)
+            .await
+            .unwrap_err()
+            .code,
+        code::CONFLICT
+    );
     assert_eq!(std::fs::read_to_string(target).unwrap(), "keep");
     let outside = tempfile::tempdir().unwrap();
     std::fs::rename(&skills, d.factory_path().join("saved")).unwrap();
     std::os::unix::fs::symlink(outside.path(), &skills).unwrap();
-    assert!(resolve(&client, id, GrantScope::Once, None).await.is_err());
+    assert_eq!(
+        resolve(&client, id, GrantScope::Once, None)
+            .await
+            .unwrap_err()
+            .code,
+        code::CONFLICT
+    );
     assert!(!outside.path().join("fixture").exists());
 }
 
@@ -672,7 +686,13 @@ async fn only_the_complete_previously_written_skill_can_finish_a_pending_approva
     let extra = d.factory_path().join("skills/fixture/extra.md");
     std::fs::write(&extra, "other").unwrap();
     assert!(the_change(&client).await.1.stale);
-    assert!(resolve(&client, id, GrantScope::Once, None).await.is_err());
+    assert_eq!(
+        resolve(&client, id, GrantScope::Once, None)
+            .await
+            .unwrap_err()
+            .code,
+        code::CONFLICT
+    );
     std::fs::remove_file(extra).unwrap();
     assert!(!the_change(&client).await.1.stale);
     resolve(&client, id, GrantScope::Once, None).await.unwrap();

@@ -8,6 +8,7 @@ use forge_core::Slug;
 use forge_core::config::LEAD;
 use forge_core::starter;
 use forge_core::text::shown;
+use std::fmt::Write as _;
 use std::path::Path;
 
 /// What names every bot of the starter.
@@ -104,10 +105,11 @@ pub fn write(dir: &Path, new: &New) -> anyhow::Result<()> {
         let mut config = toml.to_string();
         let skills = starter::skills(bot);
         if !skills.is_empty() {
-            config.push_str(&format!(
+            write!(
+                config,
                 "\n[context]\nskills = {}\n",
                 toml::Value::try_from(skills)?
-            ));
+            )?;
         }
         put(dir, &format!("bots/{bot}/bot.toml"), &config)?;
         put(dir, &format!("bots/{bot}/system.md"), system)?;
@@ -237,9 +239,9 @@ mod tests {
             );
         }
         let coach = &f.bots["process-coach"];
-        let names: Vec<_> = coach.skills.iter().map(|s| s.id.as_str()).collect();
+        let assigned: Vec<_> = coach.skills.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(
-            names,
+            assigned,
             [
                 "retrospective",
                 "skill-creator",

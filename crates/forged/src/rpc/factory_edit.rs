@@ -177,7 +177,7 @@ pub async fn make_skill(
 ) -> Result<(), Failure> {
     let name = name.clone();
     let rel = format!("skills/{name}/SKILL.md");
-    let ids = daemon.ids.clone();
+    let ids = Arc::clone(&daemon.ids);
     let key = rel.clone();
     accept(daemon, host, &rel, text, answering, move |root, text| {
         use crate::tools::skills::creation::{Publication, publication};

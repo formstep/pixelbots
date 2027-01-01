@@ -137,7 +137,7 @@ async fn after_an_earlier_factory() -> Daemon {
             forge_store::routines::switch(tx, "weekly-audit", forge_core::routine::Switch::On)
         })
         .await
-        .unwrap();
+        .expect("the earlier factory enabled the audit");
     d.stop().await;
     std::fs::remove_file(d.home.path().join("daemon.toml")).expect("forgotten");
     for entry in std::fs::read_dir(d.factory_path()).expect("the factory") {

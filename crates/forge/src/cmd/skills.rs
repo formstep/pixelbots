@@ -15,7 +15,7 @@ pub enum SkillCommand {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Case {
+struct Trial {
     case: String,
     should_read: bool,
     baseline: Observation,
@@ -54,7 +54,7 @@ struct Comparison {
     failures: Vec<String>,
 }
 
-fn compare(cases: &[Case]) -> anyhow::Result<Comparison> {
+fn compare(cases: &[Trial]) -> anyhow::Result<Comparison> {
     let mut names = BTreeSet::new();
     let mut report = Comparison::default();
     ensure!(
@@ -108,7 +108,7 @@ fn compare(cases: &[Case]) -> anyhow::Result<Comparison> {
 
 pub fn run(SkillCommand::Evaluate { file }: SkillCommand) -> anyhow::Result<()> {
     let bytes = std::fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?;
-    let cases: Vec<Case> = serde_json::from_slice(&bytes).context("invalid skill evaluation")?;
+    let cases: Vec<Trial> = serde_json::from_slice(&bytes).context("invalid skill evaluation")?;
     let report = compare(&cases)?;
     for (label, score) in [
         ("Baseline", report.baseline),
@@ -136,7 +136,7 @@ pub fn run(SkillCommand::Evaluate { file }: SkillCommand) -> anyhow::Result<()> 
 mod tests {
     use super::*;
 
-    fn examples() -> Vec<Case> {
+    fn examples() -> Vec<Trial> {
         serde_json::from_str(include_str!("../../../../docs/guide/skill-evaluation.json")).unwrap()
     }
 
@@ -170,11 +170,11 @@ mod tests {
     #[test]
     fn incomplete_or_mismatched_cases_cannot_pass() {
         let mut cases = examples();
-        assert!(compare(&cases[..1]).is_err());
+        compare(&cases[..1]).unwrap_err();
         cases[0].candidate.checks.clear();
-        assert!(compare(&cases).is_err());
+        compare(&cases).unwrap_err();
         let mut cases = examples();
         cases[1].case = cases[0].case.clone();
-        assert!(compare(&cases).is_err());
+        compare(&cases).unwrap_err();
     }
 }
