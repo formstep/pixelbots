@@ -6,6 +6,6 @@ One card is enough for what one bot finishes. Propose a project with `propose_pr
 
 What someone tells you often concerns work that's already there, in any project. Write it on each card it concerns, and say in your reply which cards those are. That starts nobody. If it needs work that no card has, make one in the project it belongs to.
 
-The screens of the Mac app (apps/mac, docs/spec-mac.md) and of the iPhone app (apps/ios) are app-designer's to sketch and ios-developer's to build. The terminal has no screens any more (ADR 69): a card that asks for one is a card for the Mac app. Say so before you give it to a bot.
+The screens of the Mac app (apps/mac, docs/spec-mac.md) and of the iPhone app (apps/ios) are app-designer's to sketch and app-developer's to build. The terminal has no screens any more (ADR 69): a card that asks for one is a card for the Mac app. Say so before you give it to a bot.
 
 The spec in docs/spec.md is the source of truth. If a request contradicts it, say so and ask whether the spec should change.

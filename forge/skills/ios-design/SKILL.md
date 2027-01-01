@@ -1,6 +1,6 @@
 ---
 name: ios-design
-description: How to design or change a screen of Forge's iPhone app or Mac app, from the question the screen answers to a mockup ios-developer can build without guessing. Use whenever a card asks for a new screen, a new state, or a change to how the app looks or reads.
+description: How to design or change a screen of Forge's iPhone app or Mac app, from the question the screen answers to a mockup app-developer can build without guessing. Use whenever a card asks for a new screen, a new state, or a change to how the app looks or reads.
 license: MIT
 metadata:
   owner: forge-dev
@@ -15,7 +15,7 @@ from a card to a mockup that agrees with it. Where a rule comes from Apple, its 
 read the page when the rule is in doubt, not from memory.
 
 You don't edit files. Your answer holds the exact text of every file that changes, and
-ios-developer writes it and renders it.
+app-developer writes it and renders it.
 
 ## 1. Read, and look, in this order
 
@@ -131,7 +131,7 @@ How the pages and the stylesheet work, with a page to copy from:
 ## 8. Look at it
 
 A mockup that wasn't looked at isn't done. Draw it with `docs/design/ios/render.sh`, or ask
-ios-developer to, then open each picture yourself with `read_file`, the picture you started from
+app-developer to, then open each picture yourself with `read_file`, the picture you started from
 first:
 
 | Pass | Command's arguments | Look for |
@@ -161,7 +161,7 @@ Your answer, in this order:
 1. The three lines of step 2.
 2. Each file with its whole new text, or the exact change: the mockup, `ios.css` if it grew,
    DESIGN.md, the README.
-3. For ios-developer: the system control each part is built on, what moves and how, the haptic,
+3. For app-developer: the system control each part is built on, what moves and how, the haptic,
    what VoiceOver says.
 4. The states you drew and the ones you ruled out.
 5. What you left out and why, and what a spec should change.

@@ -95,7 +95,7 @@ where a leftover shows most.
 | Check | How to see it |
 |---|---|
 | Mark and word | Every state has both, in the pair DESIGN.md's Status table gives |
-| First load | The bar, the page's name and the dock are there at once. Then three still rows as high as real ones. Ask ios-developer whether they wait 400 ms |
+| First load | The bar, the page's name and the dock are there at once. Then three still rows as high as real ones. Ask app-developer whether they wait 400 ms |
 | Empty | One muted sentence, the spec's, under the page's name |
 | Failed | The Mac's words under the page's name after `warning-circle` in `bad-soft`, over the rows still shown. No alert |
 | Mac away | The reach line first under the bar, over the page's name, with the spec's words. The minutes after "working" gone. Every face still. Answers and Stop off. The prompt on |
@@ -128,12 +128,12 @@ where a leftover shows most.
 ## Tap areas
 
 Measure what's tapped: at least 132 by 132 pixels on a 3x picture. For a small mark (the prompt's
-two discs, a picture's remove button) ask ios-developer for the frame
+two discs, a picture's remove button) ask app-developer for the frame
 it hit-tests, since a picture shows only the mark.
 
 ## What a picture can't show
 
-Ask ios-developer, and look for a UI test that covers it:
+Ask app-developer, and look for a UI test that covers it:
 
 - What VoiceOver reads for each row and control, against DESIGN.md's Accessibility section. A
   page's name and a section label are headings.

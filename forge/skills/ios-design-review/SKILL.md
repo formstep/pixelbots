@@ -1,6 +1,6 @@
 ---
 name: ios-design-review
-description: How to check a built screen of Forge's iPhone app or Mac app from its screenshots against the mockup and apps/ios/DESIGN.md, in what order to look, what exactly to check, and how to say what's off. Use whenever ios-developer reports a screen as built or changed.
+description: How to check a built screen of Forge's iPhone app or Mac app from its screenshots against the mockup and apps/ios/DESIGN.md, in what order to look, what exactly to check, and how to say what's off. Use whenever app-developer reports a screen as built or changed.
 license: MIT
 metadata:
   owner: forge-dev
@@ -25,7 +25,7 @@ a phone has: the dock, the safe areas, 44 points and the Simulator.
 
 ## What you need before you look
 
-Ask ios-developer for whatever of this its report doesn't name. Don't check without it.
+Ask app-developer for whatever of this its report doesn't name. Don't check without it.
 
 - The commit (`git show <sha>`), to see which screens and states it touches.
 - **Screenshots from the Simulator**, named by screen and variant, for each touched screen:
@@ -44,7 +44,7 @@ Ask ios-developer for whatever of this its report doesn't name. Don't check with
 - For a change to the row, the dock or a page's name: all three tabs, since they share them.
 - The mockup's picture for each, from `docs/design/ios/render.sh` at the same width (402) and
   appearance.
-- For a change to motion, haptics or VoiceOver, which a picture can't show: ios-developer's own
+- For a change to motion, haptics or VoiceOver, which a picture can't show: app-developer's own
   words on what it does, and the UI test that covers it.
 
 Both sets of pictures belong in a folder under `apps/ios/build/`, which git ignores and
@@ -153,7 +153,7 @@ then a wrong word or state, then what's cut or overlapping, then color, then spa
 worst three if there are more than ten, and say the screen should come back after those.
 
 Give a number only when you measured it in the picture, and say in pixels and points. Never
-tell ios-developer how to write the code. Say what the screen should show.
+tell app-developer how to write the code. Say what the screen should show.
 
 ## What isn't a finding
 

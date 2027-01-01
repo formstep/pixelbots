@@ -1,6 +1,6 @@
 [bot]
-id = "ios-developer"
-name = "iOS developer"
+id = "app-developer"
+name = "app-developer"
 description = "Builds the Mac and iPhone apps"
 
 [context]

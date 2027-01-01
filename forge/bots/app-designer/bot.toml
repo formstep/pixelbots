@@ -7,7 +7,7 @@ description = "Designs the Mac and iPhone apps' screens and checks how they turn
 skills = ["ios-design", "ios-design-review"]
 knowledge = ["glossary", "adr"]
 
-# It designs and checks; ios-developer writes the code. Forge refuses its
+# It designs and checks; app-developer writes the code. Forge refuses its
 # edits, whatever it's asked. Xcode and the Simulator have no rule, so Forge
 # asks before one runs.
 [permissions]

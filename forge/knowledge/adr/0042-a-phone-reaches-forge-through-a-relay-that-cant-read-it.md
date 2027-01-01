@@ -139,7 +139,7 @@ A phone may answer a permission, a budget, a run's start and a gate, with `once`
 ID, and a switch on the Mac turns it off (Onur, 2026-12-24). Else a bot that waits for a yes would
 wait until they're home.
 
-The app has two bots of its own, `app-designer` and `ios-developer` (Onur, 2026-12-24): designer's
+The app has two bots of its own, `app-designer` and `app-developer` (Onur, 2026-12-24): designer's
 and developer's instructions are about a terminal and Rust. ios-designer decides how the app looks,
 with two skills written for this app (`ios-design`, `ios-design-review`) and not impeccable, and
 keeps `apps/ios/PRODUCT.md`, `apps/ios/DESIGN.md` and `docs/design/ios`. developer stays the one for
@@ -157,7 +157,7 @@ Onur also said yes on 2026-12-24 to what both specs assumed:
 - One Mac for a phone, for now.
 - UniFFI (MPL-2.0) is allowed for `apps/ios/phone` alone.
 - The app's icon is an amber diamond on the canvas color.
-- `ios-developer` asks before it runs Xcode, until the app has scripts of its own for it.
+- `app-developer` asks before it runs Xcode, until the app has scripts of its own for it.
 
 Onur accepted another order on 2026-12-25; nothing of the decision goes, some of it comes later:
 
