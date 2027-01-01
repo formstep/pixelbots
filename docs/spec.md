@@ -295,7 +295,7 @@ A roll call and an answer to another bot can look memories up and change none.
 
 ### 5.4 Getting better over time
 
-- **Memories:** each bot keeps its own up, without asking you (§5.3): what you corrected, what a review found, what failed and why.
+- **Memories:** each bot keeps its own up, without asking you (§5.3): what you corrected, what a review found, what failed and why. It's told to keep what will help in later work and no record of a run, which on a card its reply already tells, and to prefer a test, a lint or a script where one would catch it, or a change to a skill of its own.
 - **Knowledge stands above them.** It's the rules and facts for every bot, in Git, and a bot only proposes a change to it. A memory is something to weigh and never a rule. With `read_knowledge` every run looks up the glossary, the decisions, the specs, the factory's skills and any bot's instructions (§5.2). Another bot's memories it can't read.
 - **Skills:** a bot may propose a change to a skill it uses. The change is shown as a diff in chat and waits for your OK, because skills are shared with the team through Git.
 - **Retros:** retro-bot writes on a card after it reaches Done or its workflow finishes: what went well, what slowed things down, numbered proposals (new skill, permission, prompt change). With your OK it invites the bots concerned to discuss. Accepting a proposal opens the matching form (`/new-skill`, `/edit-bot`); nothing changes until you confirm.
