@@ -21,12 +21,14 @@ struct DeskReceipt: View {
 /// width again so Text truncates inside the pill, not outside its ground.
 private struct ReceiptWidth: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let ideal = subviews[0].sizeThatFits(.unspecified)
+        guard let line = subviews.first else { return .zero }
+        let ideal = line.sizeThatFits(.unspecified)
         return CGSize(width: min(ideal.width, proposal.width ?? ideal.width), height: ideal.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        guard let line = subviews.first else { return }
+        line.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 #endif
