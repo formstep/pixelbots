@@ -196,11 +196,14 @@ mod tests {
             bots(&names)
         };
         assert_eq!(named(&[]), Ok(vec![LEAD]));
-        let two = Ok(vec![LEAD, "developer", "qa"]);
-        assert_eq!(named(&["qa", "developer"]), two);
-        assert_eq!(named(&["qa", "lead", "developer", "qa"]), two);
+        let two = Ok(vec![LEAD, "backend-developer", "tester"]);
+        assert_eq!(named(&["tester", "backend-developer"]), two);
+        assert_eq!(
+            named(&["tester", "lead", "backend-developer", "tester"]),
+            two
+        );
         assert_eq!(named(&["all"]), Ok(starter::BOTS.to_vec()));
-        let refused = named(&["qa", "ghost", "../qa", "all"]).expect_err("two aren't there");
+        let refused = named(&["tester", "ghost", "../qa", "all"]).expect_err("two aren't there");
         assert!(
             refused.contains("no bot `ghost`, `../qa`; it has lead,"),
             "{refused}"

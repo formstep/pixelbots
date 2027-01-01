@@ -23,7 +23,7 @@ struct Scene: Hashable, CustomTestStringConvertible {
         Scene(name: "project", tab: .chats, place: .project(project))
     }
     static let shop = project("shop")
-    static let bot = Scene(name: "bot", tab: .chats, place: .bot("developer"))
+    static let bot = Scene(name: "bot", tab: .chats, place: .bot("backend-developer"))
     static let results = Scene(name: "results", tab: .results)
     static let activity = Scene(name: "activity", tab: .activity)
     static let used = Scene(name: "used", tab: .used)
@@ -183,7 +183,7 @@ struct Scene: Hashable, CustomTestStringConvertible {
             .botList: """
             [{"id": "lead", "name": "lead", "description": "Plans the work and writes the cards",
               "face": {"shape": 9, "hue": 0}, "status": "idle", "run": null, "notes": 0},
-             {"id": "developer", "name": "developer", "description": "Builds what the cards say",
+             {"id": "backend-developer", "name": "backend-developer", "description": "Builds what the cards say",
               "face": {"shape": 3, "hue": 4}, "status": "idle", "run": null, "notes": 0}]
             """,
             .projectList: project, .runList: "[]", .approvalList: "[]", .routineList: Self.noRoutines,
@@ -200,7 +200,7 @@ struct Scene: Hashable, CustomTestStringConvertible {
             (.chats, "chats-one",
              ["lead, pinned, Ask for a project, or anything else",
               "shop, The web shop, yesterday, new messages", "Bots",
-              "developer, Builds what the cards say"]),
+              "backend-developer, Builds what the cards say"]),
         ] {
             for setting in Setting.drawn {
                 let stage = try await stage(scene, session, setting)
@@ -236,8 +236,8 @@ struct Scene: Hashable, CustomTestStringConvertible {
         await demo.session.settled()
         for (scene, stays) in [
             (Scene.chats, "shop, needs you, 8 cards left, 10:31, new messages"),
-            (.shop, "Semicolons, not commas, developer, working"),
-            (.waiting, "qa wants to run a command, shop · Check the file in Excel, 10:31"),
+            (.shop, "Semicolons, not commas, backend-developer, working"),
+            (.waiting, "tester wants to run a command, shop · Check the file in Excel, 10:31"),
             (.activity, "10:38, designer needs your answer on: Apple Pay on the web"),
         ] {
             for setting in Setting.all {

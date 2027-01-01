@@ -185,23 +185,23 @@ private final class FailingLink: DeskLink {
 
     // MARK: A bot
 
-    @Test(arguments: ["bot:reviewer", "memory:reviewer", "about:reviewer"])
+    @Test(arguments: ["bot:code-reviewer", "memory:code-reviewer", "about:code-reviewer"])
     func theOpenBotIsDeletedOnceYouSaidSo(_ place: String) async throws {
         let (stage, store) = try await open(place)
-        let look = try #require(store.looks["reviewer"])
+        let look = try #require(store.looks["code-reviewer"])
         try stage.press(Self.backspace, .command)
         try await until { stage.dialog != nil }
         let (buttons, words) = try stage.dialogParts()
         #expect(buttons.map(\.title).sorted() == ["Cancel", "Delete"])
-        #expect(words.contains("Delete reviewer?"), "\(words)")
+        #expect(words.contains("Delete code-reviewer?"), "\(words)")
         #expect(words.contains { $0.hasPrefix("This can't be undone. ") }, "\(words)")
-        let isThere = { store.bots.value?.contains { $0.id == "reviewer" } }
+        let isThere = { store.bots.value?.contains { $0.id == "code-reviewer" } }
         #expect(isThere() == true)
         try #require(buttons.first { $0.title == "Delete" }).performClick(nil)
         try await until { isThere() == false }
         try await stage.settle()
         #expect(try await isChosen("lead, chat,", stage))
-        #expect(store.looks["reviewer"] == look, "what it did keeps its face")
+        #expect(store.looks["code-reviewer"] == look, "what it did keeps its face")
     }
 
     @Test func theLeadSaysWhyItStays() async throws {
@@ -228,7 +228,7 @@ private final class FailingLink: DeskLink {
             ]],
         ])
         let error = try Wire.decode(RpcError.self, from: json)
-        let (stage, store) = try await open("bot:reviewer", scheme, link: FailingLink(method, .refused(error)))
+        let (stage, store) = try await open("bot:code-reviewer", scheme, link: FailingLink(method, .refused(error)))
         try stage.press(Self.backspace, .command)
         try await until { stage.dialog != nil }
         if method == .botDelete {
@@ -237,20 +237,20 @@ private final class FailingLink: DeskLink {
         }
         let (buttons, words) = try stage.dialogParts()
         #expect(buttons.map(\.title) == ["Close"])
-        #expect(words.contains("Can't delete reviewer"))
-        let expected = "Ask a bot to change these so they no longer name reviewer:\n\n"
+        #expect(words.contains("Can't delete code-reviewer"))
+        let expected = "Ask a bot to change these so they no longer name code-reviewer:\n\n"
             + "Routines: \(routines.joined(separator: ", "))\n"
             + "Workflows: \(workflows.joined(separator: ", "))\nPolicies: \(policies.joined(separator: ", "))"
         #expect(words.contains(expected), "\(words)")
-        #expect(store.bots.value?.contains { $0.id == "reviewer" } == true)
+        #expect(store.bots.value?.contains { $0.id == "code-reviewer" } == true)
         try stage.dialogPicture().keep("w-delete-references-\(scheme)")
         try #require(buttons.first).performClick(nil)
         try await until { stage.dialog == nil }
-        #expect(store.bots.value?.contains { $0.id == "reviewer" } == true)
+        #expect(store.bots.value?.contains { $0.id == "code-reviewer" } == true)
     }
 
     /// One at work has a row, one that's free only its face.
-    @Test(arguments: [("developer", "Can't delete developer"), ("reviewer", "Delete reviewer?")])
+    @Test(arguments: [("backend-developer", "Can't delete backend-developer"), ("code-reviewer", "Delete code-reviewer?")])
     func aBotHasItInItsMenuWhereverItStands(_ bot: String, _ title: String) async throws {
         let (stage, _) = try await open("chat")
         let at = try #require(
@@ -264,7 +264,7 @@ private final class FailingLink: DeskLink {
 
     /// `FORGE_SHOTS=<folder>` keeps them.
     @Test(
-        arguments: ["project:mobile till", "project:shop", "bot:reviewer", "bot:designer", "bot:lead"],
+        arguments: ["project:mobile till", "project:shop", "bot:code-reviewer", "bot:designer", "bot:lead"],
         [ColorScheme.dark, .light])
     func theDialogIsDrawn(_ place: String, _ scheme: ColorScheme) async throws {
         let (stage, _) = try await open(place, scheme)

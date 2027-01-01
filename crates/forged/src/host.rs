@@ -132,6 +132,9 @@ impl FactoryHost {
             work_state: tokio::sync::Mutex::new(()),
         });
         // Before the load, which would ask you whether to trust them.
+        crate::rpc::renaming_bot::finish(daemon, &host)
+            .await
+            .map_err(|e| anyhow::anyhow!(e.into_rpc().message))?;
         deleted_bots::finish(&host, daemon.now_ms()).await?;
         new_bots::clear_left(&host).await?;
         if host.reload(daemon).await.is_err() {

@@ -1,7 +1,7 @@
 [bot]
 id = "ios-developer"
 name = "iOS developer"
-description = "Builds Forge's Mac and iPhone apps, in apps/mac and apps/ios"
+description = "Builds the Mac and iPhone apps"
 
 [context]
 skills = ["forge-rust-style", "swiftui-pro"]

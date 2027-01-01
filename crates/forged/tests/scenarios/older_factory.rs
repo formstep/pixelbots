@@ -16,6 +16,8 @@ const AS_BEFORE: &str = "
     UPDATE runs SET project = NULL;
     ALTER TABLE proposals DROP COLUMN project;
     ALTER TABLE artifacts DROP COLUMN project;
+    DROP TABLE bot_rename_pending;
+    DROP TABLE renamed_bots;
     DROP TABLE factory_pause;
     DROP TABLE bots_leaving;
     DROP TABLE memory_judged;

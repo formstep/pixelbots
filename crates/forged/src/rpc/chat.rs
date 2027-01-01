@@ -96,10 +96,24 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams, by: Caller) -> Result<Pos
     let host = host(daemon, p.factory.as_deref())?;
     let loaded = crate::rpc::loaded(&host)?;
     let text = words(&p.text)?;
+    renamed_mentions(&host, &text).await?;
     let projects = host.projects();
     let channel = as_kept(&loaded.factory, p.channel);
     let on = place(&host, &loaded.factory, &projects, &channel).await?;
     if crate::models::command(&text) {
+        let _files = host.factory_file.lock().await;
+        renamed_mentions(&host, &text).await?;
+        if host
+            .store
+            .read(forge_store::renamed_bots::pending)
+            .await?
+            .is_some()
+        {
+            return Err(Failure::conflict(
+                "a bot rename is unfinished; restart forged to finish it",
+            ));
+        }
+        let loaded = crate::rpc::loaded(&host)?;
         if by.phone().is_some() {
             return Err(Failure::new(
                 code::FORBIDDEN,
@@ -176,6 +190,23 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams, by: Caller) -> Result<Pos
         note,
         unknown_mentions: asked.unknown,
     })
+}
+
+/// An old @ name never silently forwards work to the renamed bot.
+async fn renamed_mentions(host: &FactoryHost, text: &str) -> Result<(), Failure> {
+    let named = mentions(text);
+    let renamed = host.store.read(forge_store::renamed_bots::all).await?;
+    for (old, new) in renamed {
+        if named
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(old.as_str()))
+        {
+            return Err(Failure::conflict(format!(
+                "`{old}` is now called `{new}`; use @{new}"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// What you wrote, if it's something and not too long.
@@ -509,6 +540,7 @@ fn keep_ends(text: &str) -> String {
 /// confirm it (spec §6.2).
 pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
+    renamed_mentions(&host, &p.text).await?;
     let loaded = crate::rpc::loaded(&host)?;
     let f = &loaded.factory;
     let projects = host.projects();

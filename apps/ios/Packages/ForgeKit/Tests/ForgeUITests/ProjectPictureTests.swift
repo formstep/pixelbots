@@ -58,13 +58,13 @@ extension Pictures {
                 isLong
                 ? "Refunds over the limit need a second approval from someone in finance before they go out"
                 : "Export button"
-            return card(number, "done", title, isLong ? "developer" : "designer", "")
+            return card(number, "done", title, isLong ? "backend-developer" : "designer", "")
         }
         let columns = ["backlog", "in_progress", "review", "done"].map {
             "{\"column\": \"\($0)\", \"starts\": []}"
         }
         let going = [card(72, "in_progress", "Invoice PDF", "designer", "")]
-        let later = (101...123).map { card($0, "backlog", "Later", "qa", "") }
+        let later = (101...123).map { card($0, "backlog", "Later", "tester", "") }
         let link = StagedLink(answers: [
             .boardShow: """
             {"columns": [\(columns.joined(separator: ","))],
@@ -78,7 +78,7 @@ extension Pictures {
             try stage.picture().keep("project-long-\(setting.name)")
             if setting.size == .large {
                 #expect(top.contains("Backlog 23") && top.contains("Show all 23"))
-                #expect(top.count { $0 == "Later, qa" } == 5)
+                #expect(top.count { $0 == "Later, tester" } == 5)
             }
             try await stage.scroll()
             let heard = try await stage.heard()
@@ -175,7 +175,7 @@ extension Pictures {
                     "The shop's orders, payments and receipts, and the till that goes with it.",
                     "Amounts are in cents, never in floats.",
                     "A file for bookkeeping has semicolons, not commas.",
-                    "bots, lead, developer, mobile, qa, reviewer, designer",
+                    "bots, lead, backend-developer, mobile, tester, code-reviewer, designer",
                     "in, the folder shop on your Mac",
                     "These are the project's instructions: every bot follows them here. "
                         + "Write to lead to change them.",

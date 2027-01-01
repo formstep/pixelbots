@@ -113,14 +113,14 @@ import Testing
     }
 
     @Test func aBotHasATimelineAndTalkOpensTheLeadChat() async throws {
-        let (stage, session) = try await stage("bot:developer")
+        let (stage, session) = try await stage("bot:backend-developer")
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label == "Now" })
         #expect(!heard.contains { $0.role == "AXTextField" || $0.role == "AXRadioButton" })
         session.shown?.chat(.lead).draft = "keep these words"
-        try #require(heard.first { $0.label == "Talk to developer" }).press()
+        try #require(heard.first { $0.label == "Talk to backend-developer" }).press()
         try await stage.settle()
-        #expect(session.shown?.chat(.lead).draft == "@developer keep these words")
+        #expect(session.shown?.chat(.lead).draft == "@backend-developer keep these words")
     }
 
     @Test func aProjectIsNowNextAndFilesAndOnlyChatHasAPrompt() async throws {

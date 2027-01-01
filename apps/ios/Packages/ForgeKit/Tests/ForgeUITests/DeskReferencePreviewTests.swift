@@ -12,7 +12,7 @@ struct DeskReferencePreviewTests {
     func referenceSuggestionsKeepTheRecipientPreview(inFiles: Bool, scheme: ColorScheme) async throws {
         let demo = try await Demo()
         let whereabouts = Whereabouts()
-        let text = "@qa Check #83"
+        let text = "@tester Check #83"
         demo.store.chat(.lead).draft = text
         let screen = Group {
             if inFiles {
@@ -40,7 +40,7 @@ struct DeskReferencePreviewTests {
         let heard = try await stage.heard()
         try stage.picture().keep("reference-preview-\(inFiles ? "files" : "chat")-\(scheme)")
         #expect(heard.contains { $0.role == "AXButton" && $0.label.contains("#83") })
-        #expect(heard.contains { $0.label.contains("Sending starts qa") })
+        #expect(heard.contains { $0.label.contains("Sending starts tester") })
         #expect(heard.contains { $0.label == "Send" && $0.isOn })
         if inFiles {
             #expect(heard.contains { $0.label.hasPrefix("With ") })

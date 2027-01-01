@@ -16,10 +16,10 @@ import Testing
         try await until { session.shown != nil }
         let store = try #require(session.shown)
         let stage = try await Stage(
-            DeskMemory(session: session, store: store, bot: "developer")
+            DeskMemory(session: session, store: store, bot: "backend-developer")
                 .environment(\.isDesk, true).environment(Whereabouts()),
             of: session)
-        try await until { store.shelf[memories: "developer"].value != nil }
+        try await until { store.shelf[memories: "backend-developer"].value != nil }
         let heard = { try await stage.heard().map(\.label) }
         #expect(try await heard().contains { $0.contains("learned on #85") })
         #expect(try await !heard().contains { $0.contains("separated by commas") })

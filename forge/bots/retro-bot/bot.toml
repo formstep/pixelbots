@@ -1,7 +1,7 @@
 [bot]
 id = "retro-bot"
 name = "Retro"
-description = "Looks back after finished work and proposes improvements; never acts"
+description = "Looks back at finished work and suggests how to work better next time"
 
 [context]
 knowledge = ["glossary", "adr"]

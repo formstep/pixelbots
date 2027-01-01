@@ -1,7 +1,7 @@
 [bot]
 id = "domain-expert"
 name = "Domain expert"
-description = "Owns Forge's vocabulary: glossary and decisions"
+description = "Keeps words and decisions clear, so everyone means the same thing"
 
 [context]
 knowledge = ["glossary", "adr"]

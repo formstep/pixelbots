@@ -64,8 +64,8 @@ import Testing
         for one in all {
             #expect(!isPrivate(one.label) && !isPrivate(one.value ?? ""), "\(one.label)")
         }
-        let line = SecondLine(.words("qa"), .status(Standing(.failed, "failed", .bad)))
-        #expect(line.spoken == "qa, failed")
+        let line = SecondLine(.words("tester"), .status(Standing(.failed, "failed", .bad)))
+        #expect(line.spoken == "tester, failed")
     }
 
     /// The chats, with their folds open and what came back.
@@ -79,8 +79,8 @@ import Testing
         _ = await demo.store.stop(run)
         await demo.session.settled()
         let places: [Place] = [
-            .factorysChat, .chat("shop"), .card(83), .card(85), .card(86), .card(88), .bot("qa"),
-            .bot("developer"), .old("qa"), .ask(41), .ask(42), .ask(43),
+            .factorysChat, .chat("shop"), .card(83), .card(85), .card(86), .card(88), .bot("tester"),
+            .bot("backend-developer"), .old("tester"), .ask(41), .ask(42), .ask(43),
         ]
         var all: [Stage.Heard] = []
         for place in places {
@@ -99,15 +99,15 @@ import Testing
         // Nothing else is heard: not the dot, not the pin, not the hint twice.
         // The lead is the first row, and isn't said again among the bots.
         let says =
-            "Yes. It touches the till and the checkout, so I'd make it a project of its own, gift cards: designer first, developer after."
+            "Yes. It touches the till and the checkout, so I'd make it a project of its own, gift cards: designer first, backend-developer after."
         let wanted: [String] = [
             "lead, pinned, lead: \(says), 10:33",
             "shop, needs you, 8 cards left, 10:31, new messages",
             "checkout, needs you, 2 cards left, 10:38", "mobile till, 2 cards left, yesterday",
-            "4 quiet projects", "Bots", "developer, card 84, Retry a failed payment, failed",
+            "4 quiet projects", "Bots", "backend-developer, card 84, Retry a failed payment, failed",
             "mobile, card 86, Pair on the same network, working",
-            "qa, card 85, Check the file in Excel, needs you",
-            "reviewer, card 80, Refund a part of an order, finished",
+            "tester, card 85, Check the file in Excel, needs you",
+            "code-reviewer, card 80, Refund a part of an order, finished",
             "designer, card 40, Apple Pay on the web, needs you",
             "Write to lead, or to another bot with @", "Talk", "Send",
             "", "Chats", "Waiting, 3", "Results", "Activity", "Used",
@@ -124,15 +124,15 @@ import Testing
                 == ["Ready 3", "In progress 4", "Review 1", "Backlog 11"])
         #expect(
             labels(project, "AXButton").contains(
-                "Tax rates for 2026, developer, waits for #83"))
+                "Tax rates for 2026, backend-developer, waits for #83"))
 
-        let bot = try await heard(at: .bot("developer"), .chats)
-        #expect(labels(bot, "AXHeading").prefix(2) == ["developer", "shop"])
+        let bot = try await heard(at: .bot("backend-developer"), .chats)
+        #expect(labels(bot, "AXHeading").prefix(2) == ["backend-developer", "shop"])
         #expect(
             labels(bot, "AXButton").contains(
                 "Semicolons, not commas, working, 5 min, "
                     + "The export writes semicolons now. The tests for the import are next."))
-        #expect(labels(bot, "AXTextField") == ["Write to developer"])
+        #expect(labels(bot, "AXTextField") == ["Write to backend-developer"])
     }
 
     @Test func theTabsAreATabBarWithTheOneInFrontChosen() async throws {
@@ -152,7 +152,7 @@ import Testing
         let demo = try await Demo()
         let places: [Place] = [
             .factorysChat, .chat("shop"), .project("shop"), .quiet, .card(83), .ask(41),
-            .bot("developer"),
+            .bot("backend-developer"),
         ]
         for place in places {
             let heard = try await heard(at: place, .chats, demo)
@@ -243,8 +243,8 @@ import Testing
             let sentence = "\(result.bot) shows \(result.title). \(result.words)"
             #expect(heard.filter { $0.label == sentence }.map(\.role) == ["AXButton"], "\(heard.map(\.label))")
         }
-        let tried = heard.filter { $0.label == "Tried by developer" }
-        #expect(tried.count == results.count { !$0.tried.isEmpty && $0.bot == "developer" })
+        let tried = heard.filter { $0.label == "Tried by backend-developer" }
+        #expect(tried.count == results.count { !$0.tried.isEmpty && $0.bot == "backend-developer" })
         #expect(!tried.isEmpty && tried.allSatisfy { $0.role == "AXHeading" })
         let first = try #require(results.first)
         heard.first { $0.label.hasPrefix("\(first.bot) shows \(first.title).") }?.press()
@@ -283,7 +283,7 @@ import Testing
             let row = Row {
                 LeadView(lead: lead)
             } main: {
-                RowText(title: Text(verbatim: "qa"), second: second)
+                RowText(title: Text(verbatim: "tester"), second: second)
             } tail: {
             }
             return NSHostingView(rootView: row).fittingSize.height

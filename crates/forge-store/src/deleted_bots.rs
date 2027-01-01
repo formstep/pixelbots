@@ -200,6 +200,7 @@ pub fn left(tx: &mut Tx<'_>, bot: &Slug) -> Result<()> {
 /// or writing and trusting an actual replacement clears the face's deleted
 /// mark (`faces::settle`).
 pub(crate) fn must_stay(conn: &Connection, bot: &str) -> Result<()> {
+    crate::renamed_bots::must_stay(conn, bot)?;
     let sql = "SELECT EXISTS (SELECT 1 FROM bots_leaving WHERE bot = ?1)
          OR EXISTS (SELECT 1 FROM bot_faces WHERE bot = ?1 AND deleted = 1)";
     if conn.query_row(sql, [bot], |r| r.get(0))? {

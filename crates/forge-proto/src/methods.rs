@@ -60,6 +60,8 @@ pub mod method {
         /// Delete a bot with its files in the factory and its memories, for
         /// good. What it said and did stays.
         pub const BOT_DELETE: &str = "bot.delete";
+        /// Give a bot an unused id; yours alone on the factory's Mac.
+        pub const BOT_RENAME: &str = "bot.rename";
 
         pub const SHELL_RECORD: &str = "shell.record";
         pub const MESSAGE_SHARE: &str = "message.share";

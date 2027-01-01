@@ -213,7 +213,7 @@ import Testing
     /// An ask's notice is said under it too.
     @Test func anAskAloneIsPartedFromTheText() async throws {
         let done = """
-            [{"id": 31, "status": "pending", "run": 151, "requested_by": "developer",
+            [{"id": 31, "status": "pending", "run": 151, "requested_by": "backend-developer",
               "channel": "#99", "created_at_ms": 1798109000000,
               "ask": {"kind": "done", "card": 99, "title": "Print a receipt twice", "starts": []}}]
             """
@@ -378,7 +378,7 @@ import Testing
         let text = String(repeating: "## A part\n\nWhat it asks for, in some words.\n\n", count: 250)
         let link = StagedLink(answers: [
             .cardShow: try shown(text, by: Self.lead, tainted: false, runs: true),
-            .channelHistory: "[\(message(1, by: "developer", "It prints twice now."))]",
+            .channelHistory: "[\(message(1, by: "backend-developer", "It prints twice now."))]",
             .approvalList: "[]", .runList: "[]",
         ], held: [.cardShow], isWriting: false)
         let stage = try await stage(link)
@@ -403,7 +403,7 @@ import Testing
     private func shown(
         _ text: String?, by: String, tainted: Bool?, runs: Bool = false
     ) throws -> String {
-        let run = #""run": {"number": 151, "bot": "developer", "status": "completed"},"#
+        let run = #""run": {"number": 151, "bot": "backend-developer", "status": "completed"},"#
         return """
             {"card": {"number": 99, "column": "backlog", "title": "Print a receipt twice",
                       "project": "shop", "priority": "normal", \(runs ? run : "")
