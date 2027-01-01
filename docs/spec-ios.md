@@ -63,8 +63,13 @@ then to its top. Projects lists the active projects and one row of quiet ones, o
 pages rather than project conversations. Bots has a row of faces (without the lead), a filter
 that toggles off on a second tap, and one timeline; questions are under Now, not in its history.
 
-The top-right **…** menu opens **Used today** and **Settings**. Other factories and pairing again
-remain available when applicable. Pause all work's menu wiring is separate from #331. The shared
+The top-right **…** menu opens **Pause all work** (**Resume work** while paused), **Used today**
+and **Settings**. Other factories and pairing again remain available when applicable. An older Mac
+without factory pause shows no switch. Pausing and resuming need no confirmation. Immediately over
+Chat's prompt, including when a question replaces it, stands “Paused since 14:05”, or
+“Paused since 31 December, 14:05” when not today, and **Resume** at the right. Other prompt notices
+stand above it. Writing and answering remain available while paused. The paired phone already has
+permission to pause and resume. The shared
 question tray replaces the prompt: one exact question, oldest first, with Later, previous and next.
 Later restores the same draft and a question-count button. A new question never replaces a focused
 prompt or a saved draft. All existing read-to-end, revision, cooldown, Mac-away and signing
@@ -1201,7 +1206,8 @@ again).
 
 - **Stores** are `@Observable` classes on the main actor: `Session` (the pairing, the link's
   state, the hello, and the limits of your subscriptions, which are the whole Mac's), one `FactoryStore` for each factory (bots, projects, runs, asks, boards,
-  routines, usage, and a `ChatStore` for each chat opened), and the `Outbox`. Views read stores
+  routines, usage, and a `ChatStore` for each chat opened), a `FactoryWork` beside each factory
+  for its factory-wide pause, and the `Outbox`. Views read stores
   and call their methods; no view calls the link.
 - **A screen says what it needs** when it appears (`store.need(.board(project))`), and the store
   fetches it unless it's fresh, at most one request of a kind at a time, with one more after it
@@ -1219,18 +1225,26 @@ again).
   | `routine.` | `routine.list` |
   | `artifact.` | nothing yet |
   | `factory.loaded` | `factory.list`, and everything for that factory |
+  | `factory.paused`, `factory.resumed` | `factory.work_state` for that factory |
   | any other | nothing |
 
 - **`run.delta`** grows a draft keyed by `run_id` and `reply`. As §14.2 has it: the draft ends when
   its message arrives, later pieces for that reply are dropped, and a run's drafts are forgotten
   when the run stops running.
 - **On every connection:** the hello; `factory.list`; for each loaded factory
-  `session.subscribe { factory, since_seq, deltas }` and `approval.list`; then, for the shown
-  factory, `bot.list`, `project.list`, `run.list` and what the screen in front needs.
+  `session.subscribe { factory, since_seq, deltas }`, `factory.work_state` and `approval.list`;
+  then, for the shown factory, `bot.list`, `project.list`, `run.list` and what the screen in front needs.
   `deltas` is true for the shown factory only, and choosing another factory subscribes again.
 - **`since_seq`** is the last `seq` the phone saw of that factory, when it last connected less
   than 7 days ago; else it's left out. The replayed events only mark what's new: the lists were
   just loaded fresh.
+
+`FactoryWork` confirms the pause state before enabling a change. Pause and resume carry a fresh
+`request_id` and the factory id, never queue or retry, and never change the displayed state before
+the Mac answers. A lost or refused write is reconciled by a read, not a repeated write. Disconnects
+invalidate pending replies and disable changes until the state is read on reconnection. A Mac
+that doesn't know `factory.work_state` supplies no switch. This controller is shared with the Mac
+app.
 
 ### 8.5 The Rust package
 

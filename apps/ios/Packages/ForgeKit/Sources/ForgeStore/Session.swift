@@ -9,6 +9,9 @@ import Observation
 public final class Session {
     public private(set) var factories = Loaded<[FactorySummary]>()
     public private(set) var stores: [String: FactoryStore] = [:]
+    /// Factory-wide work controls, kept beside their stores for both apps.
+    public private(set) var work: [String: FactoryWork] = [:]
+    public var shownWork: FactoryWork? { shown.flatMap { work[$0.id] } }
     /// The factory on all three tabs. None until the Mac first answered.
     public private(set) var shown: FactoryStore?
     /// The line that says the Mac isn't reached, while it isn't.
@@ -117,7 +120,7 @@ public final class Session {
         opening?.cancel()
         following?.cancel()
         // Nothing new is sent.
-        stores.values.forEach { $0.isConnected = false }
+        stores.values.forEach { connection(false, to: $0) }
         writes.onceDone = { [weak self] in self?.close() }
         leaving = Task { [weak self, patience] in
             try? await Task.sleep(for: patience)
@@ -166,7 +169,7 @@ public final class Session {
         (listening + tasks.compactMap(\.self)).forEach { $0.cancel() }
         // Nobody listens any more, so they're told here: what's still queued
         // isn't sent, nor kept again where it was deleted.
-        stores.values.forEach { $0.isConnected = false }
+        stores.values.forEach { connection(false, to: $0) }
         close()
     }
 
@@ -274,7 +277,7 @@ public final class Session {
             opening?.cancel()
             following?.cancel()
             isOpen = false
-            stores.values.forEach { $0.isConnected = false }
+            stores.values.forEach { connection(false, to: $0) }
             // Tries that fail one after the other lose it once.
             lostAt = lostAt ?? clock.now()
             if let new = Stop(why) {
@@ -328,7 +331,7 @@ public final class Session {
                 guard !Task.isCancelled else { return }
                 store.caughtUpAt = last ?? 0
                 store.isCatchingUp = false
-                store.isConnected = true
+                connection(true, to: store)
                 store.startOver(isShown: store.id == shown?.id)
                 goOn(store)
             }
@@ -351,12 +354,15 @@ public final class Session {
                 stores[factory.id] = FactoryStore(
                     id: factory.id, link: link, clock: clock, answers: answers, writes: writes,
                     in: folder)
+                work[factory.id] = FactoryWork(factory: factory.id, link: link, writes: writes)
             }
             for factory in list { stores[factory.id]?.deletedBots = factory.deletedBots ?? [] }
             for (id, store) in stores where !isLoaded(id) {
-                store.isConnected = false
+                connection(false, to: store)
             }
             stores = stores.filter { id, _ in list.contains { $0.id == id } }
+            for (id, control) in work where stores[id] == nil { control.connection(false) }
+            work = work.filter { stores[$0.key] != nil }
             if shownFactory == nil {
                 let first = list.first { isLoaded($0.id) } ?? list.first
                 shown = first.flatMap { stores[$0.id] }
@@ -406,6 +412,11 @@ public final class Session {
         if case .delta(let delta) = note { stores[delta.factory]?.take(delta) }
         guard case .event(let event) = note, let store = stores[event.factory] else { return }
         store.take(event, isShown: store.id == shown?.id)
+        if ["factory.paused", "factory.resumed"].contains(event.kind),
+            !store.isCatchingUp, event.seq > store.caughtUpAt
+        {
+            work[store.id]?.refresh()
+        }
         if event.kind == "factory.loaded", !store.isCatchingUp, event.seq > store.caughtUpAt {
             follow { [self] in
                 await loadFactories()
@@ -413,7 +424,7 @@ public final class Session {
                 for recovered in stores.values where isLoaded(recovered.id) && !recovered.isConnected {
                     _ = await subscribe(recovered)
                     guard isOpen, !Task.isCancelled else { return }
-                    recovered.isConnected = true
+                    connection(true, to: recovered)
                     if recovered.id != store.id {
                         recovered.startOver(isShown: recovered.id == shown?.id)
                     }
@@ -422,6 +433,11 @@ public final class Session {
                 store.startOver(isShown: store.id == shown?.id)
             }
         }
+    }
+
+    private func connection(_ connected: Bool, to store: FactoryStore) {
+        store.isConnected = connected
+        work[store.id]?.connection(connected)
     }
 
     /// A factory is reached again: what waited for that is sent.
@@ -447,6 +463,7 @@ public final class Session {
         for store in stores.values {
             await store.settled()
         }
+        for control in work.values { await control.settled() }
     }
 }
 

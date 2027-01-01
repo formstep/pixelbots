@@ -11,9 +11,11 @@ struct PromptQuestions<Prompt: View>: View {
     @ViewBuilder let prompt: Prompt
 
     @State private var wordsAreEmpty = true
+    @State private var workNoticeHeight: CGFloat = 0
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
     @Environment(\.isDesk) private var isDesk
+    @Environment(\.factoryWorkSession) private var workSession
 
     var body: some View {
         let queue = whereabouts.questions(in: context.store)
@@ -25,6 +27,17 @@ struct PromptQuestions<Prompt: View>: View {
                     .padding(.horizontal, Space.l)
             }
             if let id = queue.shown, let item = items.first(where: { $0.id == id }) {
+                if let work = workSession?.shownWork, work.isPaused || work.problem != nil {
+                    VStack(spacing: 0) {
+                        WorkProblemLine()
+                        WorkPauseLine()
+                    }
+                    .padding(.horizontal, isDesk ? Space.l : Phone.dockInset)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                        workNoticeHeight = $0 + Space.m
+                    }
+                    .onDisappear { workNoticeHeight = 0 }
+                }
                 panel(item, queue)
                     .padding(.horizontal, Space.l)
                     .id(id)
@@ -137,7 +150,7 @@ struct PromptQuestions<Prompt: View>: View {
         switch item {
         case .ask(let ask):
             QuestionAsk(info: ask, store: context.store, seen: context.seen,
-                        room: max(0, room - Space.tap - Space.l * 3)) {
+                        room: max(0, room - workNoticeHeight - Space.tap - Space.l * 3)) {
                 wordsAreEmpty = $0
             } answered: { line in
                 record(line, ask: ask.id)

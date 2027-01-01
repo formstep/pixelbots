@@ -284,9 +284,17 @@ The lead's face stands in the middle over Chat, its name underneath in a small g
 Projects and Bots have their names in Title 1 at the leading edge of the top bar. All three
 have the system's … menu at the trailing edge. Back is the system's button on a pushed page.
 
-The menu has Used today and Settings. Pause all work stands before them once supported.
+The menu has Pause all work (Resume work while paused), Used today and Settings. The pause item
+stands only when the Mac supports factory pause, with no confirmation.
 Show the factories when there's a choice, the present one checked. Pair again appears when
 needed. Used today pushes on the present tab. Settings is a system sheet.
+
+**Factory pause, both apps (operator, #339).** Directly over the prompt, after all its other notices,
+stands “Paused since 14:05”, or “Paused since 31 December, 14:05” if not today. Use the 24-hour clock,
+Footnote and `muted`, aligned with the prompt's text. Resume is a plain button in `text` at the right end,
+44 points to tap on the phone. No box, icon, accent or movement. Keep it directly over a question
+when that replaces the prompt; questions can still be answered. VoiceOver reads the line then Resume.
+While the Mac is away the last-known line stays and Resume is disabled.
 
 Glass is the system's and only for what floats. What scrolls has none. Reduce Transparency
 uses the system's solid treatment. The phone draws neither a gradient nor a shadow.
@@ -947,8 +955,8 @@ No Chat or Results row and no duplicate lead. Large bots have 32-point faces, na
 the open project's bots, any working, any needing you or stuck. Others are 16-point faces in 32-point places,
 wrapping without a cutoff or fade, named for hover and VoiceOver. Clicking one opens it without changing the
 sizing context. Resizing moves briefly; with Reduce Motion it is instant. Quiet projects unfold in place.
-The factory's native menu has Used today, Settings and other factories. Pause all work is absent until #330;
-never put those words over a routines-only switch (operator, #327).
+The factory's native menu has Pause all work (Resume work while paused), Used today, Settings and other
+factories. The pause item is absent on an older Mac without factory-pause support. It has no confirmation.
 
 **Bots and Settings.** Bots itself opens everyone's Now and timeline by day. A bot has its face, name and purpose,
 then that timeline, not Work/Memory/About tabs. Activity and its rail are gone. Settings retains the existing

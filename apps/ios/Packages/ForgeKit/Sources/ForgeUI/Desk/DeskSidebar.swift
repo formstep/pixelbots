@@ -146,6 +146,7 @@ private struct DeskFactory: View {
     var body: some View {
         if let shown = session.shownFactory {
             Menu {
+                if let work = session.shownWork { WorkMenuItem(work: work) }
                 Button { chosen = .used } label: {
                     Label { Text("Used today") } icon: { Symbol.used.drawn(Desk.icon) }
                 }

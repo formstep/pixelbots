@@ -56,9 +56,11 @@ precedence over earlier screen descriptions. The iPhone changes are separate fro
 - **The bots that matter now are large:** the open project's bots, any at work, and any needing you or stuck,
   with their names and what they do. The others are small named-on-hover faces, wrapping without a cutoff or fade.
   Clicking a bot preserves that sizing context, so nothing jumps under the pointer. In Chat no project is open.
-- **The factory's name** opens Used today, Settings, and other factories when there are any. **Pause all work
-  is omitted until #330 supplies a real factory-wide pause.** Pausing routines alone must never carry that label
-  (operator, #327).
+- **The factory's name** opens Pause all work (Resume work while paused), Used today, Settings,
+  and other factories when there are any. An older Pixelbots without factory pause has no switch.
+  There is no confirmation. Directly over Chat's prompt, or the question replacing it, stands
+  “Paused since 14:05” (“Paused since 31 December, 14:05” if not today), with Resume at its right.
+  Other prompt notices stand above this line. Writing and answering remain available while paused.
 - **The marks** are `PixelMark`: the empty field when a bot needs you, ahead of moving tiles while it works;
   the broken block for work that got stuck. A sidebar mark stands alone with a tooltip and VoiceOver name.
 - **A project** is its name, linked faces of its bots and the first sentence of its `about` (operator, #327),
