@@ -52,3 +52,14 @@ These are future scoped exceptions, not a global relaxation of the existing huma
 Mac protection is not a kernel-exploit or hard hostile-code CPU/memory-availability guarantee. Unseen children may remain confined; uncertain domains are quarantined/pinned, not reused for executable verification. Fresh copies and checks cost disk/time. New package sets still ask; simulators keep asking. Cache/tool/card-time defaults need measurement before activation. Actual unreported provider-token maximum remains unproved. Stop is not a ban on independent same-subject work; pause is the project's hold.
 
 Build in small inactive classes: #300 before #306; #306→#307→#308→existing #6 for commands; #310 plus narrow #311 for run continuations; #309/#311/#312 for scoped starts. Later #324→#326 waits/jobs; #313 incorporates #314 bounded supervision/recovery; #316→#317 evidence/arrival/reverts; #315 fixed-profile bootstrap; #318 only memory uptake. #319/#320 app screens remain separately designed; #321/#322 consolidate QA/review without replacing per-PR gates; #323 is a separately approved real-model trial after fake rehearsal. Serialize shared backend edits, one PR/card, split excess first. No installed data, login item, Keychain, push or publication is authorized.
+
+## Open until the card that builds it
+
+Revision 5 leaves these implementation details open; this transcription decides none of them:
+
+- **#324:** wait wire schema and concrete continuation-context/result-reference/excerpt bounds.
+- **#306/#308:** concrete proven OS/toolchain roots, support-service and execution profiles; **#307:** concrete proven source/manual adapter profiles.
+- **#310:** measured cache/tool/card-time sizing and versioned conformance details for both providers before activation; no hard unreported-use bound is established here.
+- **#316:** additional named project paths requiring protection.
+- **#318:** exact eligible-run population and two-week measurement window for the memory-judgment follow-up.
+- **#317:** concrete destination refs and reconciliation of the dogfood/operator arrangements before activation.
