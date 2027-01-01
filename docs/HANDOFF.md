@@ -50,7 +50,14 @@ rules also apply to client tests. Never test in a worktree under `/tmp` or `/pri
 stand-in program resolution may otherwise run real Git. After moving a worktree, clean its
 build output because test binaries retain old paths.
 
-For milestone acceptance, use the [observer pass](trials/observer.md), `scripts/observe.sh`
+Before closing a milestone, run the
+[thermo-nuclear-code-quality-review](../forge/skills/thermo-nuclear-code-quality-review/SKILL.md)
+skill on its commits (`git diff <milestone-start>..HEAD`), with four reviewers, one per part. Fix
+what they block, then have the fixes re-read. A milestone ticks only when every reviewer says no
+blockers. Bundles of cards between milestones get one review and one whole check (Onur, 2026-12-31).
+
+After that comes the observer pass. It doesn't hold the milestone's tick; what it finds goes to
+PROGRESS.md's follow-ups. Use the [observer pass](trials/observer.md), `scripts/observe.sh`
 and [newcomer trial](trials/newcomer.md) in addition to automated checks. Real-model trials
 need Onur's permission each time. Read the app beside its spec and design; record findings in
 PROGRESS rather than claiming an untried behavior works.

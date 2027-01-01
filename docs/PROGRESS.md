@@ -60,6 +60,8 @@ has evidence. Do not infer new authority from a historical proposal or an accept
 - [ ] Verify current app and CLI coverage for template install/update preview, permission narrowing,
   commit pinning, local-path disclosure, changed routines staying off and file-by-file conflict handling.
   The missing terminal `/update` form is no longer work to build.
+- [ ] A template's `.gitattributes` can hide its files' changes in `git diff` and on GitHub; Pixelbots' own
+  preview shows them. Refuse names that start with `.git` in a template? (Proposed: yes.)
 - [ ] Decide whether an update should be a durable proposal rather than a preview applied immediately.
   Do not merge permission lines into rules nobody wrote.
 - [ ] Decide whether briefs may be changed after creation and whether the starter lead gets a brief
@@ -199,6 +201,7 @@ Existing refusals remain even if a new implementation could be more permissive.
   Clean pending refs safely on timeout or crash; own the Git stdin writer task. Check unsupported plain stash entries.
 - Recheck case-insensitive packed/loose ref collisions before GC, including tags fetched without explicit names.
   Preserve the documented accepted reflog-old-side and broken-newest-stash limits until deliberately changed.
+- `is_clean` doesn't honour `status.showUntrackedFiles`, so a repository that hides untracked files may count as clean.
 - Sandbox Git writes allow only proven Git state. Bisect, sparse checkout, submodule and worktree administration
   fail closed until their paths are shown safe. A planted rebase/sequencer `exec` must not later execute outside
   confinement when the person continues it.
@@ -249,6 +252,7 @@ Existing refusals remain even if a new implementation could be more permissive.
   changes/removal and prevent new instances after stop. Keep exact tool-version approval and changed-tool refusal.
 - Confirm unsupported MCP protocol versions remain refused until the SDK's tool-retention behavior is safe.
   A new server may need server-only then tool-version asks; tools accepted mid-session are offered next session.
+- `clean` keeps `\n`, so a server's error can print lines that look like Pixelbots' own.
 - Distinguish Pixelbots' own MCP transport refusals from untrusted server errors when marking provenance.
   Make redaction-store construction canonical, and test unknown-field refusals and nonterminal confirmations.
 - Verify remote OAuth callbacks listen only on loopback with closed stdin and that reconnect failures have a clear
@@ -267,6 +271,10 @@ Existing refusals remain even if a new implementation could be more permissive.
 - Audit transitive marks through messages, comments, cards, notes, peer answers, project-file versions and workflow
   output. Repository-file writes by marked runs are an older coverage question, not permission to remove existing
   marks. The clean lead, an overview, a new session or review must not launder provenance.
+- What another bot wrote isn't marked as such everywhere: a workflow step's output, and bots' messages in a
+  channel's history, reach the next bot without the fence that notes and web pages get, so a message that holds
+  "you: …" could pass for yours. Fence them? (Proposed: yes.) This is about who wrote it, not about outside content.
+- A file ask shows the path the model wrote, not the real one.
 - Tainted runs keep once-only answers and ask before outside effects under spec §16.1; they currently cannot call
   `ask_bot`. Existing program rules and MCP asking are not a complete network confinement guarantee.
 - Cards remain marked after replacing their prose. Memory has no trust button under ADR 67: numbers are given
