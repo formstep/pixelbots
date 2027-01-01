@@ -168,9 +168,36 @@ pub struct Status {
     pub note: String,
 }
 
+/// Report a model request only after the choice has been read or saved.
+pub async fn status(
+    daemon: &Daemon,
+    id: &str,
+    factory: &forge_core::config::Factory,
+    text: &str,
+) -> io::Result<Status> {
+    if let Some(status) = bot_command(daemon, id, factory, text).await? {
+        return Ok(status);
+    }
+    let change = (text != ":model").then_some(text);
+    let label = choice(daemon, id, change).await?.unwrap_or_else(|| {
+        let model = factory
+            .forge
+            .defaults
+            .model
+            .as_deref()
+            .unwrap_or("Claude default");
+        format!("factory defaults ({model})")
+    });
+    let saved = if change.is_some() { " · saved" } else { "" };
+    Ok(Status {
+        history: format!(":model · {label}{saved}"),
+        note: format!(":model · {label} · {HELP}"),
+    })
+}
+
 /// Handle a bot-specific command before the normal factory-wide command.
 /// Reuse the same validation and atomic store. A post never starts the bot.
-pub async fn bot_command(
+async fn bot_command(
     daemon: &Daemon,
     id: &str,
     factory: &forge_core::config::Factory,
