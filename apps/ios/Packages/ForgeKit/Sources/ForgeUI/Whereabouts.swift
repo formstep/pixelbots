@@ -212,6 +212,7 @@ enum Place: Hashable {
     #if os(macOS)
     case file(project: String, name: String)
     case document(project: String, id: Int)
+    case botDetail(String, DeskBotDetail)
     #endif
     /// And its chat.
     case chat(String)

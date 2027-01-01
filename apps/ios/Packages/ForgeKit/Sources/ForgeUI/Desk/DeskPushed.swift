@@ -20,6 +20,8 @@ struct DeskPushed: View {
             DeskResults(session: session, store: store, project: name)
         case .project(let name), .chat(let name), .next(let name):
             DeskProject(session: session, store: store, name: name)
+        case .botDetail(let bot, let detail):
+            DeskBotDetails(session: session, store: store, bot: bot, detail: detail)
         case .bot(let bot), .old(let bot):
             DeskBot(session: session, store: store, bot: bot)
         case .conversation(let talk):

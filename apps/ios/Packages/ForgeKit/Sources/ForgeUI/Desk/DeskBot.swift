@@ -22,7 +22,7 @@ struct DeskBot: View {
             hasPrompt: bot == nil || known != nil
         ) { seen in
             if let known {
-                BotHead(bot: known, look: seen.looks[known.id], works: store.works(known))
+                BotHead(bot: known, look: seen.looks[known.id], works: store.works(known), hasMenu: store.isHere)
                     .padding(.top, Space.l)
             } else {
                 DeskPageHead(title: "Bots") { EmptyView() }.padding(.top, Space.l)
@@ -51,7 +51,10 @@ struct DeskMemory: View {
             session, store, .chats, needs: [.bots, .memories(of: bot)], writer: Writer(store, .bot(bot)),
             problems: [read.problem, store.bots.problem], isRead: read.value != nil, hasLead: false, hasPrompt: false
         ) { seen in
-            if let known { BotHead(bot: known, look: seen.looks[bot], works: store.works(known)) }
+            if let known {
+                BotHead(bot: known, look: seen.looks[bot], works: store.works(known))
+                    .padding(.top, Space.l)
+            }
         } content: { _ in
             if let list = read.value { notes(list) }
         }

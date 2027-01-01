@@ -188,7 +188,9 @@ public struct DeskView: View {
         case .project(let name), .board(let name), .files(let name), .projectResults(let name): return inALine(name)
         case .bot(let name): return inALine(name)
         case .knowledge: return "Knowledge"
-        case .settings, .memory, .about: return "Settings"
+        case .settings: return "Settings"
+        case .memory: return DeskBotDetail.memory.rawValue
+        case .about: return DeskBotDetail.about.rawValue
         case .used: return "Used today"
         case .bots, .activity: return "Bots"
         case nil: return "Back"
@@ -214,7 +216,7 @@ public struct DeskView: View {
     private var sidebarSelection: DeskPlace? {
         guard let page = whereabouts.open[whereabouts.tab]?.last else { return chosen }
         switch page {
-        case .bot(let name), .old(let name): return .bot(name)
+        case .bot(let name), .old(let name), .botDetail(let name, _): return .bot(name)
         case .project(let name), .chat(let name), .next(let name), .projectResults(let name): return .project(name)
         case .file(let project, _), .document(let project, _): return .project(project)
         case .card(let number), .asked(let number):
@@ -381,7 +383,6 @@ private struct DeskRoot: View {
             DeskBot(session: session, store: store)
         case .used:
             UsedScreen(session: session, store: store, tab: .chats).onDesk("Used today")
-                .environment(\.isDeskSettingsChild, true)
         case .projectResults(let name): DeskResults(session: session, store: store, project: name)
         case .project(let name): DeskProject(session: session, store: store, name: name)
         case .board(let name):
@@ -391,10 +392,8 @@ private struct DeskRoot: View {
         case .knowledge: DeskKnowledge(session: session, store: store)
         case .settings: DeskSettings(session: session, store: store)
         case .bot(let bot): DeskBot(session: session, store: store, bot: bot)
-        case .memory(let bot): DeskMemory(session: session, store: store, bot: bot).onDesk("Memory")
-                .environment(\.isDeskSettingsChild, true)
-        case .about(let bot): DeskBotAbout(session: session, store: store, bot: bot).onDesk("What it may do")
-                .environment(\.isDeskSettingsChild, true)
+        case .memory(let bot): DeskBotDetails(session: session, store: store, bot: bot, detail: .memory)
+        case .about(let bot): DeskBotDetails(session: session, store: store, bot: bot, detail: .about)
         }
     }
 }
@@ -508,7 +507,7 @@ private struct DeskHead<Beside: View>: View {
     @Environment(\.sidebar) private var sidebar
     @Environment(\.reached) private var reached
     @Environment(\.accessibilityReduceMotion) private var isStill
-    @Environment(\.isDeskSettingsChild) private var isSettingsChild
+    @Environment(\.deskParentBot) private var parentBot
     @Environment(\.deskDestination) private var destination
     @Environment(\.deskHeadFace) private var face
     @Environment(\.deskBackName) private var backName
@@ -538,8 +537,8 @@ private struct DeskHead<Beside: View>: View {
                 DeskBackButton(name: backName) {
                     whereabouts.open[whereabouts.tab]?.removeLast()
                 }
-            } else if isSettingsChild {
-                DeskBackButton(name: "Settings") { destination.does(.settings) }
+            } else if let parentBot {
+                DeskBackButton(name: inALine(parentBot)) { destination.does(.bot(parentBot)) }
             }
             if let face { FaceView(look: face, pixel: Pixel.name) }
             if !title.isEmpty {

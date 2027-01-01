@@ -36,25 +36,6 @@ struct DeskSettings: View {
                 DeskPhones(session: session, store: store)
             }
             if let entry, let paired = entry.paired { away(entry, paired) }
-            if store.isHere {
-                // Keep each repeated bot ID inside its own lazy-row scope.
-                // Flattened sibling ForEachs otherwise reuse permission rows
-                // for memories as Settings scrolls.
-                VStack(alignment: .leading, spacing: 0) {
-                    SectionLabel(name: "What bots may do")
-                    ForEach(store.team, id: \.id) { bot in
-                        DeskSettingsLink(name: "\(inALine(bot.id))", symbol: .people, place: .about(bot.id))
-                    }
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    SectionLabel(name: "Memory")
-                    ForEach(store.team, id: \.id) { bot in
-                        DeskSettingsLink(name: "\(inALine(bot.id))", symbol: .book, place: .memory(bot.id))
-                    }
-                }
-            }
-            SectionLabel(name: "Usage")
-            DeskSettingsLink(name: "Used today", symbol: .used, place: .used)
         }
         .onDesk("Settings")
     }

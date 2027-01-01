@@ -11,13 +11,15 @@ struct BotHead: View {
     let works: Bool
     /// What stands under its name, if not what it's for.
     var words: String?
+    var hasMenu = false
 
     @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         if isDesk {
             #if os(macOS)
-                DeskPageHead(title: inALine(bot.id), look: look, works: works, hasFace: true) {
+                DeskPageHead(title: inALine(bot.id), look: look, works: works, hasFace: true,
+                             menu: hasMenu ? DeskBotMenu(bot: bot.id) : nil) {
                     Text(verbatim: inALine(words ?? bot.description))
                         .type(.body)
                         .foregroundStyle(Paint.muted)

@@ -45,8 +45,8 @@ import Testing
         let (stage, _) = try await stage("settings")
         try await stage.scroll(widerThan: Desk.sidebar.most)
         let heard = try await stage.heard()
-        for group in ["What bots may do", "Memory", "Usage"] {
-            #expect(heard.contains { $0.label == group }, "\(group)")
+        for group in ["What bots may do", "Memory", "Usage", "Used today"] {
+            #expect(!heard.contains { $0.label == group }, "\(group)")
         }
         #expect(!heard.contains { $0.role == "AXTextField" })
         #expect(!heard.contains { $0.label == "Knowledge" })

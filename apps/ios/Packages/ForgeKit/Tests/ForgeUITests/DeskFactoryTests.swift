@@ -17,13 +17,7 @@ import Testing
                 .environment(\.deskDestination, Handed { opened = $0 }),
             of: demo.session)
         let button = try #require(try await stage.heard().first { $0.role == "AXMenuButton" })
-        let tracking = Tracking()
-        let center = NotificationCenter.default
-        center.addObserver(tracking, selector: #selector(Tracking.opened), name: NSMenu.didBeginTrackingNotification, object: nil)
-        defer { center.removeObserver(tracking) }
-        button.press()
-        try await stage.settle()
-        let menu = try #require(tracking.menu)
+        let menu = try await stage.openMenu(button)
         let items = menu.items.filter { !$0.isSeparatorItem }
         #expect(items.contains { $0.title == "Settings" })
         #expect(items.contains { $0.title == "Used today" })
@@ -33,6 +27,32 @@ import Testing
             menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.title == "Knowledge" }))
             #expect(opened == .knowledge)
         }
+    }
+
+    @Test(arguments: ["bot:tester", "memory:tester", "about:tester"])
+    func aPairedMacHasNoLocalBotActions(_ opening: String) async throws {
+        let session = Session(link: StagedLink(isWriting: false), clock: .demo())
+        let stage = try await Stage(DeskView(session: session, opening: opening), of: session,
+                                    Setting(name: "desk", screen: CGSize(width: 1180, height: 780), foot: 0, head: 0))
+        let heard = try await stage.heard()
+        let store = try #require(session.shown)
+        #expect(!store.shelf[memories: "tester"].isSettled)
+        #expect(!store.shelf[about: "tester"].isSettled)
+        #expect(heard.contains { $0.label == "Write to tester" })
+        #expect(heard.contains { $0.label == "tester" && $0.role == "AXStaticText" })
+        #expect(!heard.contains { $0.role == "AXMenuButton" && $0.frame.minX >= Desk.sidebar.ideal })
+    }
+}
+
+extension Stage {
+    func openMenu(_ button: Heard) async throws -> NSMenu {
+        let tracking = Tracking()
+        let center = NotificationCenter.default
+        center.addObserver(tracking, selector: #selector(Tracking.opened), name: NSMenu.didBeginTrackingNotification, object: nil)
+        defer { center.removeObserver(tracking) }
+        button.press()
+        try await settle()
+        return try #require(tracking.menu)
     }
 
     @MainActor private final class Tracking: NSObject {

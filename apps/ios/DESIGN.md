@@ -1055,10 +1055,14 @@ and a separate `Desk.button` add control. The factory menu uses native system im
 (Resume work while paused), Used today, Knowledge on this Mac, Settings and other factories.
 The pause item is absent on an older Mac without factory-pause support. It has no confirmation.
 
-**Bots and Settings.** Bots itself opens everyone's Now and timeline by day. A bot has its face, name and purpose,
-then that timeline, not Work/Memory/About tabs. Activity and its rail are gone. Settings retains the existing
-controls and groups services and keys, phones and other Macs, instructions, skills, permissions and
-model, memory, routines and usage. Routines have switches, not history destinations. None has a prompt.
+**Bots and Settings.** Bots opens everyone's Now and timeline by day. A pixelbot's page shows its
+face, name and purpose above its timeline. On the Mac running the factory, the ellipsis beside the name
+opens Memory or About & permissions. The latter shows instructions, skills, rules and model details.
+Both pages keep the pixelbot selected in the sidebar. Back returns to that pixelbot.
+
+Settings holds shared controls for the factory model, concurrent work, usage limits, routines,
+services and keys, and paired devices. Used today opens from the factory menu. Settings, Memory and
+About & permissions have no prompt.
 
 **Motion** is `Desk.quick` for the pointer and `Motion.fade` for what comes and goes. With Reduce Motion nothing
 moves from its place: only colors and fades stay, and faces stand still.
