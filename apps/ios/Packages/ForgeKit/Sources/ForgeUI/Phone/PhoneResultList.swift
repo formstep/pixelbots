@@ -1,22 +1,19 @@
 import ForgeStore
 import ForgeWire
 
-/// The existing factory result window can prove completeness only when it
-/// is shorter than its limit. Never call a saturated window "All N".
+/// Project-scoped replies are already accepted work. Their total is not
+/// inferred from the factory's bounded newest-results window.
 @MainActor enum PhoneResultList {
     static func project(_ name: String, in store: FactoryStore) -> [ResultInfo] {
-        (store.shelf.results.value ?? [])
-            .filter { $0.project == name && store[card: $0.card].value?.card.isDone == true }
-            .sorted { ($0.atMs, $0.card) > ($1.atMs, $1.card) }
+        store.shelf[results: name, before: nil].value?.results ?? []
     }
 
     static func isComplete(_ project: String, in store: FactoryStore) -> Bool {
-        guard let results = store.shelf.results.value, results.count < ResultsParams.maximum else { return false }
-        return results.filter { $0.project == project }.allSatisfy { store[card: $0.card].value != nil }
+        store.shelf[results: project, before: nil].value?.next == nil
+            && store.shelf[results: project, before: nil].value != nil
     }
 
     static func needs(_ project: String, in store: FactoryStore) -> Set<Need> {
-        Set((store.shelf.results.value ?? []).filter { $0.project == project }.map { Need.card($0.card) })
-            .union([.bots, .results])
+        [.bots, .projectResults(project, before: nil)]
     }
 }

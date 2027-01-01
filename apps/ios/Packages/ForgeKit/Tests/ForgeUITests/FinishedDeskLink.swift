@@ -14,6 +14,17 @@ final class FinishedDeskLink: DeskLink {
     func close() { demo.close() }
 
     func call(_ method: ForgeWire.Method, _ params: Data) async throws -> Data {
+        if method == .resultList, let asked = try? Wire.decode(ResultsParams.self, from: params), let project = asked.project {
+            let legacy = ResultsParams(factory: asked.factory, limit: ResultsParams.maximum)
+            let bytes = try await demo.call(method, Wire.encode(legacy))
+            let all = (try JSONSerialization.jsonObject(with: bytes) as? [[String: Any]] ?? [])
+                .filter { $0["project"] as? String == project }
+            let rows = all.filter { row in
+                guard let before = asked.before else { return true }
+                return (row["at_ms"] as? Int ?? 0, row["card"] as? Int ?? 0) < (before.atMs, before.card)
+            }
+            return try JSONSerialization.data(withJSONObject: ["results": rows, "total": all.count])
+        }
         let answer = try await demo.call(method, params)
         if method == .approvalList,
             let asks = try JSONSerialization.jsonObject(with: answer) as? [[String: Any]]

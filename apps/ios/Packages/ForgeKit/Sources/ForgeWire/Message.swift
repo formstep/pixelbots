@@ -16,6 +16,13 @@ public struct MessageInfo: Decodable, Hashable, Sendable {
     public var reply: Int?
     /// What a notice of Forge's is about, if it's about an ask.
     public var approval: ApprovalNotice?
+
+    public init(seq: Int = 0, id: String = "", channel: String = "", author: String,
+                authorKind: Word<AuthorKind>, text: String, tsMs: Int = 0,
+                runId: String? = nil, reply: Int? = nil, approval: ApprovalNotice? = nil) {
+        (self.seq, self.id, self.channel, self.author, self.authorKind) = (seq, id, channel, author, authorKind)
+        (self.text, self.tsMs, self.runId, self.reply, self.approval) = (text, tsMs, runId, reply, approval)
+    }
 }
 
 public enum AuthorKind: String, Sendable, CaseIterable {

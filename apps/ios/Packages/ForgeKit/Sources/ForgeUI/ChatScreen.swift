@@ -54,7 +54,15 @@ struct ChatScreen: View {
     private var needs: Set<Need> {
         if case .project = talk, isGone { return [.bots, .projects] }
         var needs: Set<Need> = [.bots, .projects, .runs, .asks, .boards, .chat(talk)]
-        if talk == .lead { needs.formUnion(Need.ofAsks(in: store)) }
+        if talk == .lead {
+            needs.formUnion(Need.ofAsks(in: store))
+            needs.insert(.results)
+            for project in store.projects.value ?? [] {
+                needs.insert(.board(project: project.name))
+                if isDesk, store.isHere { needs.insert(.files(project: project.name)) }
+            }
+            if isDesk, store.isHere { needs.insert(.documents) }
+        }
         if case .card(let number) = talk { needs.insert(.card(number)) }
         // Which card starts after it.
         if let project = card?.card.project { needs.insert(.board(project: project)) }
@@ -213,6 +221,7 @@ struct ChatScreen: View {
         .chatBar(isDesk || isGone || talk == .lead ? nil : who(seen))
         .watchesAnswers(of: store)
         .modifier(OpensCards())
+        .environment(\.messageNames, store.messageNames(includingFiles: isDesk))
         .environment(\.isMacAway, seen.isAway)
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
         .onChange(of: chat.outgoing.last?.id) { old, new in
@@ -286,9 +295,13 @@ struct ChatScreen: View {
             if session.reach == nil { Skeleton(hasLead: false).apart() }
         } else {
             let messages = chat.messages
-            receiptLines(after: nil)
+            let results = ChatResults(
+                results: talk == .lead ? store.shelf.results.value ?? [] : [],
+                done: Set(store.referenceCards.filter(\.isDone).map(\.number)), messages: messages,
+                notBefore: chat.hasOlder ? messages.first?.tsMs ?? .min : .min)
+            receiptLines(after: nil, results: results)
             let lines = chatLines(
-                chat.words, runs: runs, waiting: Set((store.asks.value ?? []).map(\.id)),
+                chat.words.showing(results), runs: runs, waiting: Set((store.asks.value ?? []).map(\.id)),
                 foldsRuns: card != nil, at: seen.moment)
             if let card, let words = card.asksFor {
                 let isParted = !lines.isEmpty || !chat.outgoing.isEmpty || asksIfDone != nil
@@ -304,12 +317,12 @@ struct ChatScreen: View {
             ]
             let order = ChatOrder(pages, description: descriptionRows, isYours: descriptionIsYours)
             ChatHistory(pages: pages, measures: { scroll.measures($0, frame: $1) }) { row in
-                view(row, lines, messages, seen)
+                view(row, lines, messages, seen, results)
             } newest: {
                 // The last ones, as many as fill the screen, are laid out
                 // whole. Older groups stay lazy and bounded.
                 newest(Array(rows[from...])) { row in
-                    view(row, lines, messages, seen)
+                    view(row, lines, messages, seen, results)
                 } asks: {
                     if let ask = asksIfDone, !lines.contains(where: { $0.isNotice(of: ask.id) }) {
                         AskInChat(id: ask.id, what: ask.notice(store.leader), store: store, seen: seen).apart()
@@ -418,7 +431,7 @@ struct ChatScreen: View {
     /// One view for each row, so that a long chat isn't built whole to count
     /// them.
     private func view(
-        _ row: ChatRow, _ lines: [ChatLine], _ messages: [MessageInfo], _ seen: Seen
+        _ row: ChatRow, _ lines: [ChatLine], _ messages: [MessageInfo], _ seen: Seen, _ results: ChatResults
     ) -> some View {
         tracked(
             VStack(alignment: .leading, spacing: Space.xxl) {
@@ -429,19 +442,23 @@ struct ChatScreen: View {
                         piece(row, of: reading, messages, seen)
                     }
                 } else {
-                    view(row.line, lines, seen)
+                    if let group = results.groups[row.line.id] {
+                        ChatResultGroup(store: store, group: group)
+                    } else {
+                        view(row.line, lines, seen)
+                    }
                 }
-                if row.isLast { receiptLines(after: row.line.id) }
+                if row.isLast { receiptLines(after: row.line.id, results: results) }
             }
             .apart(row.isLast), id: row.id)
     }
 
-    @ViewBuilder private func receiptLines(after anchor: String?) -> some View {
+    @ViewBuilder private func receiptLines(after anchor: String?, results: ChatResults) -> some View {
         if talk == .lead {
             let receipts = whereabouts.questions(in: store).receipts.filter { $0.after == anchor }
             if !receipts.isEmpty {
                 let answered = Set(chat.messages.compactMap { $0.approval?.answers?.id })
-                ForEach(receipts.filter { !answered.contains($0.id) }) { ForgeLine(words: $0.words) }
+                ForEach(receipts.filter { !answered.contains($0.id) && !($0.doneCard.map(results.cards.contains) ?? false) }) { ForgeLine(words: $0.words) }
             }
         }
     }

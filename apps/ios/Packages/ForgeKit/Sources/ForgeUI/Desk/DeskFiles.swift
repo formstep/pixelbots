@@ -10,6 +10,9 @@ struct DeskFiles: View {
     let store: FactoryStore
     let project: String
     var back: (() -> Void)?
+    var opening: String?
+
+    @Environment(Whereabouts.self) private var whereabouts
 
     @Environment(\.deskDestination) private var destination
 
@@ -22,7 +25,11 @@ struct DeskFiles: View {
         let files = store.shelf[files: project]
         let documents = store.shelf.documents
         let entries = ProjectFiles(project: project, files: files.value ?? [], documents: documents.value ?? []).entries
-        let selected = entries.first { $0.id == chosen } ?? entries.first
+        let initial = opening.flatMap { name in entries.first { entry in
+            if case .file(let file) = entry { return file.name == name }
+            return false
+        } }
+        let selected = entries.first { $0.id == chosen } ?? initial ?? (opening == nil ? entries.first : nil)
         let shown: FileInfo? = if case .file(let file) = selected { file } else { nil }
         let loaded = shown.flatMap { store.shelf[file: params($0)].value }
         DeskReading(
@@ -46,6 +53,9 @@ struct DeskFiles: View {
                 }
             }
         } shown: {
+            if opening != nil, selected == nil, files.value != nil {
+                EmptyLine("This file isn't here any more.")
+            }
             if case .document(let document) = selected {
                 DeskDocument(session: session, store: store, id: document.id, words: "").id(document.id)
             } else if let shown {
@@ -61,10 +71,12 @@ struct DeskFiles: View {
         }
         .underDeskHead("") {
             HStack {
-                Button { if let back { back() } else { destination.does(.project(project)) } } label: {
-                    Label { Text(verbatim: inALine(project)) } icon: { Symbol.back.drawn(Desk.icon) }
+                if whereabouts.open[whereabouts.tab]?.isEmpty ?? true {
+                    Button { if let back { back() } else { destination.does(.project(project)) } } label: {
+                        Label { Text(verbatim: inALine(project)) } icon: { Symbol.back.drawn(Desk.icon) }
+                    }
+                    .buttonStyle(AnswerStyle(isQuiet: true))
                 }
-                .buttonStyle(AnswerStyle(isQuiet: true))
                 Spacer()
                 if store.isHere, let loaded {
                     DeskTalk(label: "Talk about \(inALine(project))", words: "\(project) ", file: FileContext(loaded))

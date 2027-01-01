@@ -14,25 +14,27 @@ struct DeskResults: View {
     @Environment(\.deskDestination) private var destination
     @Environment(Whereabouts.self) private var whereabouts
 
+    @State private var pages = ProjectResultPages()
+
     var body: some View {
-        let results = store.shelf.results
+        let results = store.shelf[results: project, before: nil]
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.xxxl) {
-                DeskLoaded(results) { store.retry([.results]) } content: { all in
-                    let results = all.filter { $0.project == project }
-                    if results.isEmpty {
+                DeskLoaded(results) { store.retry(pages.needs(project)) } content: { _ in
+                    let finished = pages.results(project, in: store)
+                    if finished.isEmpty {
                         EmptyLine("When a bot finishes something you can see, it shows you here how it was and how it is.")
                     }
-                    let finished = results.filter { store[card: $0.card].value?.card.isDone == true }
-                        .sorted { ($0.atMs, $0.card) > ($1.atMs, $1.card) }
                     ForEach(finished, id: \.card) { ResultView(store: store, result: $0, moment: session.moment) }
-                    ForEach(results, id: \.card) { result in
-                        if let problem = store[card: result.card].problem {
-                            FailureLine(words: flowing(problem)) { store.retry([.card(result.card)]) }
+                    ForEach(Array(pages.cursors.dropFirst().enumerated()), id: \.offset) { _, cursor in
+                        if let problem = store.shelf[results: project, before: cursor].problem {
+                            FailureLine(words: flowing(problem)) { store.retry([.projectResults(project, before: cursor)]) }
                         }
                     }
-                    if finished.isEmpty, !results.isEmpty, results.allSatisfy({ store[card: $0.card].value != nil }) {
-                        EmptyLine("Finished work appears here once you say it is done.")
+                    if let next = pages.next(project, in: store) {
+                        Button("Show more") { pages.more(next) }
+                            .buttonStyle(AnswerStyle(isQuiet: true))
+                            .disabled(!store.isConnected)
                     }
                 }
             }
@@ -51,7 +53,7 @@ struct DeskResults: View {
                 }
             }
         }
-        .modifier(KeptUp(store: store, needs: Set((results.value ?? []).filter { $0.project == project }.map { Need.card($0.card) }).union([.bots, .results])))
+        .modifier(KeptUp(store: store, needs: pages.needs(project)))
     }
 }
 
@@ -68,7 +70,7 @@ private struct ResultView: View {
             Button { whereabouts.push(.card(result.card)) } label: {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(verbatim: inALine(result.words)).type(.title2).foregroundStyle(Paint.text)
-                    Text(verbatim: result.caption(at: moment)).type(.footnote).foregroundStyle(Paint.muted)
+                    Text(verbatim: moment.heading(result.atMs)).type(.footnote).foregroundStyle(Paint.muted)
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)

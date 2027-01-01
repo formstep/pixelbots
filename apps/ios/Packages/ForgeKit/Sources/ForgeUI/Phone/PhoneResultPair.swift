@@ -23,7 +23,7 @@ struct PhoneResultPair: View {
     var body: some View {
         HStack(alignment: .top, spacing: Space.s) {
             ForEach(PictureSide.allCases.filter(result.has), id: \.self) { side in
-                VStack(alignment: .leading, spacing: Space.s) {
+                VStack(alignment: .leading, spacing: Space.xs) {
                     Text(side == .before ? "Before" : "After").type(.footnote).foregroundStyle(Paint.muted)
                         .accessibilityHidden(true)
                     Button {
@@ -32,7 +32,7 @@ struct PhoneResultPair: View {
                     } label: {
                         PhoneResultImage(store: store, subject: result, side: side)
                             .frame(maxWidth: .infinity)
-                            .frame(height: Phone.resultHeight)
+                            .frame(height: Phone.resultHeight, alignment: .top)
                             .clipShape(.rect(cornerRadius: Corner.box))
                             .contentShape(.rect)
                     }

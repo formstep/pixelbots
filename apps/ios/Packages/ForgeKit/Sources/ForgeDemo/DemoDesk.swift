@@ -27,6 +27,8 @@ struct DemoDesk {
         var server: String?
         var card: Int?
         var side: PictureSide?
+        var limit: Int?
+        var before: ResultCursor?
     }
 
     /// What waits for you besides what the mockups have.
@@ -76,10 +78,25 @@ struct DemoDesk {
     }
 
     /// DemoLink is a DeskLink, so its picture reply is the local whole image.
-    func result(to method: ForgeWire.Method, _ asked: Asked) throws -> Data {
+    func result(to method: ForgeWire.Method, _ asked: Asked, done: Set<Int>) throws -> Data {
         let given: Any?
         switch method {
-        case .resultList: given = file["results"] as? [Any] ?? []
+        case .resultList:
+            let all = file["results"] as? [[String: Any]] ?? []
+            if let project = asked.project {
+                let rows = all.filter { $0["project"] as? String == project && done.contains($0["card"] as? Int ?? 0) }
+                    .sorted { ($0["at_ms"] as? Int ?? 0, $0["card"] as? Int ?? 0) > ($1["at_ms"] as? Int ?? 0, $1["card"] as? Int ?? 0) }
+                let older = rows.filter { row in
+                    guard let before = asked.before else { return true }
+                    return (row["at_ms"] as? Int ?? 0, row["card"] as? Int ?? 0) < (before.atMs, before.card)
+                }
+                let page = Array(older.prefix(asked.limit ?? ResultsParams.maximum))
+                var reply: [String: Any] = ["results": page, "total": rows.count]
+                if page.count < older.count, let last = page.last {
+                    reply["next"] = ["at_ms": last["at_ms"] as? Int ?? 0, "card": last["card"] as? Int ?? 0]
+                }
+                given = reply
+            } else { given = all }
         case .resultPicture: given = Self.picture(asked)
         default: throw LinkError.unreadable
         }

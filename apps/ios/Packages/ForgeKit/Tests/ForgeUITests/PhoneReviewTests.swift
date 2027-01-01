@@ -8,9 +8,9 @@ import Testing
 
 @MainActor @Suite(.serialized) struct PhoneReview {
     @Test func outsideResultsWarnBeforeTheirWordsInDoneAndTheCompleteList() async throws {
-        let json = #"[{"card":75,"title":"Receipts","project":"shop","bot":"backend-developer","run":1,"words":"Receipts reach your mail.","tried":[],"tainted":true,"at_ms":1,"pictures":[]}]"#
+        let json = #"{"results":[{"card":75,"title":"Receipts","project":"shop","bot":"backend-developer","run":1,"words":"Receipts reach your mail.","tried":[],"tainted":true,"at_ms":1,"pictures":[]}],"total":1}"#
         let demo = try await Demo(link: StagedLink(answers: [.resultList: json]))
-        demo.store.show([.results, .card(75)])
+        demo.store.show([.projectResults("shop", before: nil), .card(75)])
         await demo.session.settled()
         for setting in [Setting.dark, .light] {
             let tile = try await Stage(PhoneProjectDone(store: demo.store, project: "shop", seen: demo.seen()), of: demo.session, setting)

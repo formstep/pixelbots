@@ -23,12 +23,24 @@ public struct Shelf {
         // that's gone.
         didSet {
             guard let shown = results.value else { return }
-            let having = Dictionary(shown.map { ($0.card, $0) }) { first, _ in first }
+            let all = shown + pages.values.flatMap { $0.value?.results ?? [] }
+            let having = Dictionary(all.map { ($0.card, $0) }) { first, _ in first }
             pictures = pictures.filter {
                 $0.value.value == nil || having[$0.key.card]?.has($0.key.side) == true
             }
         }
     }
+    private struct Page: Hashable {
+        let project: String
+        let before: ResultCursor?
+    }
+    private var pages: [Page: Loaded<ResultPage>] = [:]
+
+    public internal(set) subscript(results project: String, before cursor: ResultCursor?) -> Loaded<ResultPage> {
+        get { pages[Page(project: project, before: cursor)] ?? Loaded() }
+        set { pages[Page(project: project, before: cursor)] = newValue }
+    }
+
     private var pictures: [ResultPictureParams: Loaded<PictureData>] = [:]
     private var texts: [Int: Loaded<DocumentDetail>] = [:]
     private var lists: [String: Loaded<[FileInfo]>] = [:]
@@ -39,6 +51,7 @@ public struct Shelf {
     /// Lets go of what a project that's gone had.
     mutating func forget(project: String) {
         lists[project] = nil
+        pages = pages.filter { $0.key.project != project }
         files = files.filter { $0.key.project != project }
         results.value?.removeAll { $0.project == project }
     }

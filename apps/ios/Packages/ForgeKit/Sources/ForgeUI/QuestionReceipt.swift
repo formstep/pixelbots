@@ -4,4 +4,5 @@ struct QuestionReceipt: Identifiable {
     let id: Int
     let words: String
     let after: String?
+    var doneCard: Int?
 }

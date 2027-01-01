@@ -727,11 +727,11 @@ Another bot has its small face and name over the first of its bubbles. Yours sta
 the trailing edge on `raised`, a bot's at the leading edge on `panel`. Keep the author's
 identity, Markdown, previous-message navigation and the states of a message being sent.
 
-An accepted result is one linked bubble: its bot, the whole After picture when present,
-the result sentence, the check, the project and `chevron-right`. It takes the place of
-the line accepting that work. Show three together at most, then the number left and the
-project. A name that opens a place in the app is semibold and underlined. A card link
-reads as its title. Only a destination the phone can open is a link.
+An accepted result is one leading Button under its bot’s name. Its ground is `panel`, corners `r-bubble`, outline `hair` in `field-edge`. Width `Fixed.resultBubble` (300); without a picture on Mac, `Desk.resultText` (320). Fit After whole in `Fixed.resultPreview` (288 × 198), inset `Fixed.resultInset` (6), corners `r-picture`. The sentence is Headline `text`, wrapping whole, inset `space-l` horizontally and `space-m` vertically around the text group. After `space-xs`, a `checkmark` in `good`, project in Footnote `muted`, and trailing `chevron-right` in `muted`. Without After omit only the picture. Separate results by `space-s`. The whole bubble opens the work; VoiceOver reads bot, sentence, project, “Opens the work”. Replace the acceptance line. Show at most three together, then “4 more in shop” opening that project’s Done.
+
+The preview's height is a maximum, not a reserved letterbox: its visible bottom to the sentence is `space-m` (12), with `Fixed.resultInset` only above and at its sides. Project result lists show the date alone under each title, not the project again. Use “Today” for the same day on both apps; a standalone date begins with a capital. On the phone, start the list `space-2xl` below the head. Leave `space-m` above the picture pair in addition to the text group's `space-s`, and put each Before/After label `space-xs` from its top-aligned picture (Onur, #332).
+
+Existing project, work, file and @bot names in messages are semibold and underlined, including your own. Show a card’s title instead of its number. Link only destinations this app can open. Push in the current stack; Back restores position, focus and draft. On Mac mark the work’s project in the sidebar.
 
 The prompt is a vertical TextField on the system's glass with a `hair` edge in
 `field-edge`. At rest one line is `promptHeight` high. “Message lead · @ a bot” is Body

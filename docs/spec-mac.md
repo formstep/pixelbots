@@ -78,9 +78,11 @@ precedence over earlier screen descriptions. The iPhone changes are separate fro
 - **One work row** is the bot's face, the work's name and underneath how it stands. No card number, run or step
   is shown. A card link by number still works.
 - **All results of a project**, not a global page, has accepted finished work newest first: its sentence,
-  project and day, and before and after beside each other, 332 points wide. The app asks result.list for 200.
-  Below 200 factory results, Done says All n; at 200 it says All without a guessed count, with no limit notice
-  (operator, #327). Project-scoped pagination is deferred to #334.
+  day alone under the sentence (the head already names the project), and before and after beside each other,
+  332 points wide. The same day says “Today” in both apps; standalone dates begin with a capital. The app asks `result.list` with
+  the project and a limit of 200. Done's All n uses the reply's true total, not the bounded factory window.
+  Show more reads `next` as `before` in the next request, retaining earlier results and their scroll position.
+  Failure on a later page says why and offers a retry without making the project look empty.
 - **Pictures** on a work page, in a Done question and among a project's comparisons share one large viewer:
   Before or After above it, arrows to change, Escape or a click beside it to close. The page or question stays
   behind it. Clicking a project's Done thumbnail opens the work page instead.
@@ -102,6 +104,23 @@ precedence over earlier screen descriptions. The iPhone changes are separate fro
 **Only Chat has a prompt**, addressed to the lead. Talk to developer, Talk about shop and Talk about this
 open Chat with `@developer `, `shop ` and `#83 ` begun, respectively, preserving an existing draft after that
 prefix and focusing the prompt. No project, bot, work, usage or Settings page has a prompt.
+
+**Accepted work and names** ([the drawing](design/simple/mac-chat-result.png), #332). The shared ForgeUI
+result bubble appears in the lead chat at `done_at_ms`, falling back to `at_ms` on an older factory, only
+for a card known to be Done. It replaces the durable Done answer notice naming that card, and the local
+acknowledgment yields. Today's forged emits no durable Done answer sentence, so a display-only row
+occupies that time. Only a complete “You said #83 is done” notice can yield, never a card mentioned in
+another answer. Older results wait for that history page. Consecutive results of one project show three at most, then “4 more in shop”
+opening its paged Done. Whole After, sentence, check, project and arrow form one button to the work;
+without After only the picture is omitted. This is the same component on the phone, with no tab change.
+
+Messages, including yours, link existing project names, #card numbers displayed as titles, @bot names
+including hyphens, and unambiguous kept-file names or document paths already listed for this Mac.
+ForgeText finds names outside code, web addresses and Markdown links; hidden characters or unknown
+numbers create no link. Generated destinations stay in the app. Phone-style connections have no file
+links. A file opens its reader in the same navigation stack, never an external address. Back names the
+origin; Back, ⌘[ and Escape retain that page's position and the chat's draft. The sidebar marks a work's
+project while the work is open.
 
 The prompt is the iPhone's (I§5.4), and it takes commands and names as you type:
 

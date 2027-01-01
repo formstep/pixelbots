@@ -58,7 +58,8 @@ struct PromptQuestions<Prompt: View>: View {
             case .words: "in your own words"
             }
             let who = taken.ask.requestedBy == "forge" ? "Pixelbots" : inALine(taken.ask.requestedBy)
-            record("You answered \(who): \(how)", ask: taken.ask.id)
+            let doneCard: Int? = if case .done(let done) = taken.ask.ask, taken.answer == .once { done.card } else { nil }
+            record("You answered \(who): \(how)", ask: taken.ask.id, doneCard: doneCard)
         }
         .onChange(of: whereabouts.wantsQuestions, initial: true) { _, wants in
             if wants {
@@ -75,10 +76,10 @@ struct PromptQuestions<Prompt: View>: View {
         }
     }
 
-    private func record(_ words: String, ask: Int) {
+    private func record(_ words: String, ask: Int, doneCard: Int? = nil) {
         let last = context.store.chat(.lead).messages.last
         let after = last.map { $0.authorKind == .known(.bot) ? $0.replyId : $0.id }
-        whereabouts.questions(in: context.store).record(words, ask: ask, after: after)
+        whereabouts.questions(in: context.store).record(words, ask: ask, after: after, doneCard: doneCard)
     }
 
     private func panel(_ item: QuestionItem, _ queue: Questions) -> some View {

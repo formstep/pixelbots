@@ -313,7 +313,16 @@ final class Stage {
             with: .keyDown, location: .zero, modifierFlags: held, timestamp: 0, windowNumber: its.windowNumber,
             context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
             keyCode: key)
-        NSApplication.shared.sendEvent(try #require(event))
+        // Offscreen windows aren't the application's key window. Route a
+        // command equivalent through its actual window before the global
+        // dispatcher, which otherwise silently drops it in a test host.
+        if !inDialog, (held.contains(.command) || key == 53), its.performKeyEquivalent(with: try #require(event)) { return }
+        if inDialog {
+            NSApplication.shared.sendEvent(try #require(event))
+        } else {
+            its.makeKey()
+            its.sendEvent(try #require(event))
+        }
         // A test's app isn't in front, so no window has the keys: what nobody
         // took is given to the dialog's buttons here.
         if inDialog, dialog != nil { _ = its.performKeyEquivalent(with: try #require(event)) }
