@@ -227,8 +227,11 @@ async fn an_answered_run_is_queued_until_its_turn_and_that_time_doesnt_count() {
             .await;
         let ran = run.expect("read").expect("the run").running_ms;
         let ran = std::time::Duration::from_millis(ran.try_into().expect("a time"));
+        // Two clocks, and a forged that's back may go on with it before its
+        // client is there to end the wait.
+        let slack = std::time::Duration::from_millis(20);
         assert!(
-            ran + waited <= all,
+            ran + waited <= all + slack,
             "{ran:?} of {all:?}, {waited:?} of it queued"
         );
     }
