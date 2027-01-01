@@ -146,26 +146,51 @@ pub struct Store {
     path: PathBuf,
 }
 
+fn open_database(path: &Path) -> Result<Connection> {
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let mut conn = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_CREATE
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    // Before anything is set: a newer Forge's database stays as it is.
+    migrations::version(&conn)?;
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "synchronous", "NORMAL")?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    migrations::migrate(&mut conn, &backups::folder(path))?;
+    Ok(conn)
+}
+
+/// Seed a new test directory with the empty schema. Migrate once per test
+/// binary and close SQLite before copying, so no pages live only in the WAL.
+/// Tests of creation and upgrades use `Store::open` directly.
+#[cfg(any(test, feature = "test-hooks"))]
+pub fn seed_empty_store(dir: &Path) -> Result<()> {
+    use std::io::Write as _;
+    use std::sync::LazyLock;
+
+    static EMPTY: LazyLock<Vec<u8>> = LazyLock::new(|| {
+        let tmp = tempfile::tempdir().expect("temporary store directory");
+        let path = tmp.path().join("forge.db");
+        let conn = open_database(&path).expect("migrations create an empty database");
+        conn.close().expect("empty database closes");
+        std::fs::read(path).expect("closed database is readable")
+    });
+
+    std::fs::create_dir_all(dir)?;
+    std::fs::File::create_new(dir.join("forge.db"))?.write_all(&EMPTY)?;
+    Ok(())
+}
+
 impl Store {
     /// Open (creating if needed) and migrate the database at `path`. Before an
     /// existing database is upgraded, a copy goes to `backups/` next to it.
     pub fn open(path: &Path) -> Result<Self> {
-        let dir = path.parent().unwrap_or_else(|| Path::new("."));
-        std::fs::create_dir_all(dir)?;
-        let mut conn = Connection::open_with_flags(
-            path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE
-                | OpenFlags::SQLITE_OPEN_CREATE
-                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        // Before anything is set: a newer Forge's database stays as it is.
-        migrations::version(&conn)?;
-        conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.pragma_update(None, "synchronous", "NORMAL")?;
-        conn.pragma_update(None, "foreign_keys", "ON")?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        migrations::migrate(&mut conn, &backups::folder(path))?;
-
+        let mut conn = open_database(path)?;
         let (jobs, rx) = mpsc::channel::<Job>();
         std::thread::Builder::new()
             .name("forge-store".into())
@@ -301,6 +326,7 @@ pub(crate) mod testing {
     /// A fresh store with the lead's chat, a config snapshot `snap` and the project `shop`.
     pub async fn store() -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
+        seed_empty_store(dir.path()).unwrap();
         let store = Store::open(&dir.path().join("forge.db")).unwrap();
         store
             .write(1, |tx| {
@@ -355,6 +381,23 @@ pub(crate) mod testing {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_empty_store_is_current_and_cannot_replace_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("forge.db");
+        seed_empty_store(dir.path()).unwrap();
+        let conn = Connection::open(&path).unwrap();
+        assert_eq!(migrations::version(&conn).unwrap(), SCHEMA_VERSION);
+        conn.execute_batch("CREATE TABLE kept(value)").unwrap();
+        drop(conn);
+        let before = std::fs::read(&path).unwrap();
+        assert!(matches!(
+            seed_empty_store(dir.path()),
+            Err(StoreError::Io(e)) if e.kind() == std::io::ErrorKind::AlreadyExists
+        ));
+        assert_eq!(std::fs::read(path).unwrap(), before);
+    }
 
     /// What a refused or failed part wrote is taken back, its events and
     /// its numbers too; the rest of the transaction is kept.
