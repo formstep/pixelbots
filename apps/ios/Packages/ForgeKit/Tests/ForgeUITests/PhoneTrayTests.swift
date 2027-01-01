@@ -163,22 +163,25 @@ import Testing
         for id in [41, 42, 43] {
             let whereAt = Whereabouts()
             whereAt.ask = id
+            // The finished work fits a whole screen, pictures and all. On a
+            // lower one its end is out of sight, which is what's asked below.
+            let setting = id == 42 ? Setting.dark.with { $0.screen.height = 760 } : .dark
             let stage = try await Stage(
-                FirstScreen(session: demo.session, tab: .chats), of: demo.session, .dark, whereAt)
+                FirstScreen(session: demo.session, tab: .chats), of: demo.session, setting, whereAt)
             try await Task.sleep(for: .seconds(2.2))
             try await stage.settle()
             #expect(whereAt.questions(in: demo.store).shown == .ask(id))
             let heard = try await stage.heard()
             #expect(heard.contains { $0.label == "Later" })
             let tabs = try #require(heard.first { $0.role == "AXTabGroup" }).frame
-            #expect(tabs.maxY <= Setting.dark.screen.height - Setting.dark.foot + Space.hair)
+            #expect(tabs.maxY <= setting.screen.height - setting.foot + Space.hair)
             try stage.picture().keep("phone-tray-\(id)")
             if id == 42 {
                 #expect(try await !button("Yes, done, asks for Face ID", stage).isOn)
                 let before = try await button("Yes, done, asks for Face ID", stage).frame
                 let consequence = try #require(heard.first { $0.label.contains("What comes in") || $0.label == "After, open picture" })
                 #expect(consequence.frame.maxY <= before.minY, "answers follow all the result content, never in a separate pinned scroll")
-                try await stage.scroll(narrowerThan: Setting.dark.screen.width - Phone.dockInset * 2)
+                try await stage.scroll(narrowerThan: setting.screen.width - Phone.dockInset * 2)
                 try await stage.settle()
                 #expect(try await button("Yes, done, asks for Face ID", stage).isOn)
                 let atEnd = try await stage.heard()
