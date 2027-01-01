@@ -641,14 +641,14 @@ commands = [{ rule = "cargo test …", mode = "always" }]
         let (repo, folder) = forges_own();
         let root = repo.join(folder);
         let f = load_factory(&root).unwrap_or_else(|issues| panic!("{issues:?}"));
-        let reviewer = &f.bots[&Slug::new("reviewer").unwrap()];
+        let reviewer = &f.bots[&Slug::new("code-reviewer").unwrap()];
         let ids: Vec<&str> = reviewer.skills.iter().map(|s| s.id.as_str()).collect();
         assert!(
             ids.contains(&"thermo-nuclear-code-quality-review"),
             "{ids:?}"
         );
         assert!(reviewer.skills.iter().all(|s| !s.description.is_empty()));
-        let developer = &f.bots[&Slug::new("developer").unwrap()];
+        let developer = &f.bots[&Slug::new("backend-developer").unwrap()];
         let rust = developer
             .skills
             .iter()
