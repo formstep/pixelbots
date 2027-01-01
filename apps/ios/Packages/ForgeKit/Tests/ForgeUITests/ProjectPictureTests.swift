@@ -15,7 +15,7 @@ extension Pictures {
                 PushedScreen(session: session, place: .quiet, tab: .projects), of: session, setting,
                 at(.projects), at: .quiet)
             let heard = try await stage.heard()
-            let rows = heard.filter { $0.role == "AXButton" && $0.frame.minX == Space.margin }
+            let rows = heard.filter { $0.role == "AXButton" && $0.frame.minX == Phone.pageInset }
             #expect(rows.first?.label == "csv import, Shops bring their orders from another system, Friday")
             #expect(rows.count == 4 && Set(rows.map(\.frame.height)).count == 1)
             try stage.picture().keep("projects-quiet-\(setting.name)")
