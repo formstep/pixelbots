@@ -1,0 +1,15 @@
+[bot]
+id = "website-designer"
+name = "website-designer"
+description = "Designs and builds the Pixelbots website in Astro with Impeccable"
+
+[context]
+skills = ["impeccable"]
+knowledge = ["glossary"]
+
+[permissions]
+env = ["PATH"]
+sandbox = "automated"
+files = { read = "always", write = "ask", delete = "ask" }
+git = { read = "always", write = "ask", push = "never", hooks = "never" }
+board = { comment = "always" }

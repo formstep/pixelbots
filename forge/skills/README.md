@@ -13,7 +13,7 @@ Claude Code and other agents working in this repository use the same rules as Pi
 | `swiftui-pro` | app-developer | [twostraws/SwiftUI-Agent-Skill](https://github.com/twostraws/SwiftUI-Agent-Skill) (Paul Hudson) at `f2920b6`, version 2.0.0; its texts unchanged, without `agents/` and `assets/`, which are for another app | MIT, see `LICENSE` |
 | `ios-design` | app-designer | written for Pixelbots | MIT |
 | `ios-design-review` | app-designer | written for Pixelbots | MIT |
-| `impeccable` | retained upstream reference | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) at tag `skill-v4.13.1` (`1fa36c1`), the version FormStep uses, unchanged | Apache-2.0, see `LICENSE` and `NOTICE.md` |
+| `impeccable` | website-designer | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) at tag `skill-v4.13.1` (`1fa36c1`), the version FormStep uses, unchanged | Apache-2.0, see `LICENSE` and `NOTICE.md` |
 
 `forge-rust-style` decides disagreements. Changes require independent review; local integration
 follows [AGENTS.md](../../AGENTS.md), and runtime remote-auto-merge exclusions remain.
