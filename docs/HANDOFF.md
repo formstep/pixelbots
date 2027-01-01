@@ -75,9 +75,9 @@ Call it with `--backup NAME` before an install. It skips generated Cargo,
 SwiftPM and Xcode output and verifies the live database snapshot. Never purge
 existing backups as a build cleanup step.
 
-**Per-bot models.** In chat, use `:model @reviewer codex gpt-6.3-astra` or
-`:model @developer claude sonnet`. Use a bot id, not its display name.
-`:model @reviewer` shows the effective choice and `:model @reviewer default`
+**Per-bot models.** In chat, use `:model @code-reviewer codex gpt-6.3-astra` or
+`:model @backend-developer claude sonnet`. Use a bot id, not its display name.
+`:model @code-reviewer` shows the effective choice and `:model @code-reviewer default`
 returns to inheritance. Each bot has one optional local pin per factory.
 It applies at start or resume only when the explicit factory provider matches.
 Changing provider or restoring factory defaults leaves other-provider pins

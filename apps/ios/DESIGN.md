@@ -1,7 +1,7 @@
 # Design: Pixelbots for iPhone
 
 How the iPhone app looks, exact enough to build from. It's the designer's file
-(`ios-designer`), and it's kept true: when a screen changes, this file changes in the same commit.
+(`app-designer`), and it's kept true: when a screen changes, this file changes in the same commit.
 
 - What the app is for: [PRODUCT.md](PRODUCT.md). What each screen does and says:
   [docs/spec-ios.md](../../docs/spec-ios.md). On a word, the spec holds; on a look, this file.

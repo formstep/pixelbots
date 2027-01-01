@@ -1,6 +1,6 @@
 # Glossary
 
-Pixelbots' shared vocabulary. Maintained by domain-expert; every entry here was accepted by a person.
+Pixelbots' shared vocabulary. Maintained by glossary-keeper; every entry here was accepted by a person.
 The spec (docs/spec.md §3) is where these terms were first defined.
 
 | Term | Meaning | In code |
@@ -129,7 +129,7 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 | Workflow input | What a workflow run starts from, as its file's `input` says: a card, an incident, a commit, a pull request, or nothing. A routine that starts the workflow must have a trigger that gives it (ADR 16). | `forge_core::workflow::Input` |
 | Routine | A file in the factory's `routines/` that starts a bot or a workflow on a trigger, without you typing: a commit, a pull request, a card, a finished run or a schedule. Each is on, off or tripped on each Mac, and one Mac, the host, runs them (spec §9.1). An *automation* until ADR 40. | `forge_core::routine::Routine` |
 | Routine action | What a routine starts: a bot, told the routine's `instruction`, or a workflow, whose steps are told what happened. A workflow's own work doesn't start the routine that started it again. | `forge_core::routine::Action` |
-| Retro | A look back at a card that came into Done, by retro-bot in `#retro`: a routine on that card, given its story (ADR 25). | `forged/tests/scenarios/retros.rs` |
+| Retro | A look back at a card that came into Done, by process-coach in `#retro`: a routine on that card, given its story (ADR 25). | `forged/tests/scenarios/retros.rs` |
 | Attempt | One try at a workflow step: a bot step's attempt is one run of its bot; a check's is forged running it. A step that fails its attempts pauses the workflow run and asks you. Not the same as a run's step. | `workflow_steps`, `workflow_runs::Attempt` |
 | Avoid list | The words a glossary row says not to use for its term, in the `Avoid` column of `knowledge/GLOSSARY.md`'s tables; the wording check fails on a line a branch adds with one (ADR 18). | `forge_core::glossary::avoid_list` |
 | Gate | A workflow step that waits for your OK (`action = "approve"`, ADR 17): it asks in Waiting and the run waits (`waiting_gate`) until you answer; yes passes it, no pauses the run. | `System::Approve`, `forged::workflows::gate` |

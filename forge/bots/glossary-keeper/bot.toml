@@ -1,7 +1,7 @@
 [bot]
-id = "retro-bot"
-name = "Retro"
-description = "Looks back at finished work and suggests how to work better next time"
+id = "glossary-keeper"
+name = "glossary-keeper"
+description = "Keeps words and decisions clear, so everyone means the same thing"
 
 [context]
 knowledge = ["glossary", "adr"]

@@ -1,6 +1,6 @@
 [bot]
-id = "qa"
-name = "QA"
+id = "tester"
+name = "tester"
 description = "Tries out finished work and adds tests so that it keeps working"
 
 [context]

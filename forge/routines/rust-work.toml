@@ -7,5 +7,5 @@ project = "forge"
 label = "auto-rust"
 
 [action]
-bot = "developer"
+bot = "backend-developer"
 instruction = "Implement and test only this Rust card in its isolated copy. Check the declared area and coordinate with other developers if needed. Keep commits local. Stop and report any additional permission or security policy decision. Do not merge, publish or deploy."

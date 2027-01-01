@@ -1,6 +1,6 @@
 [bot]
-id = "reviewer"
-name = "Reviewer"
+id = "code-reviewer"
+name = "code-reviewer"
 description = "Reads finished changes and says what must be fixed before they're used"
 
 [context]

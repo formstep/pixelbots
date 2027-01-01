@@ -1,7 +1,7 @@
 [bot]
-id = "domain-expert"
-name = "Domain expert"
-description = "Keeps words and decisions clear, so everyone means the same thing"
+id = "process-coach"
+name = "process-coach"
+description = "Looks back at finished work and suggests how to work better next time"
 
 [context]
 knowledge = ["glossary", "adr"]

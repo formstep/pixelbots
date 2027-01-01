@@ -7,5 +7,5 @@ project = "forge"
 label = "auto-ios-design"
 
 [action]
-bot = "ios-designer"
+bot = "app-designer"
 instruction = "Prepare the requested design mockups only. Coordinate any companion design explicitly requested on the card and present the results for Onur to review. No implementation, merges or deployments. Use only the existing iPhone 18 Pro for an approved simulator test. Do not create devices, change the simulator configuration or disturb an active device. Ask before simulator work."

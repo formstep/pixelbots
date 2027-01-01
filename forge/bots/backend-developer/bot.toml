@@ -1,6 +1,6 @@
 [bot]
-id = "developer"
-name = "Developer"
+id = "backend-developer"
+name = "backend-developer"
 description = "Builds what runs behind the apps: the factory itself, the shell commands and the relay"
 
 [context]

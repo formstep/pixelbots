@@ -49,7 +49,7 @@ forge/            the factory whose bots develop Pixelbots, `forge-dev` by its i
                   skills, glossary, ADRs. The client is crates/forge/
 relay/            Pixelbots Relay: a Cloudflare Worker (TypeScript), also run on workerd
 apps/ios/         the iPhone app: SwiftUI over the Swift packages ForgeKit and ForgePhone (the
-                  way to the Mac); PRODUCT.md and DESIGN.md are `ios-designer`'s; phone/ is
+                  way to the Mac); PRODUCT.md and DESIGN.md are `app-designer`'s; phone/ is
                   forge-phone for Swift, a Cargo workspace of its own
 apps/mac/         the Mac app, Forge's window: over the same ForgeKit, its own screens in ForgeUI/Desk
 docs/             spec.md, spec-ios.md (the iPhone app), spec-mac.md (the Mac app), HANDOFF.md, PROGRESS.md,

@@ -139,7 +139,7 @@ A phone may answer a permission, a budget, a run's start and a gate, with `once`
 ID, and a switch on the Mac turns it off (Onur, 2026-12-24). Else a bot that waits for a yes would
 wait until they're home.
 
-The app has two bots of its own, `ios-designer` and `ios-developer` (Onur, 2026-12-24): designer's
+The app has two bots of its own, `app-designer` and `ios-developer` (Onur, 2026-12-24): designer's
 and developer's instructions are about a terminal and Rust. ios-designer decides how the app looks,
 with two skills written for this app (`ios-design`, `ios-design-review`) and not impeccable, and
 keeps `apps/ios/PRODUCT.md`, `apps/ios/DESIGN.md` and `docs/design/ios`. developer stays the one for
