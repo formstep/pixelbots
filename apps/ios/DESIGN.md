@@ -260,7 +260,9 @@ Upright, 402 points wide, normal text. Safe areas belong to the system.
 
 Lists and work pages begin at the top. Chat opens at the newest message. A short conversation
 rests over the prompt. The last thing on a page can be scrolled `space-2xl` clear of its dock.
-The system's soft scroll edge keeps words from crossing the controls. No fade drawn by the app.
+The system's soft scroll edge treats the scrolling content. The Chat head and dock have a solid
+`canvas` ground so no readable words cross their controls (Onur's small-details check, 2027-01-01).
+No fade drawn by the app.
 
 Every tab keeps its own NavigationStack. A link pushes within the tab you're in. Back and
 the system's edge swipe return to the same words, draft, selection and scroll position.
@@ -313,7 +315,8 @@ inbox: Onur chose a tray on 2026-12-25, as a diamond doesn't say that something 
 
 | Use | Icon | Was |
 |---|---|---|
-| Tab: Chats, chosen and not. A project without bots, on its plate | `chat-multiple-filled`, `chat-multiple` | `chats` |
+| Phone Chat tab, chosen and not; Talk | `chat-filled`, `chat` | `chats` |
+| A project without bots, on its plate; legacy shared symbols | `chat-multiple-filled`, `chat-multiple` | |
 | Tab: Waiting, chosen and not | `mail-inbox-filled`, `mail-inbox` | `tray-fill`, `tray` |
 | Tab: Results, chosen and not | `image-filled`, `image` | |
 | Tab: Activity, chosen and not | `history-filled`, `history` | |
@@ -796,7 +799,7 @@ chat or a run. The same parts in both, in this order, `space-l` apart, in one sc
 | Signed (permission, budget, run's start, gate) | Two | Two `.button`s, one above the other, the "once" answer first. Both `raised` with `text`, both the same size and weight, **both with `faceid`** before the label. Neither is amber, neither is red |
 | Question with choices | Each choice, then "Answer in words" | Each a `.choice`: `raised`, `r-box`, at least `control` high, the label at the leading edge, whole, wrapping. "Answer in words" is `.choice.in-words`: an `edge` outline, muted. Tapped, it's a text field with the send button (`.writing`), and the dock goes until you're done. From 3,500 characters on the count stands under it, in Footnote, `bad` past 4,000. It takes a tap in all of its outline |
 | Question without choices | The field at once | `.choice.writing` |
-| A finished card | "Not yet", then done on the Mac | "Not yet" is a `.button` without a symbol: it signs nothing, opens the card and puts the cursor in its prompt. Under it stands what that does (`.under-answers`): "Say what's missing, and reviewer works on." Then `.on-mac`: "Say it's done on your Mac", "That brings its changes into your files." What a yes does stands in the facts before it. The second line of `.on-mac` is there only when a yes does change your files. When its work didn't come in twice in a row, the first is "Answer this on your Mac". With nowhere to bring it there's no `.on-mac`, but "It takes no yes until there's a place to bring it." under the answer |
+| A finished card | “Yes, done” and “Not yet” when available | The yes has `faceid` and signs once, only when the Mac permits it and everything it covers has been shown. “Not yet” has no Face ID symbol: it lets you say what's missing in the field for that work. It sends nothing by itself. Without a bot to receive that message, omit it. Preserve every changed file, consequence, check, obstruction and warning before a yes. Before and After are previews, never a substitute for those facts. |
 | Mention | "Seen" and "Dismiss it", then a row that opens the chat | Two `.button`s without a symbol, and a `.row` with `caret-right` |
 | Answered on the Mac | None | `.on-mac`: `laptop`, "Answer this on your Mac" in semibold, the reason in muted |
 | Already answered | None | `.answered`: `check` and how it stands, muted: "Allowed once on your Mac at 10:45." |
@@ -1167,4 +1170,3 @@ After Previous message finds and lays out its target, VoiceOver focuses that mes
 | Increase Contrast | Not designed | The designer, on its own card |
 | The safe area's numbers, a sheet's corner radius, the keyboard's height | Mockup guesses. The system's own in the app | Nobody: never copied |
 | Six more hues (`bot-indigo` to `bot-lilac`) | Built as in this file | Onur, from the pictures of card #214 |
-| Whether a phone may say a card is done | "Say it's done on your Mac" | Onur: it needs ADR 42 and the specs changed |

@@ -154,10 +154,6 @@ struct FirstScreen: View {
                     .environment(\.isLeadHome, true)
             case .projects: PhoneProjects(session: session, store: store)
             case .bots: PhoneBots(session: session, store: store)
-            case .waiting: ChatScreen(session: session, store: store, talk: .lead)
-            case .results: NotBuilt()
-            case .activity: ActivityScreen(session: session, store: store, tab: tab)
-            case .used: UsedScreen(session: session, store: store, tab: tab)
             }
         } else {
             BeforeFactories(session: session, tab: tab)
@@ -186,7 +182,8 @@ struct PushedScreen: View {
                 PhoneProject(session: session, store: store, name: name, tab: tab)
             case .next(let name):
                 PhoneProjectNext(session: session, store: store, name: name, tab: tab)
-            case .chat(let name): chat(.project(name), store)
+            case .chat(let name):
+                PhoneProject(session: session, store: store, name: name, tab: tab)
             case .factorysChat: chat(.lead, store)
             case .card(let number):
                 PhoneWork(session: session, store: store, number: number, tab: tab)
@@ -196,7 +193,7 @@ struct PushedScreen: View {
                         if case .ask(let id) = place { whereabouts.showQuestion(id) }
                         else { whereabouts.showQuestion(nil) }
                     }
-            case .old(let bot): chat(.bot(bot), store)
+            case .old(let bot): BotScreen(session: session, store: store, bot: bot, tab: tab)
             case .bot(let bot): BotScreen(session: session, store: store, bot: bot, tab: tab)
             case .message(let talk, let id):
                 MessageScreen(
@@ -206,7 +203,7 @@ struct PushedScreen: View {
                 MessageScreen(
                     session: session, store: store, tab: tab, talk: .card(card),
                     text: store.longText(ofCard: card))
-            case .activity: ActivityScreen(session: session, store: store, tab: tab)
+            case .activity: PhoneBots(session: session, store: store)
             case .used: UsedScreen(session: session, store: store, tab: tab)
             case .run(let number):
                 RunScreen(session: session, store: store, number: number, tab: tab)

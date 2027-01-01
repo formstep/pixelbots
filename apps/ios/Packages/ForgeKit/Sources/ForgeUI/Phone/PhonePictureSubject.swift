@@ -7,12 +7,14 @@ struct PhonePictureSubject: Hashable {
     let pictures: [PictureSide]
     let bot: String?
     let tainted: Bool
+    private let revision: ResultInfo?
 
     init(_ result: ResultInfo) {
         card = result.card
         pictures = PictureSide.allCases.filter(result.has)
         bot = result.bot
         tainted = result.tainted
+        revision = result
     }
 
     init(card: Int, pictures: [PictureSide], bot: String?, tainted: Bool) {
@@ -20,6 +22,7 @@ struct PhonePictureSubject: Hashable {
         self.pictures = pictures
         self.bot = bot
         self.tainted = tainted
+        revision = nil
     }
 
     func has(_ side: PictureSide) -> Bool { pictures.contains(side) }

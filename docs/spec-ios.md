@@ -57,7 +57,7 @@ you'd change, you ask a bot for, in the prompt on Chats, in a chat or on a bot's
 
 ## 2. How it's laid out
 
-**The simpler phone, #331 (staged).** Onur's later choice in
+**The simpler phone, #331.** Onur's later choice in
 [The simpler apps](design/simple/README.md) supersedes the older layout below. The first slice
 opens in the lead's chat and has three tabs: **Chat, Projects, Bots**. The question count is on
 Chat on every screen. Each tab keeps its own stack; choosing the open tab returns to its root,
@@ -66,10 +66,13 @@ pages rather than project conversations. Bots has a row of faces (without the le
 that toggles off on a second tap, and one timeline; questions are under Now, not in its history.
 
 The top-right **…** menu opens **Used today** and **Settings**. Other factories and pairing again
-remain available when applicable. Pause all work is not offered before #330. Until #328's tray
-is integrated, the white question-count button above the prompt opens the existing question
-list and ask pages, with their protection and Face ID unchanged. There is no Waiting, Results,
-Activity or Used tab. Demo openings are `chat`, `projects`, `bots`, `project:shop`, `card:83`,
+remain available when applicable. Pause all work's menu wiring is separate from #331. The shared
+question tray replaces the prompt: one exact question, oldest first, with Later, previous and next.
+Later restores the same draft and a question-count button. A new question never replaces a focused
+prompt or a saved draft. All existing read-to-end, revision, cooldown, Mac-away and signing
+protections remain. A saved draft behind an explicitly opened question isn't active writing;
+focused fields and an enlarged picture block button and held-action dispatch through the shared
+answer-interaction rule. There is no Waiting, Results, Activity or Used tab. Demo openings are `chat`, `projects`, `bots`, `project:shop`, `card:83`,
 `ask:41`, `used`, `settings`.
 
 Projects now opens a project's **Now** and **Next**. Next has the first three cards; **All 14**
@@ -106,11 +109,11 @@ filter, total or cursor. A full window never claims All N. Older work outside th
 yet recover its result. Complete project results need the backend read extended; this is not a
 complete implementation of the picked All N design.
 
-Still to be built in the following #331 slices: the new chat head and symbol and removal of the
-obsolete screens and tests. #332 supplies result bubbles and in-app name links; #328 supplies
-the questions over the prompt. Its shared views are now merged, but the phone still uses its
-existing read-and-answer route until the tray integration is complete. The old component and screen descriptions below remain only
-for those parts not replaced yet; they do not reintroduce the removed tabs.
+Chat has one lead face above its name, without repeating that name over replies, and a single
+chat symbol on its tab. The head and foot have solid grounds: no readable words cross controls.
+The standalone Waiting list and answer page are removed; old ask links return to Chat at that
+question while retaining the other tab's stack. #332 separately supplies result bubbles and in-app
+name links. No old component or screen description below reintroduces a removed destination.
 
 **Previous layout (not the navigation of the staged build):** a list of conversations, a chat as the heart,
 and the Mac app's pages Results, Activity and Used, with how the bots work left to the Mac. Sections
@@ -663,34 +666,22 @@ drawn "Allow" button too, and nothing on this screen answers anything.
 
 ### 5.6 What waits
 
-*This section still describes the screen as it was before 2026-12-31; [§2](#2-how-its-laid-out) holds where they differ.*
+The Chat prompt's slot holds the shared `PromptQuestions`, not a second page. One question is
+shown whole at a time, oldest first, with its position and previous/next when there is a choice.
+Later puts the queue away for the window's lifetime and restores the unchanged draft; the white
+question-count button reopens it. A question arriving while the prompt has focus or saved words
+stays behind that button. Work that can go on appears in the same queue.
 
-Mockups: [waiting.html](design/ios/waiting.html) and [waiting-end.html](design/ios/waiting-end.html) (top and end),
-[waiting-long.html](design/ios/waiting-long.html),
-[waiting-mac-only.html](design/ios/waiting-mac-only.html),
-[waiting-writing.html](design/ios/waiting-writing.html),
-[waiting-mac-away.html](design/ios/waiting-mac-away.html),
-[waiting-loading.html](design/ios/waiting-loading.html),
-[waiting-failed.html](design/ios/waiting-failed.html),
-[waiting-empty.html](design/ios/waiting-empty.html).
+Data remains `approval.list`: `id`, `requested_by`, `run`, `channel`, `ask`, `created_at_ms`, `shown`.
+The card/project comes from the same board and run lookups. Every canonical ask part and warning
+is reused. Read to the end before an answer; a changed revision requires a new read and two-second
+rest. An ask disappearing also rests the remaining answers. No answer while the Mac is away,
+a question field is being written in, or a picture is enlarged; cached actions obey the same rule.
+Sending the question's own words remains possible. An acknowledged answer leaves a quiet Chat line.
 
-The first tab: every ask of `approval.list`, whole ([§6](#6-asks)), each on a panel of its own, the oldest
-first. Nothing is folded, cut or a row to open: with fourteen waiting there are fourteen, whole. A new one
-comes in at the end and moves nothing you're reading.
-
-- **Data:** `approval.list` → `id`, `requested_by`, `run`, `channel`, `ask`, `created_at_ms`, and
-  `shown` (R§6.2). The card an ask is about is its own (`done`, a gate), else its `channel`'s, else its
-  run's; the card's title and project come from `board.list` and `board.show`.
-- **Its head opens where it arose,** the card or the chat. One that arose nowhere a phone can show opens
-  nothing and has no arrow.
-- **After an answer,** here or on the Mac, its panel fades and goes, the next moves up, and the count changes
-  at once. All answers on the page are then off for 2 seconds, so a second tap can't answer the next one.
-- **While you write** and while the Mac is away every answer is off.
-- **It isn't a message:** each head is Forge's and names who asks, and no bot retells it. An ask can still be
-  answered where it arose, on its card or in its project.
-- **Nothing waits:** "Nothing waits for you.", and the prompt is the lead's.
-
-The count on the tab has all of it, wherever it's answered.
+The Chat tab's count has all pending asks on every page. A bot/work row or an old ask link returns
+to Chat with that exact question selected, never another answering screen. With nothing waiting,
+only the normal prompt remains.
 
 ### 5.7 A project
 
@@ -1023,10 +1014,14 @@ pairing has succeeded ([§9.4](#94-when-its-deleted)).
 
 ## 6. Asks
 
-**#331's staged navigation:** the existing ask pages and answer checks remain unchanged.
-Their unsigned Not yet write action now reaches the single Chat prompt through the work page,
-with `#83 ` begun and the existing Chat draft retained. It sends nothing by itself; it doesn't
-answer the finished-work ask or bypass any refusal. #328 and #329 replace the presentation later.
+**#331:** asks use the shared read-to-end panel in Chat (§5.6), with canonical answer checks.
+For Done, “Yes, done” uses #329's signed `once` only with a whole signed snapshot, an available
+signing key and the Mac's switch on. “Not yet” signs nothing: it returns to Chat with `#83 ` begun
+before the existing draft, and sends nothing. There is no unsigned Done denial.
+Pending Before/After previews use `result.picture` for the ask's card, not `result.list`, which
+only lists accepted results. Each side is read independently; an unavailable side keeps the
+Mac's refusal and is never replaced by the other. Answers wait until both reads settle and the
+whole content has been seen. Enlargement blocks answer controls and held actions until dismissal.
 
 An ask is the most careful thing the app shows (spec §16.8, PRODUCT.md): a tap here lets a bot
 act as you on your Mac. Each part below names its mockups.
@@ -1038,8 +1033,8 @@ switch; a no is still a message in the card's chat. Every other kind is shown an
 
 ### 6.1 What every ask keeps
 
-An ask stands whole on Waiting ([§5.6](#56-what-waits)), and opens as a sheet from a card, a project or a run. Its data
-is the ask in `approval.list`, read again with `approval.get { id }` when the sheet opens.
+An ask stands whole in Chat's question panel ([§5.6](#56-what-waits)). Its data is the ask in
+`approval.list`; navigation never creates a separate answering page or sheet.
 
 **Its parts, in this order:**
 

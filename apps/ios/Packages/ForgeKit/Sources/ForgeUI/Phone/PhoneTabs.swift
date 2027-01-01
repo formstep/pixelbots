@@ -32,10 +32,6 @@ extension Tabs {
         case .chats: "Chat"
         case .projects: "Projects"
         case .bots: "Bots"
-        case .waiting: "Waiting"
-        case .results: "Results"
-        case .activity: "Activity"
-        case .used: "Used"
         }
     }
 
@@ -46,10 +42,6 @@ extension Tabs {
         case .projects: isChosen ? .projectsChosen : .projects
         // The Bots button draws its pixel face, not this fallback symbol.
         case .bots: .noBot
-        case .waiting: isChosen ? .asksChosen : .asks
-        case .results: isChosen ? .resultsChosen : .results
-        case .activity: isChosen ? .activityChosen : .activity
-        case .used: isChosen ? .usedChosen : .used
         }
     }
 }

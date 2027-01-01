@@ -515,17 +515,17 @@ private func drawn(_ lead: Lead) -> String {
         let whereabouts = Whereabouts()
         #expect(whereabouts.tab == .chats, "the app opens on its conversations")
         whereabouts.push(.project("shop"))
-        whereabouts.tap(.activity)
+        whereabouts.tap(.bots)
         whereabouts.push(.card(62))
-        #expect(whereabouts.tab == .activity)
+        #expect(whereabouts.tab == .bots)
         #expect(
-            whereabouts.open == [.chats: [.project("shop")], .activity: [.card(62)]],
+            whereabouts.open == [.chats: [.project("shop")], .bots: [.card(62)]],
             "each tab keeps its place")
-        whereabouts.tap(.activity)
-        #expect(whereabouts.open[.activity] == [])
+        whereabouts.tap(.bots)
+        #expect(whereabouts.open[.bots] == [])
         #expect(whereabouts.toTop == [:], "where it was left")
-        whereabouts.tap(.activity)
-        #expect(whereabouts.toTop == [.activity: 1])
+        whereabouts.tap(.bots)
+        #expect(whereabouts.toTop == [.bots: 1])
         #expect(whereabouts.open[.chats] == [.project("shop")])
         whereabouts.show("acme")
         #expect(whereabouts.open == [:])
@@ -536,7 +536,7 @@ private func drawn(_ lead: Lead) -> String {
         whereabouts.draft = "@ops"
         whereabouts.show("acme")
         #expect(whereabouts.draft == "@ops", "written before the first factory came")
-        whereabouts.tap(.activity)
+        whereabouts.tap(.bots)
         whereabouts.push(.card(62))
         #expect(whereabouts.draft == "@ops")
         whereabouts.show("notes-app")

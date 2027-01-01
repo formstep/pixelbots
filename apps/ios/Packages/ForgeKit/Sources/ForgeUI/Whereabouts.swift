@@ -10,14 +10,6 @@ enum Tabs: CaseIterable {
 
     static let allCases: [Tabs] = [.chats, .projects, .bots]
 
-    // Rendering contexts kept during the staged migration. None is a tab
-    // in RootView; Used is opened from the menu and asks from Chat.
-    /// Everything that waits for you.
-    case waiting
-    /// What the bots finished and show.
-    case results
-    case activity
-    case used
 }
 
 /// Where the person is: the tab in front, what's open on each, and what

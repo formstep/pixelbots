@@ -10,6 +10,12 @@ struct PhonePictureViewer: View {
     let close: () -> Void
 
     @State private var side: PictureSide
+    @State private var scale: CGFloat = 1
+    @GestureState private var magnification: CGFloat = 1
+    @State private var offset = CGSize.zero
+    @GestureState private var translation = CGSize.zero
+
+    private var isZoomed: Bool { scale > 1 || magnification > 1 }
     @Environment(\.accessibilityReduceMotion) private var isStill
 
     init(store: FactoryStore, result: ResultInfo, initial: PictureSide, close: @escaping () -> Void) {
@@ -38,7 +44,33 @@ struct PhonePictureViewer: View {
             if let problem = store.shelf[picture: ResultPictureParams(factory: store.id, card: result.card, side: side)].problem {
                 Text(verbatim: problem).type(.body).padding(.horizontal, Space.l)
             }
-            ZStack { pages }
+            ZStack {
+                if isZoomed { picture(side) } else { pages }
+            }
+                .scaleEffect(max(1, scale * magnification))
+                .offset(x: offset.width + translation.width, y: offset.height + translation.height)
+                .clipped()
+                .contentShape(.rect)
+                .simultaneousGesture(MagnifyGesture()
+                    .updating($magnification) { value, scale, _ in scale = value.magnification }
+                    .onEnded { value in
+                        scale = max(1, scale * value.magnification)
+                        if scale == 1 { offset = .zero }
+                    })
+                .gesture(DragGesture()
+                    .updating($translation) { value, translation, _ in
+                        if isZoomed { translation = value.translation }
+                    }
+                    .onEnded { value in
+                        if isZoomed {
+                            offset.width += value.translation.width
+                            offset.height += value.translation.height
+                        }
+                    }, including: isZoomed ? .all : .none)
+                .onTapGesture(count: 2) {
+                    scale = isZoomed ? 1 : 2
+                    offset = .zero
+                }
                 .accessibilityRepresentation {
                     Slider(value: Binding(
                         get: { side == .before ? 0 : 1 },
@@ -49,12 +81,24 @@ struct PhonePictureViewer: View {
                     .accessibilityValue(Text(verbatim: "\((sides.firstIndex(of: side) ?? 0) + 1) of \(sides.count)"))
                     .accessibilityAction(named: Text("Close"), close)
                 }
+            VStack(alignment: .leading, spacing: Space.xs) {
+                if let bot = result.bot {
+                    Text(verbatim: "Shown by \(bot)").type(.subheadline)
+                }
+                if result.tainted {
+                    Text("The bot had read content from outside.").type(.subheadline)
+                }
+                Text("Pixelbots never asks you to do anything in a picture.").type(.footnote)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Space.l)
         }
+        .onChange(of: side) { scale = 1; offset = .zero }
         .foregroundStyle(Paint.onStage)
         .background(Paint.stage)
         .preferredColorScheme(.dark)
         .simultaneousGesture(DragGesture().onEnded { drag in
-            if drag.translation.height > Space.tap && drag.translation.height > abs(drag.translation.width) { close() }
+            if !isZoomed, drag.translation.height > Space.tap && drag.translation.height > abs(drag.translation.width) { close() }
         })
         .accessibilityAction(.escape, close)
     }

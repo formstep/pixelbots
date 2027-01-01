@@ -196,7 +196,7 @@ struct Dock: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .background {
             if isDesk { BottomEdge(over: !showsList ? max(0, free) : fades ? nil : 0) }
-            else { Paint.canvas.ignoresSafeArea(edges: .bottom) }
+            else { Rectangle().fill(Paint.canvas).ignoresSafeArea(edges: .bottom) }
         }
         .onChange(of: isWriting) {
             if isWriting { isAtRest = false }

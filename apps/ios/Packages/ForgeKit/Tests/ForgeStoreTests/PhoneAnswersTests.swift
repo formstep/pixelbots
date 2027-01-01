@@ -213,12 +213,14 @@ private struct StillOwner: OwnerCheck {
         cut.shown = nil
         var newer = try ask(41, world)
         newer.holdsMore = true
+        var doneWithoutSnapshot = try ask(42, world)
+        doneWithoutSnapshot.shown = nil
         #expect(command.isSigned)
         for (asked, given) in [
             (cut, .once), (cut, .deny), (newer, .once), (newer, .deny),
             (try ask(41, world), .words("yes")), (try ask(41, world), .choice(1)),
-            // Whether a card is done.
-            (try ask(42, world), .once), (try ask(42, world), .deny),
+            // A Done without a signed snapshot, and the always-refused denial.
+            (doneWithoutSnapshot, .once), (doneWithoutSnapshot, .deny),
             (try info(Self.trust, shown: "ab"), .once), (try info(Self.trust, shown: "ab"), .deny),
             (try info(#"{"kind": "oracle"}"#, shown: "ab"), .once),
             (try info(Self.question), .once), (try info(Self.question), .deny),

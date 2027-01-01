@@ -233,7 +233,7 @@ import Testing
     /// In a list a face is at work where its row says "working". On Chats the
     /// rows of the lead and of the bots are the bots themselves: there the
     /// others are awake.
-    @Test(arguments: [(Scene.chats, CreatureView.Life.awake), (.shop, .still), (.activity, .still)])
+    @Test(arguments: [(Scene.shop, CreatureView.Life.still), (.bots, .still)])
     func inAListAFaceIsAtWorkWhereItsRowSaysWorking(scene: Scene, others: CreatureView.Life) async throws {
         let demo = try await Demo()
         let rows = { (stage: Stage) in

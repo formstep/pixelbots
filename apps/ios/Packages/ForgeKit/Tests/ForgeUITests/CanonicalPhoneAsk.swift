@@ -17,6 +17,8 @@ struct CanonicalPhoneAsk: View {
                 let giving = Giving(ask, in: store)
                 AskView(page: AskPage(ask, store.place(of: ask), store.leader, seen.moment).on(giving.way),
                         look: nil, talk: nil, isOn: !seen.isAway, giving: giving)
+            } else {
+                EmptyLine("This doesn't wait for you any more.")
             }
         }
         .modifier(KeptUp(store: store, needs: Need.ofAsks(in: store)))

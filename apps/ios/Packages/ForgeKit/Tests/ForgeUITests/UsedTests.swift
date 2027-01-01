@@ -38,7 +38,7 @@ import Testing
 
     private var atUsed: Whereabouts {
         let whereabouts = Whereabouts()
-        whereabouts.tap(.used)
+        whereabouts.push(.used)
         return whereabouts
     }
 
@@ -70,9 +70,9 @@ import Testing
             try await until { session.reach != nil }
         }
         var said: [String] = []
-        for setting in Setting.drawn {
+        for setting in [Setting.dark, .light] {
             let stage = try await Stage(
-                FirstScreen(session: session, tab: .used), of: session, setting, atUsed)
+                PushedScreen(session: session, place: .used, tab: .chats), of: session, setting, atUsed)
             await session.settled()
             let heard = try await stage.heard()
             if setting.name == "dark" {
@@ -125,9 +125,9 @@ import Testing
         let session = Session(link: link, clock: .demo(), grace: .zero)
         session.start()
         try await until { session.shown != nil }
-        for setting in Setting.drawn {
+        for setting in [Setting.dark, .light] {
             let stage = try await Stage(
-                FirstScreen(session: session, tab: .used), of: session, setting, atUsed)
+                PushedScreen(session: session, place: .used, tab: .chats), of: session, setting, atUsed)
             let said = try await stage.heard().map(\.label)
             #expect(said.first == "Your Claude limits" && !said.contains(Self.days[0]))
             let drawn = try stage.picture()
@@ -141,7 +141,7 @@ import Testing
         let link = StagedLink(answers: [.usageLimits: Self.limits(read: false)])
         let session = try await Demo(link: link).session
         let stage = try await Stage(
-            FirstScreen(session: session, tab: .used), of: session, .dark, atUsed)
+            PushedScreen(session: session, place: .used, tab: .chats), of: session, .dark, atUsed)
         #expect(try await stage.heard().map(\.label).prefix(2) == ["Your Claude limits", Self.days[0]])
         link.answer(.usageLimits, Self.limits())
         try await Task.sleep(for: .seconds(2.5))
@@ -156,7 +156,7 @@ import Testing
         link.refuse(.usageSummary, "the disk is full")
         let session = try await Demo(link: link).session
         let one = try await Stage(
-            FirstScreen(session: session, tab: .used), of: session, .dark, atUsed)
+            PushedScreen(session: session, place: .used, tab: .chats), of: session, .dark, atUsed)
         await session.settled()
         let said = try await one.heard().map(\.label)
         #expect(said[at: 5] == Self.days[0])
@@ -170,7 +170,7 @@ import Testing
         other.refuse(.usageLimits, words)
         let both = try await Demo(link: other).session
         let stage = try await Stage(
-            FirstScreen(session: both, tab: .used), of: both, .dark, atUsed)
+            PushedScreen(session: both, place: .used, tab: .chats), of: both, .dark, atUsed)
         await both.settled()
         let once = try await stage.heard().map(\.label)
         #expect(Set(once.prefix(2)) == [words, "Try again"])

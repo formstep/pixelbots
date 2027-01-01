@@ -1,5 +1,6 @@
 import AskSamples
 import ForgeLink
+import ForgeDemo
 import SwiftUI
 import Testing
 
@@ -82,6 +83,31 @@ import Testing
         demo.store.answerInteraction.writing(false, on: 43)
         try await stage.settle()
         #expect(try await button("Yes, done, asks for Face ID", stage).isOn)
+    }
+
+    @Test func missingSnapshotAndUnreadPreviewsCannotApproveDone() async throws {
+        let missing = """
+            [{"id":42,"requested_by":"reviewer","channel":"#80","created_at_ms":1,
+              "ask":{"kind":"done","card":80,"title":"Refunds","works_on":"reviewer","starts":[]}}]
+            """
+        let demo = try await Demo(link: StagedLink(answers: [.approvalList: missing], answerMeans: DemoLink().answerMeans))
+        let absent = try await question(demo, id: 42)
+        #expect(try await !absent.heard().contains { $0.label == "Yes, done, asks for Face ID" && $0.isOn })
+        let waiting = try await Demo(link: StagedLink(held: [.resultPicture], answerMeans: DemoLink().answerMeans))
+        let unread = try await question(waiting, id: 42)
+        #expect(try await !button("Yes, done, asks for Face ID", unread).isOn)
+        #expect(waiting.store.answers.taken == 0)
+    }
+
+    @Test func theActualRootStackHasOneChatHead() async throws {
+        let demo = try await Demo()
+        let stage = try await Stage(RootView(session: demo.session, opening: "ask:41"), of: demo.session)
+        try await Task.sleep(for: .seconds(2.2))
+        try await stage.settle()
+        let heard = try await stage.heard()
+        #expect(heard.count { $0.label == "lead, opens its page" } == 1)
+        #expect(heard.contains { $0.label.hasPrefix("qa wants to run a command") })
+        try stage.picture().keep("phone-root-chat-dark")
     }
 
     @Test func thePhoneDrawsEachQuestionInChat() async throws {

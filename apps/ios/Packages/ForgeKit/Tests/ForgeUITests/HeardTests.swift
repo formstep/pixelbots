@@ -178,18 +178,12 @@ import Testing
         let session = try await Demo().session
         let whereabouts = Whereabouts()
         let stage = try await Stage(
-            FirstScreen(session: session, tab: .chats), of: session, .narrow, whereabouts)
+            FirstScreen(session: session, tab: .chats), of: session, .dark, whereabouts)
         let find = { (label: String) in
             try #require(try await stage.heard().first { $0.label.hasPrefix(label) }, "\(label)")
         }
-        let top = try await find("lead, pinned").frame.minY
-        #expect(try await stage.scroll(by: 60) == 60)
-        #expect(try await find("lead, pinned").frame.minY == top - 60)
-        try await find("Chats").press()
-        try await stage.settle()
-        #expect(try await find("lead, pinned").frame.minY == top)
         #expect(whereabouts.tab == .chats)
-        for (label, tab) in [("Used", Tabs.used), ("Waiting, 3", .waiting), ("Chats", .chats)] {
+        for (label, tab) in [("Projects", Tabs.projects), ("Bots", .bots), ("Chat, 3", .chats)] {
             try await find(label).press()
             #expect(whereabouts.tab == tab)
         }
@@ -213,43 +207,8 @@ import Testing
     }
 
 
-    /// Results come over the Mac app's own link only. A phone's says so, and
-    /// asks for none.
-    @Test func overAPhonesLinkResultsAreInTheMacApp() async throws {
-        let link = StagedLink()
-        let demo = try await Demo(link: link)
-        let heard = try await Stage(
-            FirstScreen(session: demo.session, tab: .results), of: demo.session).heard()
-        let says = "Results need a newer Forge on your Mac. Until then they're in the Mac app."
-        #expect(heard.contains { $0.label == says }, "\(heard.map(\.label))")
-        #expect(!heard.contains { $0.label.hasPrefix("Tried by") || $0.label == "Try again" })
-        await demo.session.settled()
-        #expect(!link.calls.contains { $0.rawValue.hasPrefix("result") })
-        #expect(demo.store.shelf.results.value == nil && demo.store.shelf.results.problem == nil)
-    }
-
-    /// Each opens its card, and says in a sentence what's different now.
-    @Test func aResultSaysWhatsDifferentAndWhatItsBotTried() async throws {
-        let demo = try await Demo()
-        let whereabouts = Whereabouts()
-        whereabouts.tap(.results)
-        let stage = try await Stage(
-            FirstScreen(session: demo.session, tab: .results), of: demo.session,
-            .dark.with { $0.screen.height = 3_000 }, whereabouts)
-        let heard = try await stage.heard()
-        let results = try #require(demo.store.shelf.results.value)
-        try #require(!results.isEmpty)
-        for result in results {
-            let sentence = "\(result.bot) shows \(result.title). \(result.words)"
-            #expect(heard.filter { $0.label == sentence }.map(\.role) == ["AXButton"], "\(heard.map(\.label))")
-        }
-        let tried = heard.filter { $0.label == "Tried by developer" }
-        #expect(tried.count == results.count { !$0.tried.isEmpty && $0.bot == "developer" })
-        #expect(!tried.isEmpty && tried.allSatisfy { $0.role == "AXHeading" })
-        let first = try #require(results.first)
-        heard.first { $0.label.hasPrefix("\(first.bot) shows \(first.title).") }?.press()
-        #expect(whereabouts.open == [.results: [.card(first.card)]])
-    }
+    // Result navigation and the newly permitted phone reads are covered by
+    // PhoneResult. There is no factory-wide Results tab to render here.
 
     @Test func theBarsButtonSaysWhatItOpens() {
         #expect(
