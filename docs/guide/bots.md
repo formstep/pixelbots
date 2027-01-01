@@ -265,8 +265,16 @@ forge file show docs outline.md --version 2
 
 ## Models and budgets
 
-Bots run in Claude Code on your own subscription. `[defaults] model` in `forge.toml` is every
-bot's model, `[model] model` in a `bot.toml` one bot's; with neither, Claude Code's default.
+Claude Code is the default provider. `[defaults] model` in `forge.toml` sets the shared model;
+`[model] model` in `bot.toml` overrides it for one bot. With neither, Claude Code uses its default.
+
+For this Mac alone, send `:model @code-reviewer codex gpt-6.3-astra` or
+`:model @backend-developer claude sonnet` in chat. Use the bot's id, not its display name.
+`:model @code-reviewer` shows its effective choice; `:model @code-reviewer default` restores
+inheritance. Each bot has one optional local pin per factory, applied at start or resume only
+when the explicit factory provider matches. Switching providers or restoring factory defaults
+leaves other-provider pins inactive. These commands start no run and never change another
+bot's choice. [The README](../../README.md#choosing-a-model) covers factory-wide selection.
 
 Every run has a budget: tokens, tool calls, time spent working (not time waiting for you) and a
 time limit for each tool call. The factory's, here with Forge's defaults:
