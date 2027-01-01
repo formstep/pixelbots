@@ -73,11 +73,13 @@ public struct RootView: View {
                         #if os(iOS)
                             ToolbarItem(placement: .topBarLeading) {
                                 Text(tab.name).type(.title1).foregroundStyle(Paint.text)
+                                    .padding(.leading, Phone.pageInset - Space.l)
                                     .accessibilityAddTraits(.isHeader)
                             }
                         #else
                             ToolbarItem(placement: .navigation) {
                                 Text(tab.name).type(.title1).foregroundStyle(Paint.text)
+                                    .padding(.leading, Phone.pageInset - Space.l)
                                     .accessibilityAddTraits(.isHeader)
                             }
                         #endif
@@ -102,12 +104,7 @@ extension View {
     /// A pushed screen's bar, with the system's back button. Its current
     /// tab stays lit; sheets, pictures and the keyboard hide the tabs.
     fileprivate func pushed(_ place: Place, in session: Session) -> some View {
-        let title: String?
-        if case .card(let number) = place {
-            title = session.shown?[card: number].value.map { inALine($0.card.title) } ?? ""
-        } else {
-            title = barTitle(place, factory: session.shownFactory?.name ?? "")
-        }
+        let title = phoneBarTitle(place, store: session.shown, factory: session.shownFactory?.name ?? "")
         return self
             // What the back button's own menu calls it.
             .navigationTitle(Text(verbatim: title ?? ""))

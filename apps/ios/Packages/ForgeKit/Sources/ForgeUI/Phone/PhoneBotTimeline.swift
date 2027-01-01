@@ -26,7 +26,7 @@ struct PhoneBotTimeline: View {
                 let place = store.place(of: ask)
                 let page = AskPage(ask, place, store.leader, seen.moment)
                 let title = place.title.map(inALine) ?? page.head.spoken
-                Opening(place: .ask(ask.id), spoken: title + ", needs you") {
+                Opening(place: .ask(ask.id), spoken: [page.bot.map(inALine), title, "needs you"].compactMap { $0 }.joined(separator: ", ")) {
                     PhoneWorkLine(
                         title: title, second: SecondLine(.status(.asksYou)),
                         look: page.bot.flatMap { seen.looks[$0] }, hasFace: selected == nil)

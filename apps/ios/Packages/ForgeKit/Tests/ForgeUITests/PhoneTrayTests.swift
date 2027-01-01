@@ -99,6 +99,30 @@ import Testing
         #expect(waiting.store.answers.taken == 0)
     }
 
+    @Test func growingDonePreviewsRequireTheirNewEndBeforeAnyHeldAnswer() async throws {
+        let link = StagedLink(held: [.resultPicture], answerMeans: DemoLink().answerMeans)
+        let demo = try await Demo(link: link)
+        let stage = try await question(demo, id: 42, room: 380)
+        let info = try #require(demo.store.asks.value?.first { $0.id == 42 })
+        let held = Giving(info, in: demo.store).give
+        #expect(try await !button("Yes, done, asks for Face ID", stage).isOn)
+        link.release(.resultPicture)
+        await demo.session.settled()
+        try await stage.settle()
+        let unread = try await button("Yes, done, asks for Face ID", stage)
+        #expect(!unread.isOn)
+        unread.press()
+        // The canonical giver also owns the enlarged/writing/signature locks;
+        // the panel's captured button must add current read proof on top.
+        #expect(demo.store.answers.taken == 0)
+        try await stage.scroll(narrowerThan: Setting.dark.screen.width)
+        try await stage.settle()
+        #expect(try await button("Yes, done, asks for Face ID", stage).isOn)
+        demo.store.answerInteraction.isEnlarged = true
+        held(.once)
+        #expect(demo.store.answers.taken == 0)
+    }
+
     @Test func theActualRootStackHasOneChatHead() async throws {
         let demo = try await Demo()
         let stage = try await Stage(RootView(session: demo.session, opening: "ask:41"), of: demo.session)
@@ -124,15 +148,19 @@ import Testing
             #expect(heard.contains { $0.label == "Later" })
             let tabs = try #require(heard.first { $0.role == "AXTabGroup" }).frame
             #expect(tabs.maxY <= Setting.dark.screen.height - Setting.dark.foot + Space.hair)
-            for answer in heard where answer.label == "Not yet" || answer.label == "Yes, done, asks for Face ID" {
-                #expect(answer.frame.maxY < tabs.minY)
-            }
             try stage.picture().keep("phone-tray-\(id)")
             if id == 42 {
                 #expect(try await !button("Yes, done, asks for Face ID", stage).isOn)
+                let before = try await button("Yes, done, asks for Face ID", stage).frame
+                let consequence = try #require(heard.first { $0.label.contains("What comes in") || $0.label == "After, open picture" })
+                #expect(consequence.frame.maxY <= before.minY, "answers follow all the result content, never in a separate pinned scroll")
                 try await stage.scroll(narrowerThan: Setting.dark.screen.width - Phone.dockInset * 2)
                 try await stage.settle()
                 #expect(try await button("Yes, done, asks for Face ID", stage).isOn)
+                let atEnd = try await stage.heard()
+                for answer in atEnd where answer.label == "Not yet" || answer.label == "Yes, done, asks for Face ID" {
+                    #expect(answer.frame.maxY < tabs.minY)
+                }
                 try stage.picture().keep("phone-tray-done-end")
             }
         }

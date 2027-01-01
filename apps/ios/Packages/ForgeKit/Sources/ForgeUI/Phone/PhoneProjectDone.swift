@@ -20,8 +20,9 @@ struct PhoneProjectDone: View {
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: Space.s) {
                     ForEach(results.prefix(3), id: \.card) { result in
-                        Opening(place: .card(result.card), spoken: "\(flowing(result.words)), \(seen.moment.day(result.atMs)). Opens the work") {
+                        Opening(place: .card(result.card), spoken: "\(result.tainted ? PhoneResultWarning.words + " " : "")\(flowing(result.words)), \(seen.moment.day(result.atMs)). Opens the work") {
                             VStack(alignment: .leading, spacing: Space.s) {
+                                if result.tainted { PhoneResultWarning() }
                                 if result.has(.after) {
                                     PhoneResultImage(store: store, result: result, side: .after)
                                         .frame(width: Phone.resultWidth, height: Phone.resultHeight)

@@ -7,9 +7,6 @@ struct PhoneResultTried: View {
     @Environment(\.measures) private var measures
 
     var body: some View {
-        if result.tainted {
-            WarningLine(words: "Written after reading something from outside. Check it before you rely on it.")
-        }
         if !result.tried.isEmpty {
             PhoneSection(name: "What was tried")
             VStack(alignment: .leading, spacing: Space.s) {

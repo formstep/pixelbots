@@ -73,6 +73,7 @@ private struct Phone<Screen: View>: View {
                         glass { Image(systemName: "chevron.left") }
                     } else if whereabouts.tab == .projects || whereabouts.tab == .bots {
                         Text(whereabouts.tab.name).type(.title1).foregroundStyle(Paint.text)
+                            .padding(.leading, ForgeUI.Phone.pageInset - Space.l)
                     }
                     Spacer()
                     if place == nil, setting.head > 0 {
@@ -83,7 +84,7 @@ private struct Phone<Screen: View>: View {
                     // A chat has the faces of who answers there instead, which
                     // the screen itself gives the system's bar.
                     if let place, !place.hasItsOwnHead,
-                        let title = barTitle(place, factory: session.shownFactory?.name ?? "")
+                        let title = phoneBarTitle(place, store: session.shown, factory: session.shownFactory?.name ?? "")
                     {
                         BarTitleView(title: title)
                     }

@@ -24,6 +24,7 @@ struct PhoneTalkButton: View {
             .frame(maxWidth: .infinity, minHeight: Space.control)
             .background(Paint.panel, in: .capsule)
             .overlay { Capsule().strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+            .clipShape(.capsule)
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)

@@ -26,17 +26,22 @@ struct PhoneBots: View {
             hasPrompt: false
         ) { _ in
         } content: { seen in
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: Space.s) {
-                    ForEach(store.team.filter { $0.id != store.lead?.id }, id: \.id) { bot in
-                        PhoneBotChoice(
-                            bot: bot, seen: seen, selected: selected,
-                            choose: { selected = selected == bot.id ? nil : bot.id })
+            ScrollViewReader { strip in
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: Space.s) {
+                        ForEach(store.team.filter { $0.id != store.lead?.id }, id: \.id) { bot in
+                            PhoneBotChoice(
+                                bot: bot, seen: seen, selected: selected,
+                                choose: { selected = selected == bot.id ? nil : bot.id })
+                                .id(bot.id)
+                        }
                     }
                 }
-                .padding(.vertical, Space.m)
+                .scrollIndicators(.hidden)
+                .onChange(of: selected, initial: true) { _, bot in
+                    if let bot { strip.scrollTo(bot, anchor: .center) }
+                }
             }
-            .scrollIndicators(.hidden)
             if let bot = store.bots.value?.first(where: { $0.id == selected }) {
                 Text(verbatim: briefOrWritten(bot.description))
                     .type(.body).foregroundStyle(Paint.text)

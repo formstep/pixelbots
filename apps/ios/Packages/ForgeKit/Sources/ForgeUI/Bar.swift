@@ -57,6 +57,15 @@ func barTitle(_ place: Place, factory: String) -> String? {
     }
 }
 
+/// The phone's work and full-request pages name the work, not its number.
+@MainActor func phoneBarTitle(_ place: Place, store: FactoryStore?, factory: String) -> String? {
+    switch place {
+    case .asked(let number): store?[card: number].value.map { inALine($0.card.title) } ?? "What was asked"
+    case .card(let number): store?[card: number].value.map { inALine($0.card.title) } ?? ""
+    default: barTitle(place, factory: factory)
+    }
+}
+
 struct BarTitleView: View {
     let title: String
 

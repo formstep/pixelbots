@@ -589,6 +589,8 @@ Done has up to three accepted results from `result.list`, locally filtered by pr
 first. Each tile is 173 × 119, with its whole picture, sentence and day, pushed sideways. A tap
 opens the work, not the enlarged picture. **All N** opens project-only results when the result
 window is provably complete (§2); it never invents a total. No factory-wide results page exists.
+An outside-content warning precedes a tainted result's words and pictures, in both Done and
+the project's full results list. VoiceOver reads that warning before the tile's sentence.
 
 A missing project says so and cannot write. Failed reads retain known content and a retry;
 being away retains the reach line. **Talk about shop** begins the words in Chat (§5.4).

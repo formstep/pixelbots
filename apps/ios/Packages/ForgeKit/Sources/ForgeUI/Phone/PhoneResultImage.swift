@@ -36,6 +36,9 @@ struct PhoneResultImage: View {
         Group {
             if let image {
                 Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    .clipShape(.rect(cornerRadius: Corner.box))
+                    .overlay { RoundedRectangle(cornerRadius: Corner.box).strokeBorder(Paint.edge, lineWidth: Space.hair) }
+                    .clipShape(.rect(cornerRadius: Corner.box))
             } else if let problem = data?.problem {
                 FailureLine(words: problem) { store.retry([.picture(ofCard: result.card, side)]) }
             } else if data?.value != nil {

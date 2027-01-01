@@ -57,66 +57,12 @@ struct ReadQuestion: View {
         let giving = answerer
         let page = AskPage(info, store.place(of: info), store.leader, seen.moment)
             .on(giving.way).withQuotedReasons
-        let canAnswer = canAnswerNow
-        VStack(alignment: .leading, spacing: Space.l) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.l) {
-                    AskView(
-                        page: page, look: page.bot.flatMap { seen.looks[$0] }, talk: nil,
-                        isOn: false, giving: giving, hasAnswersUnder: true)
-                    #if os(macOS)
-                        if isDesk, store.isHere, case .done(let done) = info.ask {
-                            DeskAskedResult(store: store, done: done, run: info.run)
-                        }
-                    #endif
-                    if !isDesk, case .done(let done) = info.ask {
-                        PhoneAskedResult(store: store, done: done, run: info.run)
-                    }
-                }
-                .padding(.trailing, Space.xs)
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        Group {
+            if isDesk {
+                desk(page, giving)
+            } else {
+                phone(page, giving)
             }
-            .frame(height: min(contentHeight, max(0, room - answersRoom - Space.l)))
-            .scrollBounceBehavior(.basedOnSize)
-            .onScrollGeometryChange(for: QuestionEdge.self) { geometry in
-                QuestionEdge(
-                    height: geometry.contentSize.height,
-                    isAtEnd: geometry.containerSize.height > Space.hair && geometry.contentSize.height > Space.hair
-                        && geometry.contentOffset.y + geometry.containerSize.height
-                            >= geometry.contentSize.height + geometry.contentInsets.bottom - Space.hair)
-            } action: { old, now in
-                if old.height != now.height { reading.needsNewEnd(of: info) }
-                isAtEnd = now.isAtEnd
-                if now.isAtEnd { reading.sawEnd(of: info) }
-            }
-            // Long choices or a growing draft must not crowd out the last
-            // readable line of what the answer covers. Short answers don't scroll.
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.l) {
-                    if hasChanged || giving.standing.hasChanged {
-                        Text("This ask changed. Read it again.").type(.footnote).foregroundStyle(Paint.muted)
-                    }
-                    if !reading.allows(info) {
-                        Text("Read to the end before answering.").type(.footnote).foregroundStyle(Paint.muted)
-                    }
-                    #if os(macOS)
-                        if isDesk, store.isHere {
-                            DeskAnswers(
-                                info: info, store: store, isOn: canAnswer, accepts: { canAnswerNow },
-                                wordsChanged: wordsChanged, answered: answered)
-                        } else {
-                            phoneReplies(page, giving, canAnswer)
-                        }
-                    #else
-                        phoneReplies(page, giving, canAnswer)
-                    #endif
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { answersHeight = $0 }
-            }
-            .frame(height: answersRoom)
-            .scrollBounceBehavior(.basedOnSize)
         }
         .task {
             reading.begin(info)
@@ -128,5 +74,103 @@ struct ReadQuestion: View {
             #endif
             if !Task.isCancelled { reading.rested(info) }
         }
+    }
+
+    /// On the phone the entire question and its answers share one scroll.
+    /// The end of the content cannot disappear above pinned answers.
+    private func phone(_ page: AskPage, _ giving: Giving) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.l) {
+                content(page, giving)
+                    .onGeometryChange(for: QuestionEdge.self) { geometry in
+                        let viewport = geometry.bounds(of: .scrollView(axis: .vertical))
+                        return QuestionEdge(height: geometry.size.height,
+                            isAtEnd: viewport.map { $0.height > Space.hair && $0.maxY >= geometry.size.height - Space.hair } ?? false)
+                    } action: { old, now in
+                        if old.height != now.height { reading.needsNewEnd(of: info) }
+                        contentHeight = now.height
+                        isAtEnd = now.isAtEnd
+                        if now.isAtEnd { reading.sawEnd(of: info) }
+                    }
+                replies(page, giving)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { answersHeight = $0 }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(height: min(contentHeight + Space.l + answersHeight, max(0, room)))
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    /// Preserve the Mac's existing layout; its counterpart is reviewed by
+    /// the owner of the shared question panel.
+    private func desk(_ page: AskPage, _ giving: Giving) -> some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            ScrollView {
+                content(page, giving)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            }
+            .frame(height: min(contentHeight, max(0, room - answersRoom - Space.l)))
+            .scrollBounceBehavior(.basedOnSize)
+            .onScrollGeometryChange(for: QuestionEdge.self) { edge($0) } action: { old, now in
+                if old.height != now.height { reading.needsNewEnd(of: info) }
+                isAtEnd = now.isAtEnd
+                if now.isAtEnd { reading.sawEnd(of: info) }
+            }
+            ScrollView {
+                replies(page, giving)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { answersHeight = $0 }
+            }
+            .frame(height: answersRoom)
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private func edge(_ geometry: ScrollGeometry) -> QuestionEdge {
+        QuestionEdge(
+            height: geometry.contentSize.height,
+            isAtEnd: geometry.containerSize.height > Space.hair && geometry.contentSize.height > Space.hair
+                && geometry.contentOffset.y + geometry.containerSize.height
+                    >= geometry.contentSize.height + geometry.contentInsets.bottom - Space.hair)
+    }
+
+    private func content(_ page: AskPage, _ giving: Giving) -> some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            AskView(
+                page: page, look: page.bot.flatMap { seen.looks[$0] }, talk: nil,
+                isOn: false, giving: giving, hasAnswersUnder: true)
+            #if os(macOS)
+                if isDesk, store.isHere, case .done(let done) = info.ask {
+                    DeskAskedResult(store: store, done: done, run: info.run)
+                }
+            #endif
+            if !isDesk, case .done(let done) = info.ask {
+                PhoneAskedResult(store: store, done: done, run: info.run)
+            }
+        }
+        .padding(.trailing, Space.xs)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func replies(_ page: AskPage, _ giving: Giving) -> some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            if hasChanged || giving.standing.hasChanged {
+                Text("This ask changed. Read it again.").type(.footnote).foregroundStyle(Paint.muted)
+            }
+            if !reading.allows(info) {
+                Text("Read to the end before answering.").type(.footnote).foregroundStyle(Paint.muted)
+            }
+            #if os(macOS)
+                if isDesk, store.isHere {
+                    DeskAnswers(
+                        info: info, store: store, isOn: canAnswerNow, accepts: { canAnswerNow },
+                        wordsChanged: wordsChanged, answered: answered)
+                } else {
+                    phoneReplies(page, giving, canAnswerNow)
+                }
+            #else
+                phoneReplies(page, giving, canAnswerNow)
+            #endif
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }

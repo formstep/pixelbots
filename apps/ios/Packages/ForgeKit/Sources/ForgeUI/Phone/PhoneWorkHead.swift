@@ -9,6 +9,7 @@ struct PhoneWorkHead: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
+            if result?.tainted == true { PhoneResultWarning() }
             Text(verbatim: flowing(result?.words ?? detail.card.title)).type(.title2).foregroundStyle(Paint.text)
                 .accessibilityAddTraits(.isHeader)
             ViewThatFits(in: .horizontal) {
@@ -25,7 +26,8 @@ struct PhoneWorkHead: View {
             Opening(place: .project(project), spoken: inALine(project)) {
                 Text(verbatim: inALine(project)).underline()
                     .type(.subheadline).foregroundStyle(Paint.text)
-                    .frame(minHeight: Space.tap)
+                    .frame(minWidth: Space.tap, minHeight: Space.tap)
+                    .contentShape(.rect)
             }
         }
         if let result {
@@ -38,7 +40,8 @@ struct PhoneWorkHead: View {
                     Text(verbatim: inALine(bot)).underline()
                 }
                 .type(.subheadline).foregroundStyle(Paint.text)
-                .frame(minHeight: Space.tap)
+                .frame(minWidth: Space.tap, minHeight: Space.tap)
+                .contentShape(.rect)
             }
         }
     }

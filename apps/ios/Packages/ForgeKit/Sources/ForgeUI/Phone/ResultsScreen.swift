@@ -21,6 +21,7 @@ struct ResultsScreen: View {
                 if results.isEmpty { EmptyLine("When a bot finishes something you can see, it shows you here how it was and how it is.") }
                 ForEach(results, id: \.card) { result in
                     VStack(alignment: .leading, spacing: Space.s) {
+                        if result.tainted { PhoneResultWarning() }
                         Opening(place: .card(result.card), spoken: "\(flowing(result.words)). Opens the work") {
                             Text(verbatim: flowing(result.words)).type(.title2).foregroundStyle(Paint.text)
                                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
