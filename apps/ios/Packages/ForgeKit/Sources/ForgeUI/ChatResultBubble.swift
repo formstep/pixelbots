@@ -22,24 +22,27 @@ struct ChatResultBubble: View {
                 }
                 if result.has(.after) {
                     PhoneResultImage(store: store, result: result, side: .after, retries: false)
-                        .frame(width: Fixed.resultPreview.width)
+                        .frame(maxWidth: Fixed.resultPreview.width)
                         .frame(maxHeight: Fixed.resultPreview.height, alignment: .top)
                         .clipShape(.rect(cornerRadius: Corner.picture))
                         .padding(.horizontal, Fixed.resultInset)
                         .padding(.top, Fixed.resultInset)
                 }
-                VStack(alignment: .leading, spacing: Space.xs) {
+                VStack(alignment: .leading, spacing: Space.m) {
+                    Text("Result · \(inALine(result.project))")
+                        .type(.subheadlineSemibold).foregroundStyle(Paint.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(verbatim: inALine(result.words)).type(.headline).foregroundStyle(Paint.text)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(verbatim: "#\(result.card) · \(inALine(result.title))")
                         .type(.footnote).foregroundStyle(Paint.muted)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(verbatim: inALine(result.project)).type(.footnote).foregroundStyle(Paint.muted)
+                    ChatActionLabel(title: "See details")
                 }
                 .padding(.horizontal, Space.l)
                 .padding(.vertical, Space.m)
             }
-            .frame(width: isDesk && !result.has(.after) ? Desk.resultText : Fixed.resultBubble, alignment: .leading)
+            .frame(maxWidth: isDesk && !result.has(.after) ? Desk.resultText : Fixed.resultBubble, alignment: .leading)
             .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))
             .overlay { RoundedRectangle(cornerRadius: Corner.bubble).strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
             .contentShape(.rect(cornerRadius: Corner.bubble))
@@ -47,7 +50,7 @@ struct ChatResultBubble: View {
         }
         .buttonStyle(.plain)
         .hovered(Corner.bubble)
-        .accessibilityLabel(Text(verbatim: "\(result.tainted ? PhoneResultWarning.words + " " : "")\(inALine(result.bot)), \(inALine(result.words)), \(inALine(result.project)), card \(result.card), \(inALine(result.title))"))
+        .accessibilityLabel(Text(verbatim: "\(result.tainted ? PhoneResultWarning.words + " " : "")\(inALine(result.bot)), \(inALine(result.words)), \(inALine(result.project)), card \(result.card), \(inALine(result.title)). See details"))
         .accessibilityHint("Opens the work")
     }
 }

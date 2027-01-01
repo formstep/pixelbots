@@ -81,8 +81,6 @@ struct ChatDecision: View {
     var time: String?
     let revise: (ChatRevision) -> Void
 
-    @Environment(\.dynamicTypeSize) private var size
-
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             ViewThatFits(in: .horizontal) {
@@ -98,23 +96,20 @@ struct ChatDecision: View {
             }
             VStack(alignment: .leading, spacing: Space.xs) {
                 if let question { ForgeLine(words: question) }
-                Text(verbatim: flowing(words))
+                let answer = Text(verbatim: flowing(words))
+                answer
                     .type(.headline)
                     .foregroundStyle(Paint.text)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
+                    // A selectable Mac label also exposes its backing text
+                    // view. Announce this decision just once.
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(answer)
+                    .accessibilityAddTraits(.isStaticText)
             }
             Button { revise(.answer(id)) } label: {
-                Text("Change decision")
-                    .type(.subheadlineSemibold)
-                    .foregroundStyle(Paint.onAccent)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, Space.l)
-                    .padding(.vertical, Space.s)
-                    .frame(minHeight: Space.tap)
-                    .background(Paint.accentFill, in: .rect(cornerRadius: size.isAccessibilitySize ? Corner.field : Space.tap / 2))
-                    .contentShape(.rect)
+                ChatActionLabel(title: "Change decision")
             }
             .buttonStyle(.plain)
             .lighterWhenOver(.onAccent)
@@ -132,5 +127,24 @@ struct ChatDecision: View {
 
     @ViewBuilder private var timestamp: some View {
         if let time { Text(verbatim: time).type(.footnote).foregroundStyle(Paint.muted) }
+    }
+}
+
+/// A single action at the leading edge of a decision or result.
+struct ChatActionLabel: View {
+    let title: LocalizedStringKey
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        Text(title)
+            .type(.subheadlineSemibold)
+            .foregroundStyle(Paint.onAccent)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Space.l)
+            .padding(.vertical, Space.s)
+            .frame(minHeight: Space.tap)
+            .background(Paint.accentFill, in: .rect(cornerRadius: size.isAccessibilitySize ? Corner.field : Space.tap / 2))
+            .contentShape(.rect)
     }
 }

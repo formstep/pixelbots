@@ -137,8 +137,8 @@ for a card known to be Done. It replaces the durable Done answer notice naming t
 acknowledgment yields. Today's forged emits no durable Done answer sentence, so a display-only row
 occupies that time. Only a complete “You said #83 is done” notice can yield, never a card mentioned in
 another answer. Older results wait for that history page. Consecutive results of one project show three at most, then “4 more in shop”
-opening its paged Done. Whole After, sentence, card number and title, and project form one button to the work;
-without After only the picture is omitted. This is the same component on the phone, with no tab change.
+opening its paged Done. Whole After, project, sentence, card number and title form one button to the work labeled “See details”.
+Without After only the picture is omitted. This is the same component on the phone, with no tab change.
 
 Every reply and result identifies its bot, including the lead, beside a muted time. Your time appears
 below your words. Chat shows decisions and lets you draft a replacement instruction as on the

@@ -451,7 +451,8 @@ use the same board icon in muted grey.
 
 Drawing: [iphone-chat.png](design/simple/iphone-chat.png). The single conversation with the lead
 opens at its newest line and follows a reply until the person scrolls away. The round newest
-button returns there. Paging older messages and jumping to your previous message preserve the
+button returns there immediately. Both jump controls have a 44-point tap area around a smaller visible surface.
+Paging older messages and jumping to your previous message preserve the
 draft and the text being read. The lead's name stands at the top left and opens its page. Every bot reply and result
 shows its author's face, name and clock time, including replies from the lead. The main project's `answers` identifies the lead;
 its wire channel is `all` (ADR 50). A factory without one asks for a bot with @.
@@ -465,8 +466,8 @@ a session-only acknowledgment yields too. Today's forged emits no durable Done a
 an in-memory row occupies that time. Only a complete “You said #83 is done” notice can yield, never a
 card mentioned in another answer. Older results wait for the corresponding history page. Consecutive results
 of one project show at most three, then “4 more in shop” opening its results. The shared bubble is
-one button with the whole After picture when present, sentence, card number and title, and project. It opens the work,
-not the picture viewer. A result without After omits only the picture.
+one button with the whole After picture when present, project, sentence, card number and title.
+The visible “See details” action and the rest of the bubble open the same work page. A result without After omits only the picture.
 
 Existing project names, card numbers with the complete title and @bot names (hyphens included)
 are semibold underlined links in messages, including yours. Only known destinations in the current

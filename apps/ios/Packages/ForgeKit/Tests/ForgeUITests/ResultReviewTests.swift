@@ -25,6 +25,12 @@ import Testing
                 of: demo.session, isDesk ? window : .dark)
             let button = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label.contains(result.words) })
             #expect(button.label.hasPrefix(PhoneResultWarning.words) == tainted)
+            #expect(button.label.hasSuffix("See details"))
+            #expect(button.label.contains("card \(result.card), \(result.title)"))
+            #expect(try await stage.heard().count { $0.role == "AXButton" && $0.label.contains("See details") } == 1)
+            if !tainted && !isDesk {
+                try stage.picture().keep(hasPicture ? "result-button-picture" : "result-button-text")
+            }
             heights.append(button.frame.height)
         }
         #expect(heights[1] > heights[0] + Space.l, "the warning is drawn, not only spoken")
