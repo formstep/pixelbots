@@ -1038,7 +1038,7 @@ yet asks one thing in a column of 420, in `title2`.
 
 **The sidebar** is the Mac's own material, made darker, with the grey shade from its top to its foot, `Desk.sidebar`
 (240 ideal). Chat (⌘1) stays above the scrolling Projects and Bots lists. It opens the factory’s chat
-and carries the waiting count. Each project shows its board icon in the iPhone hue and its last-used time.
+and carries the waiting count. Each project shows its board icon in the iPhone hue, a blue dot when it needs you and its last-used time.
 Each pixelbot gets one named row, the lead first. The tooltip gives the current work or purpose.
 Quiet projects start folded and quiet pixelbots start expanded. Each list unfolds independently.
 Chat, projects, pixelbots and disclosures share a `Desk.tile` icon column, `space-s` before the name,

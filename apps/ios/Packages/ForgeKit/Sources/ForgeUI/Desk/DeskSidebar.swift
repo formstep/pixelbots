@@ -100,12 +100,13 @@ struct DeskSidebar: View {
                     (chosen ? Symbol.projectsChosen : .projects).drawn(Space.xl)
                         .foregroundStyle(info.quiet ? Paint.muted : Paint(Hue.standing(for: info.name)))
                 } end: {
+                    if info.waits { Symbol.waits.drawn(Desk.icon).foregroundStyle(Paint.attention) }
                     Text(verbatim: time).type(.footnote).foregroundStyle(Paint.muted)
                 }
             }
             .buttonStyle(DeskRowStyle(isChosen: chosen))
             .accessibilityLabel(Text(verbatim: name))
-            .accessibilityValue(Text(verbatim: time))
+            .accessibilityValue(Text(verbatim: info.waits ? "needs you, \(time)" : time))
             .accessibilityAddTraits(chosen ? .isSelected : [])
             .help(Text(verbatim: name))
             .deletes(.project(info.name), by: deleting, in: store)
