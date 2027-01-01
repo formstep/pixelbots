@@ -144,6 +144,7 @@ struct Dock: View {
     @State private var cameBack = 0
     @State private var recall = Recall()
     @State private var omittedFile: FileContext?
+    @State private var answerDraft = UUID()
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
     @Environment(\.isDesk) private var isDesk
@@ -168,7 +169,7 @@ struct Dock: View {
         let showsList = free - Space.l - Space.xxl >= measures.line
         VStack(spacing: Space.m) {
             if let questionContext {
-                PromptQuestions(context: questionContext, isWriting: isWriting || !draft.isEmpty, room: room - Space.xxl) {
+                PromptQuestions(context: questionContext, isWriting: isWriting, room: room - Space.xxl) {
                     if let hint { prompt(hint) }
                 }
             } else if let hint {
@@ -244,6 +245,14 @@ struct Dock: View {
             .modifier(Previewed(writer: writing, text: draft, preview: $preview))
         }
         .padding(.horizontal, Space.l)
+        // A saved draft isn't writing. When a question replaces the prompt,
+        // it also releases the keyboard's answer lock without losing the draft.
+        .onChange(of: isWriting, initial: true) { _, writing in
+            writer?.store.answerInteraction.writingPrompt(writing, in: answerDraft)
+        }
+        .onDisappear {
+            writer?.store.answerInteraction.writingPrompt(false, in: answerDraft)
+        }
     }
 
     /// A chat's own, or the one that follows you between the pages.

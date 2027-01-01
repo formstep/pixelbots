@@ -64,6 +64,45 @@ private final class AskedLink: DeskLink {
             ])
     }
 
+    @Test func writingRefusesHeldButtonsOnEveryAskButStillSendsItsWords() async {
+        let link = AskedLink()
+        let store = FactoryStore(id: "acme", link: link, clock: .demo())
+        let held = { await store.answer(question: 43, choice: 1) }
+        store.answerInteraction.writing(true, on: 43)
+        #expect(!store.answerInteraction.allows(.button, to: 43))
+        #expect(!store.answerInteraction.allows(.button, to: 44))
+        #expect(await held() != nil)
+        #expect(await store.answer(question: 44, choice: 1) != nil)
+        #expect(await store.answer(41, .once) != nil)
+        #expect(await store.answer(question: 44, words: "elsewhere") != nil)
+        #expect(link.writes.isEmpty)
+        #expect(await store.answer(question: 43, words: "neither") == nil)
+        #expect(link.writes.count == 1)
+        store.answerInteraction.writing(false, on: 43)
+        #expect(store.answerInteraction.allows(.button, to: 43))
+        #expect(await held() == nil)
+        #expect(link.writes.count == 2)
+    }
+
+    @Test func enlargingRefusesHeldAnswersAndClosingRestoresTheSameDraft() async {
+        let link = AskedLink()
+        let store = FactoryStore(id: "acme", link: link, clock: .demo())
+        let held = { await store.answer(41, .once) }
+        store.answerInteraction.writing(true, on: 43)
+        store.answerInteraction.isEnlarged = true
+        #expect(!store.answerInteraction.allows(.button, to: 41))
+        #expect(!store.answerInteraction.allows(.words, to: 43))
+        #expect(await held() != nil)
+        #expect(await store.answer(question: 43, words: "keep this") != nil)
+        #expect(link.writes.isEmpty)
+        store.answerInteraction.isEnlarged = false
+        #expect(!store.answerInteraction.allows(.button, to: 41))
+        #expect(store.answerInteraction.allows(.words, to: 43))
+        store.answerInteraction.writing(false, on: 43)
+        #expect(await held() == nil)
+        #expect(link.writes.count == 1)
+    }
+
     @Test func aRunGoesOnAndARoutineStartsOnlyFromTheMac() async throws {
         let link = AskedLink()
         let store = FactoryStore(id: "acme", link: link, clock: .demo())

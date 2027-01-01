@@ -112,7 +112,7 @@ struct PromptQuestions<Prompt: View>: View {
         #if os(macOS)
             .background {
                 KeyListener { event, window in
-                    guard window.sheetParent == nil,
+                    guard !context.store.answerInteraction.isEnlarged, window.sheetParent == nil,
                         event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return false }
                     switch event.keyCode {
                     case 53: queue.later(); return true

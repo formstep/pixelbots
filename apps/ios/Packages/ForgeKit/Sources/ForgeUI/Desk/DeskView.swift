@@ -15,6 +15,7 @@ public struct DeskView: View {
     @State private var chosen: DeskPlace?
     @State private var lastProject: String?
     @State private var enlarged: Enlarged?
+    @State private var pictureAnswers: AnswerInteraction?
     @State private var installing: Installing?
     @State private var aside: DeskAside?
     @State private var deleting = Deleting()
@@ -77,11 +78,14 @@ public struct DeskView: View {
             case .card(let number): whereabouts.open(.card(number))
             }
         })
-        .environment(\.enlarge, Handed { enlarged = $0 })
+        .environment(\.enlarge, Handed { picture.wrappedValue = $0 })
         .environment(
             \.sidebar,
             Binding(get: { columns != .detailOnly }, set: { columns = $0 ? .all : .detailOnly }))
-        .overlay { EnlargedView(shown: $enlarged) }
+        .disabled(enlarged != nil)
+        .accessibilityHidden(enlarged != nil)
+        .overlay { EnlargedView(shown: picture) }
+        .onDisappear { picture.wrappedValue = nil }
         .animation(Motion.fade, value: enlarged)
         .frame(minWidth: Desk.leastWindow.width, minHeight: Desk.leastWindow.height)
         .onChange(of: session.shown?.id, initial: true) { _, shown in
@@ -117,6 +121,7 @@ public struct DeskView: View {
             DeskDeleting(
                 deleting: deleting, store: session.shown, open: whereabouts.deletable(at: chosen), device: device))
         .onExitCommand {
+            guard enlarged == nil else { return }
             if whereabouts.open[whereabouts.tab]?.isEmpty == false {
                 whereabouts.open[whereabouts.tab]?.removeLast()
             }
@@ -136,6 +141,19 @@ public struct DeskView: View {
         }
         .sheet(item: $installing) { installing in
             DeskTemplate(installing: installing) { self.installing = nil }
+        }
+    }
+
+    /// Set the dispatch gate in the same action that opens or closes the
+    /// picture, not a later onChange. The question stays mounted underneath.
+    private var picture: Binding<Enlarged?> {
+        Binding {
+            enlarged
+        } set: { shown in
+            if shown != nil, pictureAnswers == nil { pictureAnswers = session.shown?.answerInteraction }
+            pictureAnswers?.isEnlarged = shown != nil
+            enlarged = shown
+            if shown == nil { pictureAnswers = nil }
         }
     }
 

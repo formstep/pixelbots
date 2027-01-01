@@ -407,9 +407,22 @@ import Testing
         link.lose(.macAway)
         try await until { away.reach != nil }
         #expect(try await !isOn(page(42, away, Self.whole)))
-        let stage = try await page(42, Demo().session, Self.whole)
+        let demo = try await Demo()
+        let whereabouts = Whereabouts()
+        whereabouts.tap(.waiting)
+        let stage = try await page(42, demo.session, Self.whole, whereabouts)
         #expect(try await isOn(stage))
-        try await stage.write()
+        try await press("Not yet", on: stage)
+        #expect(whereabouts.open[.waiting]?.last == .card(80))
+        let card = try await Stage(
+            PushedScreen(session: demo.session, place: .card(80), tab: .waiting), of: demo.session,
+            Self.whole, whereabouts, at: .card(80))
+        try await card.write()
+        // This offscreen phone stand-in has no field editor while the Mac
+        // is locked. Put the person's unsent words in the same draft.
+        demo.store.chat(.card(80)).draft = "The rounding still needs work"
+        try await card.settle()
+        #expect(!demo.store.answerInteraction.allows(.button, to: 42))
         #expect(try await !isOn(stage))
     }
 
