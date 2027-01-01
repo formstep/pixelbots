@@ -8,6 +8,13 @@ struct Reading: Equatable {
     /// All of it, also where only its beginning is read.
     let text: String
     let isWriting: Bool
+    /// Only needed on a visible message of yours.
+    var singleCard: Int? {
+        guard cutFrom == nil, text.utf8.contains(UInt8(ascii: "#")) else { return nil }
+        let cards = Set(cardsNamed(in: text))
+        return cards.count == 1 ? cards.first : nil
+    }
+
     /// How many characters it has, where that's more than are shown.
     let cutFrom: Int?
     let markup: Markup

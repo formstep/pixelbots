@@ -21,6 +21,7 @@ struct ChatScreen: View {
     @State private var catalog = MessageCatalog()
     /// What the Mac said of a stop it didn't do.
     @State private var notStopped: String?
+    @State private var revisionProblem: String?
 
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
@@ -39,6 +40,11 @@ struct ChatScreen: View {
             let seen = Seen(
                 store, at: Moment(clock.now(), calendar: clock.calendar), isAway: session.reach != nil)
             screen(seen)
+        }
+        .alert("Can’t start a new instruction", isPresented: Binding(
+            get: { revisionProblem != nil }, set: { if !$0 { revisionProblem = nil } }
+        )) { Button("OK", role: .cancel) {} } message: {
+            Text(verbatim: revisionProblem ?? "")
         }
         .modifier(KeptUp(store: store, needs: needs))
         .onChange(of: news, initial: true) { store.opened(talk) }
@@ -323,10 +329,13 @@ struct ChatScreen: View {
                 results: talk == .lead ? store.shelf.results.value ?? [] : [],
                 done: Set(store.referenceCards.filter(\.isDone).map(\.number)), messages: messages,
                 notBefore: chat.hasOlder ? messages.first?.tsMs ?? .min : .min)
-            receiptLines(after: nil, results: results)
             let lines = chatLines(
                 chat.words.showing(results), runs: runs, waiting: Set((store.asks.value ?? []).map(\.id)),
                 foldsRuns: card != nil, at: seen.moment)
+            let decisions = ChatDecisions(
+                messages: talk == .lead ? messages : [], lines: lines,
+                local: talk == .lead ? whereabouts.questions(in: store).receipts : [], results: results)
+            receiptLines(after: nil, decisions)
             if let card, let words = card.asksFor {
                 let isParted = !lines.isEmpty || !chat.outgoing.isEmpty || asksIfDone != nil
                 asksFor(words, of: card, isParted: isParted, seen)
@@ -341,12 +350,12 @@ struct ChatScreen: View {
             ]
             let order = ChatOrder(pages, description: descriptionRows, isYours: descriptionIsYours)
             ChatHistory(pages: pages, measures: { scroll.measures($0, frame: $1) }) { row in
-                view(row, lines, messages, seen, results)
+                view(row, lines, messages, seen, results, decisions)
             } newest: {
                 // The last ones, as many as fill the screen, are laid out
                 // whole. Older groups stay lazy and bounded.
                 newest(Array(rows[from...])) { row in
-                    view(row, lines, messages, seen, results)
+                    view(row, lines, messages, seen, results, decisions)
                 } asks: {
                     if let ask = asksIfDone, !lines.contains(where: { $0.isNotice(of: ask.id) }) {
                         AskInChat(id: ask.id, what: ask.notice(store.leader), store: store, seen: seen).apart()
@@ -455,7 +464,8 @@ struct ChatScreen: View {
     /// One view for each row, so that a long chat isn't built whole to count
     /// them.
     private func view(
-        _ row: ChatRow, _ lines: [ChatLine], _ messages: [MessageInfo], _ seen: Seen, _ results: ChatResults
+        _ row: ChatRow, _ lines: [ChatLine], _ messages: [MessageInfo], _ seen: Seen,
+        _ results: ChatResults, _ decisions: ChatDecisions
     ) -> some View {
         tracked(
             VStack(alignment: .leading, spacing: Space.xxl) {
@@ -469,20 +479,23 @@ struct ChatScreen: View {
                     if let group = results.groups[row.line.id] {
                         ChatResultGroup(store: store, group: group, moment: seen.moment)
                     } else {
-                        view(row.line, lines, seen)
+                        view(row.line, lines, seen, decisions)
                     }
                 }
-                if row.isLast { receiptLines(after: row.line.id, results: results) }
+                if row.isLast { receiptLines(after: row.line.id, decisions) }
             }
             .apart(row.isLast), id: row.id)
     }
 
-    @ViewBuilder private func receiptLines(after anchor: String?, results: ChatResults) -> some View {
-        if talk == .lead {
-            let receipts = whereabouts.questions(in: store).receipts.filter { $0.after == anchor }
-            if !receipts.isEmpty {
-                let answered = Set(chat.messages.compactMap { $0.approval?.answers?.id })
-                ForEach(receipts.filter { !answered.contains($0.id) && !($0.doneCard.map(results.cards.contains) ?? false) }) { ForgeLine(words: $0.words) }
+    private func revise(_ revision: ChatRevision) {
+        guard talk == .lead, session.shown === store else { return }
+        revisionProblem = revision.prepare(in: store, at: whereabouts)
+    }
+
+    @ViewBuilder private func receiptLines(after anchor: String?, _ decisions: ChatDecisions) -> some View {
+        if let receipts = decisions.receipts[anchor] {
+            ForEach(receipts) { item in
+                ChatDecision(id: item.id, words: item.words, revise: revise)
             }
         }
     }
@@ -507,11 +520,11 @@ struct ChatScreen: View {
                     .padding(.bottom, Space.m)
             }
             if isDesk {
-                MarkdownPiece(reading: reading, parts: row.parts, cards: cards)
+                MarkdownPiece(reading: reading, parts: row.parts)
                     .equatable()
                 if row.isLast { foot(row.line, reading, seen) }
             } else {
-                BotBubbles(reading: reading, parts: row.parts, cards: cards) {
+                BotBubbles(reading: reading, parts: row.parts, cards: []) {
                     if row.isLast { foot(row.line, reading, seen) }
                 }
                 .padding(.bottom, row.isLast ? 0 : Phone.bubbleGap)
@@ -529,14 +542,28 @@ struct ChatScreen: View {
         VStack(alignment: .trailing, spacing: Space.s) {
             Bubble(
                 reading: reading, parts: row.parts, bots: bots,
-                time: time(message.tsMs, seen)
+                time: time(message.tsMs, seen),
+                revise: talk == .lead ? { revise(.message(message.seq, card: reading.singleCard)) } : nil
             ) { whereabouts.push(.message(talk, message.id)) }
             .accessibilityFocused($focusedMessage, equals: row.id)
             if row.isLast {
-                Text(verbatim: seen.moment.clock(message.tsMs))
-                    .type(.footnote)
-                    .foregroundStyle(Paint.muted)
-                    .accessibilityHidden(true) // The bubble already says when.
+                HStack(spacing: Space.m) {
+                    if talk == .lead, let number = reading.singleCard,
+                       store.boards.value?.contains(where: { $0.numbers.contains(number) }) == true {
+                        Button { revise(.message(message.seq, card: number)) } label: {
+                            Text("Change instruction").type(.footnote)
+                                .frame(minHeight: Space.tap)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Paint.markLink)
+                        .accessibilityHint("Draft a replacement instruction about card \(number)")
+                    }
+                    Text(verbatim: seen.moment.clock(message.tsMs))
+                        .type(.footnote)
+                        .foregroundStyle(Paint.muted)
+                        .accessibilityHidden(true) // The bubble already says when.
+                }
             }
             if row.isLast, let note = chat.notes[message.id], runs.contains(where: \.isActive) {
                 ForgeLine(words: flowing(note))
@@ -548,7 +575,7 @@ struct ChatScreen: View {
 
     @ViewBuilder
     private func view(
-        _ line: ChatLine, _ lines: [ChatLine], _ seen: Seen
+        _ line: ChatLine, _ lines: [ChatLine], _ seen: Seen, _ decisions: ChatDecisions
     ) -> some View {
         switch line {
         // Those have a reading, and are drawn from it.
@@ -560,7 +587,14 @@ struct ChatScreen: View {
             }
             live(run, isNamed: isNamed && ask == nil, isSaid: ask != nil, seen)
         case .day(let day): DayLine(day: day)
-        case .forges(let message): ForgeLine(words: flowing(message.text))
+        case .forges(let message):
+            if talk == .lead, let id = message.decisionID {
+                ChatDecision(id: id, words: message.text,
+                             question: message.approval?.answers == nil ? nil : decisions.questions[id],
+                             time: time(message.tsMs, seen), revise: revise)
+            } else {
+                ForgeLine(words: flowing(message.text))
+            }
         case .asks(_, let id, let what):
             if talk != .lead {
                 AskInChat(id: id, what: what, store: store, seen: seen)

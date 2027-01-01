@@ -28,6 +28,7 @@ struct Bubble: View {
     let bots: Set<String>
     /// When it was written. None before the Mac has it.
     var time: String?
+    var revise: (() -> Void)?
     /// Opens the whole of one that's cut.
     let showAll: () -> Void
 
@@ -92,6 +93,7 @@ struct Bubble: View {
             .lifts(as: shape)
             .contextMenu {
                 CopyButton(words: reading.text)
+                if let revise { Button("Change instruction", action: revise) }
                 if let time { Section(time) {} }
             }
         }
