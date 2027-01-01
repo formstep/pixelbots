@@ -8,9 +8,11 @@ struct PhoneResultImage: View {
     let store: FactoryStore
     let result: PhonePictureSubject
     let side: PictureSide
+    var retries = true
 
-    init(store: FactoryStore, result: ResultInfo, side: PictureSide) {
+    init(store: FactoryStore, result: ResultInfo, side: PictureSide, retries: Bool = true) {
         self.init(store: store, subject: PhonePictureSubject(result), side: side)
+        self.retries = retries
     }
 
     init(store: FactoryStore, subject: PhonePictureSubject, side: PictureSide) {
@@ -40,7 +42,11 @@ struct PhoneResultImage: View {
                     .overlay { RoundedRectangle(cornerRadius: Corner.box).strokeBorder(Paint.edge, lineWidth: Space.hair) }
                     .clipShape(.rect(cornerRadius: Corner.box))
             } else if let problem = data?.problem {
-                FailureLine(words: problem) { store.retry([.picture(ofCard: result.card, side)]) }
+                if retries {
+                    FailureLine(words: problem) { store.retry([.picture(ofCard: result.card, side)]) }
+                } else {
+                    EmptyLine("\(problem)")
+                }
             } else if data?.value != nil {
                 EmptyLine("The picture can't be shown.")
             } else if !store.isConnected {

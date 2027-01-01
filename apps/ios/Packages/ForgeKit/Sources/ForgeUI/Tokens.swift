@@ -91,6 +91,9 @@ enum Corner {
 
 /// What has a size of its own and doesn't grow with the text.
 enum Fixed {
+    static let resultBubble: CGFloat = 300
+    static let resultPreview = CGSize(width: 288, height: 198)
+    static let resultInset: CGFloat = 6
     /// Something new in a chat.
     static let unread: CGFloat = 8
     /// Asks wait in a factory that isn't shown: the tray's square.
@@ -198,6 +201,7 @@ enum Desk {
     static let page: CGFloat = 720
     /// Two pictures beside each other need more.
     static let results: CGFloat = page
+    static let resultText: CGFloat = 320
     static let resultPicture: CGFloat = 332
     static let workPage: CGFloat = 800
     /// How wide a picture that isn't there yet is for its height.

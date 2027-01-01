@@ -18,7 +18,7 @@ extension AttributedString {
     var addresses: [URL] {
         var found: Set<URL> = []
         return runs.compactMap(\.link).filter {
-            Ink.card(of: $0) == nil && found.insert($0).inserted
+            !MessageDestination.isInternal($0) && Ink.card(of: $0) == nil && found.insert($0).inserted
         }
     }
 }
@@ -173,12 +173,17 @@ extension FactoryStore {
 /// a view of its own because every link of the chat is made anew with it.
 struct OpensCards: ViewModifier {
     @Environment(Whereabouts.self) private var whereabouts
+    @Environment(\.messageNames) private var names
 
     func body(content: Content) -> some View {
         content.environment(
             \.openURL,
             OpenURLAction { url in
-                Self.open(url, on: whereabouts) ? .handled : .systemAction
+                if MessageDestination.isInternal(url) {
+                    if let target = names?.destination(for: url) { whereabouts.follow(target) }
+                    return .handled
+                }
+                return Self.open(url, on: whereabouts) ? .handled : .systemAction
             })
     }
 
@@ -223,7 +228,7 @@ struct AsksToOpen: ViewModifier {
             .environment(
                 \.openURL,
                 OpenURLAction { url in
-                    if Ink.card(of: url) == nil { asked = url } else { openURL(url) }
+                    if Ink.card(of: url) == nil && !MessageDestination.isInternal(url) { asked = url } else { openURL(url) }
                     return .handled
                 }
             )

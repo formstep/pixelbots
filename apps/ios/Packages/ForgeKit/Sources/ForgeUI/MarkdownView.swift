@@ -221,11 +221,12 @@ private struct LineView: View {
     // the chat, and every line of it would be made anew.
     @Environment(\.measures) private var measures
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.messageNames) private var names
     @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         let ink = Ink(
-            markup: markup, cards: cards, measures: measures, scheme: scheme, style: style)
+            markup: markup, cards: cards, measures: measures, scheme: scheme, style: style, names: names)
         let words = ink.words(of: line)
         // A question on every line would cost a long chat more than its words.
         if words.runs.contains(where: { $0.link != nil }) {
@@ -306,6 +307,7 @@ struct CodeBlock: View {
     @State private var isWhole = false
     @Environment(\.measures) private var measures
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.messageNames) private var names
 
     nonisolated static let most = 40
 
@@ -440,6 +442,7 @@ private struct TableView: View {
     @State private var wide: CGFloat = 0
     @Environment(\.measures) private var measures
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.messageNames) private var names
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -470,7 +473,7 @@ private struct TableView: View {
 
     private func row(_ cells: [Markup.Cell], isHead: Bool = false) -> some View {
         let ink = Ink(
-            markup: markup, cards: cards, measures: measures, scheme: scheme, style: style)
+            markup: markup, cards: cards, measures: measures, scheme: scheme, style: style, names: names)
         return GridRow {
             ForEach(Array(table.columns.enumerated()), id: \.offset) { at, align in
                 let words = ink.words(at < cells.count ? cells[at] : [], in: .subheadline)

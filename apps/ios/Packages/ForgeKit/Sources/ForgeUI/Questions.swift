@@ -17,9 +17,9 @@ final class Questions {
     private var isOpen = false
     private(set) var receipts: [QuestionReceipt] = []
 
-    func record(_ words: String, ask: Int, after: String? = nil) {
+    func record(_ words: String, ask: Int, after: String? = nil, doneCard: Int? = nil) {
         guard !receipts.contains(where: { $0.id == ask }) else { return }
-        receipts.append(QuestionReceipt(id: ask, words: words, after: after))
+        receipts.append(QuestionReceipt(id: ask, words: words, after: after, doneCard: doneCard))
     }
 
     var shown: QuestionID? { isOpen ? selected : nil }

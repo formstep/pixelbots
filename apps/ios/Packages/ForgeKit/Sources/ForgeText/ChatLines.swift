@@ -90,6 +90,25 @@ public struct ChatWords: Sendable {
             .map(\.element.0)
     }
 
+    /// Place results among the already ordered words, without changing where
+    /// streamed replies stand or assigning fabricated server sequence numbers.
+    public func showing(_ results: ChatResults) -> ChatWords {
+        var changed = words.filter { word in
+            if case .message(let message) = word { return !results.removed.contains(message.id) }
+            return true
+        }
+        for message in results.inserted {
+            let at = changed.firstIndex { word in
+                if case .message(let next) = word { return next.tsMs > message.tsMs }
+                return false
+            } ?? changed.endIndex
+            changed.insert(.message(message), at: at)
+        }
+        return ChatWords(words: changed)
+    }
+
+    private init(words: [Word]) { self.words = words }
+
     fileprivate var messages: [MessageInfo] {
         words.compactMap { if case .message(let message) = $0 { message } else { nil } }
     }

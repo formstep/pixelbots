@@ -30,8 +30,8 @@ struct DeskProject: View {
         let read = store[board: name]
         return Page(
             session, store, .chats, needs: Set([Need.bots, .projects, .runs, .asks, .board(project: name)])
-                .union(store.isHere ? [.files(project: name), .documents, .results] : []),
-            problems: [read.problem, store.projects.problem, store.isHere ? store.shelf.results.problem : nil],
+                .union(store.isHere ? [.files(project: name), .documents, .projectResults(name, before: nil)] : []),
+            problems: [read.problem, store.projects.problem, store.isHere ? store.shelf[results: name, before: nil].problem : nil],
             isRead: read.value != nil, hasPrompt: false
         ) { _ in
             DeskProjectHead(store: store, name: name)
@@ -43,16 +43,15 @@ struct DeskProject: View {
                     + going.filter { !$0.waitsForYou && $0.state == .working }
                     + going.filter { !$0.waitsForYou && $0.state != .working }
                 let next = columns.filter { [.known(.backlog), .known(.ready)].contains($0.actsAs) }.flatMap(\.cards)
-                let done = (store.shelf.results.value ?? []).filter { result in
-                    result.project == name && board.cards.contains { $0.number == result.card && $0.isDone }
-                }.sorted { ($0.atMs, $0.card) > ($1.atMs, $1.card) }
+                let results = store.shelf[results: name, before: nil].value
+                let done = results?.results ?? []
                 if !now.isEmpty {
                     DeskProjectPart(name: "Now", isFirst: true)
                     ForEach(now, id: \.number) { card in work(card, isNext: false) }
                 }
                 if !done.isEmpty {
                     DeskProjectPart(
-                        name: "Done", count: (store.shelf.results.value?.count ?? 0) < ResultsParams.maximum ? done.count : nil,
+                        name: "Done", count: results?.total,
                         isFirst: now.isEmpty) {
                         whereabouts.push(.projectResults(name))
                     }

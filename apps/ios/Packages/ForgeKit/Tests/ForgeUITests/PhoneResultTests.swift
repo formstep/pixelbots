@@ -9,7 +9,7 @@ import Testing
 @MainActor @Suite(.serialized) struct PhoneResults {
     @Test func doneTilesOpenTheWorkWithoutARedundantAllLink() async throws {
         let demo = try await Demo(link: FinishedDeskLink())
-        demo.store.show([.results, .card(80), .card(97), .card(75)])
+        demo.store.show([.results, .projectResults("shop", before: nil), .card(80), .card(97), .card(75)])
         await demo.session.settled()
         let whereAt = Whereabouts()
         whereAt.tap(.projects)
@@ -44,13 +44,14 @@ import Testing
         }
     }
 
-    @Test func aSaturatedFactoryWindowNeverClaimsToBeAllProjectResults() async throws {
+    @Test func aPagedProjectNeverClaimsItsFirstPageIsComplete() async throws {
         let result = #"{"card":80,"title":"Refunds","project":"shop","bot":"developer","run":1,"words":"Refunds work.","tried":[],"tainted":false,"at_ms":1,"pictures":[]}"#
-        let link = StagedLink(answers: [.resultList: "[" + Array(repeating: result, count: ResultsParams.maximum).joined(separator: ",") + "]"])
-        let demo = try await Demo(link: link)
-        demo.store.show([.results])
+        let json = #"{"results":[\#(result)],"total":201,"next":{"at_ms":1,"card":80}}"#
+        let demo = try await Demo(link: StagedLink(answers: [.resultList: json]))
+        demo.store.show([.projectResults("shop", before: nil)])
         await demo.session.settled()
         #expect(!PhoneResultList.isComplete("shop", in: demo.store))
+        #expect(demo.store.shelf[results: "shop", before: nil].value?.total == 201)
     }
 
     @Test func aFailedReadNeverLooksLikeAnEmptyProject() async throws {
@@ -66,7 +67,7 @@ import Testing
 
     @Test func unacceptedWorkNeverBecomesDone() async throws {
         let demo = try await Demo()
-        demo.store.show([.results, .card(80), .card(97), .card(75)])
+        demo.store.show([.results, .projectResults("shop", before: nil), .card(80), .card(97), .card(75)])
         await demo.session.settled()
         #expect(!PhoneResultList.project("shop", in: demo.store).contains { $0.card == 80 })
         let stage = try await Stage(PhoneWork(session: demo.session, store: demo.store, number: 80, tab: .chats), of: demo.session, at: .card(80))

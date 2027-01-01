@@ -14,6 +14,7 @@ public struct ResultInfo: Decodable, Hashable, Sendable {
     public var tainted: Bool
     public var atMs: Int
     /// Last entry into Done after this result, if the card is still there.
+    /// Older factories omit it.
     public var doneAtMs: Int?
     public var pictures: [Word<PictureSide>]
 

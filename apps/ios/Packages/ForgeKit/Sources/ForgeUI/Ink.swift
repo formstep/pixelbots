@@ -9,6 +9,7 @@ struct Ink {
     let measures: Measures
     let scheme: ColorScheme
     var style = MarkdownStyle.read
+    var names: MessageNames?
 
     /// What a tap on a card's number opens, as an address.
     private nonisolated static let card = "forge-card"
@@ -53,7 +54,31 @@ struct Ink {
             part.font = font(face, piece.look)
             if piece.look.struck { part.strikethroughStyle = .single }
             switch piece.look.voice {
-            case .words, .heading: part = naming(part, in: text, face)
+            case .words, .heading:
+                if let names {
+                    let links = names.links(in: markup, piece: piece)
+                    var linked = AttributedString()
+                    var from = piece.at.lowerBound
+                    for link in links {
+                        var before = AttributedString(held(markup.text(from..<link.at.lowerBound)))
+                        before.mergeAttributes(part.runs.first?.attributes ?? AttributeContainer())
+                        linked += before
+                        var label = AttributedString(held(link.label))
+                        label.mergeAttributes(part.runs.first?.attributes ?? AttributeContainer())
+                        label.font = measures.strong(face)
+                        label.link = link.destination.url
+                        label.underlineStyle = .single
+                        label.foregroundColor = color(.markLink)
+                        linked += label
+                        from = link.at.upperBound
+                    }
+                    if !links.isEmpty {
+                        var tail = AttributedString(held(markup.text(from..<piece.at.upperBound)))
+                        tail.mergeAttributes(part.runs.first?.attributes ?? AttributeContainer())
+                        linked += tail
+                        part = linked
+                    }
+                } else { part = naming(part, in: text, face) }
             case .link:
                 part.underlineStyle = .single
                 part.foregroundColor = color(.markLink)

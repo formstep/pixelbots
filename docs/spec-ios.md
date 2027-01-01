@@ -98,8 +98,8 @@ keeps the draft and recipient preview, and hides the tabs while writing. Empty o
 words still cannot be sent. The Mac's prompt is unchanged.
 
 Done now reads #329's authorized results, shows up to three accepted results of that project
-sideways (173 × 119 whole pictures), and opens the work from the whole tile. When the existing
-factory result window is provably complete, All N opens that project's results in this tab.
+sideways (173 × 119 whole pictures), and opens the work from the whole tile. All N uses the
+project-scoped reply's total and opens that project's paged results in this tab.
 A finished work page uses the result sentence as its title, project/day/bot links, Before and
 After, What was tried and the original attributed What was asked. Unaccepted work never gets
 this finished presentation. Picture buttons there and in project results open a full-screen
@@ -107,17 +107,19 @@ black stage: Before/After, horizontal paging, downward dismissal, Close and Voic
 The originating page, question and draft stay behind it. Unknown/failed picture reads never
 show a partial image. The old sliding comparison is removed from the phone.
 
-**Current result limit:** result.list supplies a factory-wide 200-result window, filtered locally
-by project. A full window never claims All N. Older work outside it cannot recover its result.
-Complete project/card reads are #334; no extra method or file access is granted here.
+**Project results:** `result.list { factory, project, limit, before? }` returns `results`, `total`
+and `next`, at most 200 per page. Show more reads the next cursor; a failed page keeps the earlier
+ones. The global newest window remains for Chat and the existing work reader. No new method or
+file access is granted.
 
 Chat has one lead face above its name, without repeating that name over replies, and a single
 chat symbol on its tab. The head and foot have solid grounds: no readable words cross controls.
 The standalone Waiting list and answer page are removed; old ask links return to Chat at that
 question while retaining the other tab's stack. Work that waits without an ask also comes into
 the question panel with its bot, work, explanation and the existing Mac-only instruction. A phone
-still cannot resume or discard it; Stop remains confirmed and off while away. #332 separately supplies result bubbles and in-app
-name links. No old component or screen description below reintroduces a removed destination.
+still cannot resume or discard it; Stop remains confirmed and off while away. Accepted results
+replace their Done answer notices in Chat (§5.3), with shared result bubbles and in-app name links.
+No old component or screen description below reintroduces a removed destination.
 
 The system supplies Back and edge-swipe navigation; each destination opens inside its source
 tab. Settings and pairing tasks are sheets. Tabs remain on pushed pages and disappear while
@@ -454,8 +456,22 @@ that attribution. Other bots retain theirs. The main project's `answers` identif
 its wire channel is `all` (ADR 50). A factory without one asks for a bot with @.
 
 Project and work pages have Talk buttons, not conversations or prompts. Question links select
-the exact shared question in Chat (§5.6). Result bubbles and in-app name links are supplied by
-#332, not by a second message parser here.
+the exact shared question in Chat (§5.6).
+
+Accepted work comes into the lead chat at `done_at_ms`, or `at_ms` on an older factory, only after
+its card is known to be Done. Its bubble replaces the durable answer notice naming that card;
+a session-only acknowledgment yields too. Today's forged emits no durable Done answer sentence, so
+an in-memory row occupies that time. Only a complete “You said #83 is done” notice can yield, never a
+card mentioned in another answer. Older results wait for the corresponding history page. Consecutive results
+of one project show at most three, then “4 more in shop” opening its results. The shared bubble is
+one button: whole After picture when present, sentence, check, project, chevron. It opens the work,
+not the picture viewer. A result without After omits only the picture.
+
+Existing project names, #card references shown as their titles, and @bot names (hyphens included)
+are semibold underlined links in messages, including yours. Only known destinations in the current
+factory link. ForgeText reads them outside code, Markdown links and web addresses; unknown numbers
+and hidden characters never create a link. The phone has no file links. Navigation pushes in the
+current tab; Back preserves the chat's position and draft.
 
 Messages left unsent in a project's or card's former conversation stand in Chat, under
 “To project shop” or “To card #84”, with their original words and refusal. **Send again**
@@ -597,10 +613,10 @@ ready/backlog cards not waiting for the person; **All N** opens the complete exi
 The title, bot face and state form one link to the work page. The state uses PixelMark:
 moving tiles, empty field for needs you, broken block for got stuck. Cards cannot be moved here.
 
-Done has up to three accepted results from `result.list`, locally filtered by project, newest
-first. Each tile is 173 × 119, with its whole picture, sentence and day, pushed sideways. A tap
-opens the work, not the enlarged picture. **All N** opens project-only results when the result
-window is provably complete (§2); it never invents a total. No factory-wide results page exists.
+Done has up to three accepted results from the project's `result.list` page, newest first.
+Each tile is 173 × 119, with its whole picture, sentence and day, pushed sideways. A tap opens
+the work, not the enlarged picture. **All N** uses the reply's true total (§2), and appears when
+more than three exist. No factory-wide results page exists.
 An outside-content warning precedes a tainted result's words and pictures, in both Done and
 the project's full results list. VoiceOver reads that warning before the tile's sentence.
 
@@ -628,11 +644,12 @@ other run machinery aren't shown.
 
 ### 5.9 Results, Activity and Used
 
-Results belong to a project (§5.7). Its list reads the currently permitted `result.list` window,
-filtered by project, newest first, with whole Before/After pictures from `result.picture`. A tap
-on a picture enlarges it; the result opens its work page. Failed or unavailable reads say so,
-never “empty”; unaccepted work isn't shown as Done. Complete lists beyond the current window
-are #334. There is no factory-wide results destination.
+Results belong to a project (§5.7). Its list pages `result.list` by that project and cursor,
+newest first, with a date alone under the sentence (“Today” for the same day, a capital for a
+standalone date) and whole Before/After pictures from `result.picture`. Show more reads the next
+page without replacing those already read. A tap on a picture enlarges it; the result opens its
+work page. Failed or unavailable reads say so, never “empty”; unaccepted work isn't shown as Done.
+There is no factory-wide results destination.
 
 Activity has no page or tab: the Bots timeline (§5.10) takes its place, without routines, run
 numbers or steps. Removing Activity grants no connections, files or Knowledge calls.

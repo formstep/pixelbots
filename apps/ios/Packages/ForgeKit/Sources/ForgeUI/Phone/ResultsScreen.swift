@@ -10,14 +10,17 @@ struct ResultsScreen: View {
     let project: String
     let tab: Tabs
 
+    @State private var pages = ProjectResultPages()
+
     var body: some View {
-        let loaded = store.shelf.results
-        Page(session, store, tab, needs: PhoneResultList.needs(project, in: store),
-             problems: [loaded.problem], isRead: loaded.value != nil, hasLead: false, hasPrompt: false
+        let loaded = store.shelf[results: project, before: nil]
+        Page(session, store, tab, needs: pages.needs(project),
+             problems: pages.problems(project, in: store), isRead: loaded.value != nil, hasLead: false, hasPrompt: false
         ) { _ in
+            Color.clear.frame(height: Space.xxl).accessibilityHidden(true)
         } content: { seen in
-            let results = PhoneResultList.project(project, in: store)
-            if PhoneResultList.isComplete(project, in: store) {
+            let results = pages.results(project, in: store)
+            if loaded.value != nil {
                 if results.isEmpty { EmptyLine("When a bot finishes something you can see, it shows you here how it was and how it is.") }
                 ForEach(results, id: \.card) { result in
                     VStack(alignment: .leading, spacing: Space.s) {
@@ -26,10 +29,16 @@ struct ResultsScreen: View {
                             Text(verbatim: flowing(result.words)).type(.title2).foregroundStyle(Paint.text)
                                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                         }
-                        Text(verbatim: seen.moment.day(result.atMs)).type(.footnote).foregroundStyle(Paint.muted)
+                        Text(verbatim: seen.moment.heading(result.atMs)).type(.footnote).foregroundStyle(Paint.muted)
                         PhoneResultPair(store: store, result: result)
+                            .padding(.top, Space.m)
                     }
                     .padding(.bottom, Space.xxl)
+                }
+                if let next = pages.next(project, in: store) {
+                    Button("Show more") { pages.more(next) }
+                        .buttonStyle(AnswerStyle(isQuiet: true))
+                        .disabled(!store.isConnected)
                 }
             }
         }

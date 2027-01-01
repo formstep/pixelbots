@@ -170,6 +170,10 @@ struct PushedScreen: View {
     var body: some View {
         if let store = session.shown {
             switch place {
+            #if os(macOS)
+            case .file, .document:
+                DeskPushed(session: session, store: store, place: place)
+            #endif
             case .projectResults(let name):
                 #if os(macOS)
                     DeskResults(session: session, store: store, project: name)

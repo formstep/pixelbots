@@ -30,6 +30,7 @@ public enum Need: Hashable, Sendable {
     case settings, atOnce, phones, secrets, servers
     case snapshots, workflows, checks, status
     case results
+    case projectResults(String, before: ResultCursor?)
     case picture(ofCard: Int, PictureSide)
 
     /// Whether it also changes without an event that says so: what's used,
@@ -43,7 +44,7 @@ public enum Need: Hashable, Sendable {
     /// Phones receive no result.shown, including when a preview is replaced.
     var isResult: Bool {
         switch self {
-        case .results, .picture: true
+        case .results, .projectResults, .picture: true
         default: false
         }
     }
@@ -63,7 +64,7 @@ public enum Need: Hashable, Sendable {
         case .bots, .projects, .runs, .asks, .boards, .routines, .usage, .newest, .chat, .history, .run, .fires,
             .documents, .document, .files, .file, .memories, .about, .settings,
             .atOnce, .phones, .secrets, .servers, .snapshots, .workflows, .checks, .status,
-            .results, .picture:
+            .results, .projectResults, .picture:
             false
         }
     }
@@ -403,6 +404,7 @@ public final class FactoryStore: Identifiable {
     private func resultsChanged(ofCard number: Int? = nil) -> Set<Need> {
         let known = front.union(readAt.keys).union(asking.keys)
         return Set([.results]).union(known.filter { need in
+            if case .projectResults = need { return true }
             guard case .picture(let card, _) = need else { return false }
             return number == nil || card == number
         })
@@ -613,6 +615,9 @@ public final class FactoryStore: Identifiable {
         case .results:
             let its = ResultsParams(factory: id, limit: ResultsParams.maximum)
             await takeFromLink(need, \.results) { try await $0.call(Method.resultList, its) }
+        case .projectResults(let project, let before):
+            let its = ResultsParams(factory: id, limit: ResultsParams.maximum, project: project, before: before)
+            await takeFromLink(need, \.[results: project, before: before]) { try await $0.call(Method.resultList, its) }
         case .picture(let card, let side):
             let one = ResultPictureParams(factory: id, card: card, side: side)
             await takeFromLink(need, \.[picture: one]) { try await ResultPictures.read(one, over: $0) }

@@ -146,6 +146,10 @@ enum Place: Hashable {
     case next(String)
     /// All finished work reached from one project's Done section.
     case projectResults(String)
+    #if os(macOS)
+    case file(project: String, name: String)
+    case document(project: String, id: Int)
+    #endif
     /// And its chat.
     case chat(String)
     case factorysChat

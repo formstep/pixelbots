@@ -124,15 +124,15 @@ import Testing
         #expect(try await stage.heard().contains { $0.label.contains("You can now refund single things") })
     }
 
-    @Test func aFullFactoryResultWindowHasAllWithoutAGuessedCount() async throws {
+    @Test func aProjectHasATrueCountRatherThanGuessingFromAFactoryWindow() async throws {
         let link = RevisedDeskLink(fullResults: true)
         let session = Session(link: link, clock: .demo())
         let stage = try await Stage(DeskView(session: session, opening: "project:shop"), of: session, window)
-        try await until { session.shown?.shelf.results.value?.count == 200 }
+        try await until { session.shown?.shelf[results: "shop", before: nil].value != nil }
         #expect(link.resultLimit == 200)
         let heard = try await stage.heard()
-        #expect(heard.contains { $0.role == "AXButton" && $0.label == "Done, all" })
-        #expect(!heard.contains { $0.role == "AXButton" && $0.label.hasPrefix("Done, all ") })
+        #expect(heard.contains { $0.role == "AXButton" && $0.label == "Done, all 3" })
+        #expect(!heard.contains { $0.role == "AXButton" && $0.label == "Done, all" })
     }
 
     @Test func onlyTheFirstSentenceOfTheBriefIsShown() {

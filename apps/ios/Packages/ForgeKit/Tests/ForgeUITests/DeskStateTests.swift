@@ -355,7 +355,7 @@ import Testing
     /// click fills the window.
     @Test func resultsShowBeforeAndAfter() async throws {
         let (stage, session) = try await stage("done:shop", FinishedDeskLink())
-        try await until { session.shown?.shelf.results.value != nil }
+        try await until { session.shown?.shelf[results: "shop", before: nil].value != nil }
         try await Task.sleep(for: .milliseconds(700))
         try await stage.settle()
         #expect(try await !stage.heard().contains { $0.role == "AXRadioButton" })

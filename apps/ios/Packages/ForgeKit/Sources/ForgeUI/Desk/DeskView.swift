@@ -83,6 +83,16 @@ public struct DeskView: View {
         .environment(
             \.sidebar,
             Binding(get: { columns != .detailOnly }, set: { columns = $0 ? .all : .detailOnly }))
+        .background {
+            // A native cancel shortcut works even when a pushed page has no
+            // focused field. onExitCommand alone depends on that focus tree.
+            if whereabouts.open[whereabouts.tab]?.isEmpty == false {
+                Button("Back") { whereabouts.open[whereabouts.tab]?.removeLast() }
+                    .keyboardShortcut(.cancelAction)
+                    .hidden()
+                    .accessibilityHidden(true)
+            }
+        }
         .disabled(enlarged != nil)
         .accessibilityHidden(enlarged != nil)
         .overlay { EnlargedView(shown: picture) }
@@ -163,6 +173,8 @@ public struct DeskView: View {
         if path.count > 1 {
             switch path[path.count - 2] {
             case .project(let name), .chat(let name), .projectResults(let name): return inALine(name)
+            case .file(_, let name): return inALine(name)
+            case .document(_, let id): return session.shown?.shelf.documents.value?.first { $0.id == id }?.title ?? "File"
             case .bot(let name), .old(let name): return inALine(name)
             case .card(let number), .asked(let number):
                 return (session.shown?[card: number].value?.card.title).map(inALine) ?? "Work"
@@ -195,6 +207,7 @@ public struct DeskView: View {
         for place in (whereabouts.open[whereabouts.tab] ?? []).reversed() {
             switch place {
             case .project(let name), .chat(let name), .projectResults(let name): return name
+            case .file(let project, _), .document(let project, _): return project
             case .card(let number), .asked(let number):
                 if let project = session.shown?[card: number].value?.card.project { return project }
             default: break

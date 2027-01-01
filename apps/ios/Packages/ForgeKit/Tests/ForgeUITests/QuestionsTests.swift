@@ -46,10 +46,11 @@ import Testing
 
     @Test func acknowledgmentsKeepTheirPlaceAndAreNeverRecordedTwice() {
         let questions = Questions()
-        questions.record("You said yes", ask: 7, after: "earlier")
+        questions.record("You said yes", ask: 7, after: "earlier", doneCard: 83)
         questions.record("You said yes", ask: 7, after: "later")
         #expect(questions.receipts.count == 1)
         #expect(questions.receipts.first?.after == "earlier")
+        #expect(questions.receipts.first?.doneCard == 83)
     }
 
     @Test func readingProofIsOfTheWholeExactAskAndOnlyAfterItsRest() throws {

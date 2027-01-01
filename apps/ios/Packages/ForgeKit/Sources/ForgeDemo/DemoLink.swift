@@ -80,7 +80,9 @@ public final class DemoLink: DeskLink {
             guard let desk = desks[asked.factory ?? factories.first?.id ?? ""] else {
                 throw LinkError.unreadable
             }
-            return try desk.result(to: method, asked)
+            let factory = asked.factory ?? factories.first?.id ?? ""
+            let done = Set(cards(of: factory).filter { $0.column == .known(.done) }.map(\.number))
+            return try desk.result(to: method, asked, done: done)
         }
         do {
             return try answer(to: method, Wire.decode(Asked.self, from: params))
