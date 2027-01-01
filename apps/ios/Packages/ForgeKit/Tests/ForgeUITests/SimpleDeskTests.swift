@@ -30,7 +30,7 @@ import Testing
         let demo = try await Demo()
         var opening: DeskConversation?
         let stage = try await Stage(
-            DeskBot(session: demo.session, store: demo.store, bot: "qa")
+            DeskBot(session: demo.session, store: demo.store, bot: "tester")
                 .environment(\.isDesk, true)
                 .environment(\.deskConversation, Handed { opening = $0 }),
             of: demo.session, window)
