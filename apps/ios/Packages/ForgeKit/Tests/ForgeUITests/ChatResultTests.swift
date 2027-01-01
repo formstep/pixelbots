@@ -10,6 +10,54 @@ import Testing
 @MainActor @Suite(.serialized) struct ChatResultScreens {
     private let window = Setting(name: "dark", screen: CGSize(width: 1_440, height: 900), foot: 0, head: 0)
 
+    @Test(arguments: [ColorScheme.dark, .light])
+    func hoveringAResultChangesOnlyTheInside(_ scheme: ColorScheme) async throws {
+        let demo = try await Demo()
+        demo.store.show([.results])
+        await demo.store.settled()
+        var result = try #require(demo.store.shelf.results.value?.first)
+        result.pictures = []
+        let setting = Setting(name: "result", scheme: scheme, screen: CGSize(width: 420, height: 480), foot: 0, head: 0)
+        var first: CGRect?
+        var fills = Set<UInt32>()
+        for state in ["rest", "hover", "press"] {
+            let stage = try await Stage(
+                ChatResultBubble(store: demo.store, result: result)
+                    .environment(\.isDesk, true)
+                    .environment(\.isAllPointedAt, state == "hover")
+                    .environment(\.isPressed, state == "press"),
+                of: demo.session, setting)
+            let button = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label.contains("See details") })
+            let frame = button.frame
+            if let first { #expect(frame == first) } else { first = frame }
+            #expect(frame.width == Fixed.resultBubble)
+            let picture = try stage.picture()
+            try picture.keep("result-\(scheme)-\(state)")
+            let outside = CGRect(x: frame.minX - 5, y: frame.midY, width: 4, height: 3)
+            #expect(picture.isOnly(.canvas, in: outside, scheme))
+            let inside = CGRect(x: frame.minX + 6, y: frame.midY, width: 1, height: 1)
+            fills.insert(try #require(picture.pixels(inside).first))
+        }
+        #expect(fills.count == 3)
+    }
+
+    @Test func yourMessagesUseThePhoneBubbleOnTheMacToo() async throws {
+        let demo = try await Demo()
+        let reading = Reading("How does it look?")
+        for desk in [false, true] {
+            let stage = try await Stage(
+                Bubble(reading: reading, parts: reading.parts.indices, bots: []) {}
+                    .environment(\.isDesk, desk), of: demo.session)
+            let picture = try stage.picture()
+            try picture.keep(desk ? "bubble-mac" : "bubble-phone")
+            // The Mac has smaller type. Check the shared bubble fill in
+            // the trailing padding, clear of both the text and the corner.
+            let bubble = try #require(try await stage.heard().first { $0.label.contains(reading.text) })
+            let fill = CGRect(x: bubble.frame.maxX - Space.s, y: bubble.frame.midY, width: 2, height: 2)
+            #expect(picture.isOnly(.raised, in: fill))
+        }
+    }
+
     @Test func namesKeepCardNumbersAndOnlyCataloguedInternalLinks() throws {
         let markup = Markup("shop #83 @backend-developer `shop` https://shop.test")
         let names = MessageNames(projects: ["shop"], cards: [83: "Refunds"], bots: ["backend-developer"])

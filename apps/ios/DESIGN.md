@@ -70,9 +70,10 @@ the contrast below.
 | `edge` | `#7C7C7C` | `#747982` | An outline that must be seen: "Answer in words", the field for the pairing code. The line where a card ends and what's said on it begins |
 | `text` | `#F0F0F0` | `#0B0C0E` | Names, titles, what a bot or you wrote, a button's label, "needs you", the chosen tab, an unread dot |
 | `muted` | `#A6A6A6` | `#555A63` | Second lines, labels, times, fact names, Pixelbots’ lines, the prompt's hint, the other tabs |
-| `accent-fill` | `#FFFFFF` | `#1F2126` | The accent, the brightest thing on the screen: the field of what waits for you, the count on the Waiting tab, the send button when it's ready, a first-run button |
+| `accent-fill` | `#FFFFFF` | `#1F2126` | The accent, the brightest thing on the screen: the count on Chat, the send button when it's ready, a first-run button |
 | `on-accent` | `#000000` | `#FFFFFF` | Text and symbols on `accent-fill` |
 | `shade` | `#8C8C8C` | `#A6A6A6` | The neutral grey over the Mac app's sidebar, never more than a sixth of it |
+| `attention` | `#58ABFF` | `#0064CC` | The blue pixel dot for work that needs you |
 | `good` | `#86C79A` | `#1B6E3F` | The mark of "working", an added line |
 | `bad` | `#E39187` | `#AD3527` | The mark of "stopped", a warning's mark, Stop's square, a removed line, "Forget this Mac" |
 | `bad-soft` | `#C79A94` | `#854F49` | Red taken halfway to grey: the mark of what failed or was refused, wherever it stands |
@@ -94,7 +95,7 @@ the contrast below.
 
 **What a color means, and it means only that:**
 
-- **The accent is the person's.** The field of what waits for you, how many wait on its tab, and the send
+- **The accent is the person's.** The count of what waits on Chat and the send
   button when there's something to send. Besides those it has one place: the
   one forward button of a first-run screen. It never colors a word, a tab's symbol, a link, a title, the cursor or a
   decoration. **An answer of an ask never has it.**
@@ -115,6 +116,7 @@ must be seen needs 3 to 1.
 |---|---|---|---|---|
 | `text` | 15.43 | 13.62 | 19.57 | 17.45 |
 | `muted` | 7.22 | 6.38 | 6.93 | 6.18 |
+| `attention` | 7.27 | 6.42 | 5.68 | 5.07 |
 | `good` | 8.92 | 7.87 | 6.27 | 5.59 |
 | `bad` | 7.26 | 6.41 | 6.33 | 5.65 |
 | `bad-soft` | 7.10 | 6.27 | 6.54 | 5.83 |
@@ -320,8 +322,7 @@ set is swapped there and in this table. Fluent draws each icon for several sizes
 
 The old mockups keep the icons they were drawn with, Phosphor's, from `docs/design/ios/fonts`;
 older parts of this file and of the specs still call an icon by Phosphor's name (`tray`,
-`caret-right`, `warning-circle`), and the table says what each is now. What waits for you is an
-inbox: Onur chose a tray on 2026-12-25, as a diamond doesn't say that something waits.
+`caret-right`, `warning-circle`), and the table says what each is now. The blue pixel dot marks what waits for you on both devices.
 
 | Use | Icon | Was |
 |---|---|---|
@@ -403,12 +404,12 @@ The Mac app's own buttons, rows and settings, each at 16:
 ### Marks
 
 Four marks are drawn in whole pixels, as the faces are, and not from the icons' font, whose thin lines blur on a
-screen with one pixel a point. Onur chose the first three on 2026-12-31. Both apps draw the same ones (`PixelMark`, `StateMark`).
+screen with one pixel a point. Both apps draw the same ones (`PixelMark`, `StateMark`).
 
 | Mark | Pixels | Use |
 |---|---|---|
 | `tiles` | 11 × 7 | Working: five tiles in a room for six, and the free place goes through it in an eight |
-| `field` | 13 × 9 | What waits for you: "needs you", "finished", "didn't come in", "can go on", an ask's notice, the head of an ask that no bot asks. An empty field with a cursor that doesn't blink |
+| `dot` | 9 × 9 | A solid, stepped circle in `attention` marks work that needs you, an ask’s notice and the head of a question without a pixelbot |
 | `crack` | 13 × 9 | Failed, refused, not sent, a read that failed |
 | `warning` | 2 × 9 | A warning in an ask or over a card's text, a limit nearly used or reached, a card that can't start |
 
@@ -419,8 +420,8 @@ screen with one pixel a point. Onur chose the first three on 2026-12-31. Both ap
 - **The tiles move calmly:** one slides on in 0.12 s, then all rest for 0.28 s. All on a screen move together, and the
   system moves them while the app sleeps. They rest with Reduce Motion, while the Mac is away, and on the Mac in a
   window that isn't in front. No other mark moves.
-- **A tray is a place, a field is a thing that waits:** the tray is on the Waiting tab, on the sidebar's "Waiting for
-  you", and at the factory's name.
+- **The blue dot** stands beside the status or on its own beside a name. VoiceOver reads the status.
+  The button over the prompt uses the opposite appearance’s blue on its inverted ground.
 - **The mockups** still draw what these replaced: a dot, a tray, a ring and a thin exclamation mark.
 
 ### Faces
@@ -651,7 +652,7 @@ The three marks of work are `PixelMark`'s, never a tray, ring or colored dot.
 | How it stands | Mark | Mark's color | Words |
 |---|---|---|---|
 | Working | `tiles` | `good` | Working, or what the bot is doing, `muted` |
-| Needs you | `field` | `accent-fill` | “needs you”, `text` |
+| Needs you | `dot` | `attention` | “needs you”, `text` |
 | Got stuck | `crack` | `bad-soft` | “got stuck” and what happens next, `muted` |
 | Finished | None in the timeline | | “finished”, `muted` |
 
@@ -721,7 +722,7 @@ anchored at the bottom.
 | Markdown in a message or a card's text | `.md-heading`, `code`, `a`, `ul`, `.table` | A heading is Reading, semibold, in `text`: New York, as the words under it. A table is Subheadline, in Figtree, which has no italic here, so a word in italics stands upright in a table; a cell one line unless it's wider than the text around the table. A table wider than the screen runs to the screen's edge and scrolls sideways by itself. Bullets are muted and hang. Code in a line is monospaced on a chip of `panel`. A link is `mark-link`, underlined. Yours keeps Body/Figtree, including its semibold headings; a bot's keeps Reading/New York. Your bubble spans the available width when it contains code or a table. Its code block is raised, with code in text and the language in muted. |
 | A code block | `.code-block` | Footnote monospaced on `panel`, `r-box`, no outline, its language in muted over it. It wraps, and where a line goes on it's set in by two characters. Past 40 lines, "Show all 212 lines" |
 | A reply being written | `.caret`, `.live` | It stands where it began, and stays there when it's finished. A block caret after the last character, in code too, never on a line alone. Under it the bot's status at the leading edge and Stop at the trailing edge, one such line for each run. A run with no words yet has its line at the chat's end, and there it begins with the bot's face and name. Under one that can go on stands "Let this run go on from your Mac.", Footnote, muted, `space-xs` below; on a run's page it stands before the facts. The Mac that runs Pixelbots has **Go on** beside Stop instead |
-| An ask where it arose | `.ask-notice` | A `panel` row, `r-box`, at least `control` high: `field` in `accent-fill`, the ask's head, `caret-right`. It opens the ask's sheet |
+| An ask where it arose | `.ask-notice` | A `panel` row, `r-box`, at least `control` high: `dot` in `attention`, the ask's head, `caret-right`. It opens the ask's sheet |
 | Pictures | `.pictures`, `.picture` | 132 by 96, `r-picture`, at most four. Yours at the trailing edge over your bubble, a bot's under its words |
 | A picture's note | `.picture-note` | Footnote, muted: "from outside" |
 | A picture not kept | `.picture.gone` | `image` and "no longer kept" on `raised` |
@@ -793,7 +794,13 @@ Place Change instruction beside it for a single known card. Your words stand at
 the trailing edge on `raised`, a bot's at the leading edge on `panel`. Keep the author's
 identity, Markdown, previous-message navigation and the states of a message being sent.
 
-An accepted result is one leading Button under its bot’s name. Its ground is `panel`, corners `r-bubble`, outline `hair` in `field-edge`. Width `Fixed.resultBubble` (300); without a picture on Mac, `Desk.resultText` (320). Fit After whole in `Fixed.resultPreview` (288 × 198), inset `Fixed.resultInset` (6), corners `r-picture`. A single muted heading shows the project, card number and full title, as in “shop · #97 · Gift cards”. Let it wrap. The sentence is Headline `text`, wrapping whole, followed by the filled “See details” action. Use the same action styling as “Change decision”. Inset the text group `space-l` horizontally and `space-m` vertically with `space-m` between items. Without After omit only the picture. Use the same sender spacing for consecutive results. The whole bubble opens the work; VoiceOver reads bot, project, card number, title, sentence, “See details”. Replace the acceptance line. Show at most three together, then “4 more in shop” opening that project’s Done.
+For a saved model setting, show a plain-language request and a reply under the lead’s
+name with “Model settings” in the time position. State which model will run, including
+when an individual choice is inactive. Show no reply for a pending or failed send.
+On the local Mac, preview an exact request like “Use Sonnet for @tester.” as a model
+setting above the Chat prompt. Keep other messages, file context and paired chats intact.
+
+An accepted result is one leading Button under its bot’s name. Its ground is `panel`, corners `r-bubble`, outline `hair` in `field-edge`. Width `Fixed.resultBubble` (300) on both devices. Hover blends the fill halfway toward `raised`. Pressing uses `raised`. Neither changes the outline, picture or text. Fit After whole in `Fixed.resultPreview` (288 × 198), inset `Fixed.resultInset` (6), corners `r-picture`. A single muted heading shows the project, card number and full title, as in “shop · #97 · Gift cards”. Let it wrap. The sentence is Headline `text`, wrapping whole, followed by the filled “See details” action. Use the same action styling as “Change decision”. Inset the text group `space-l` horizontally and `space-m` vertically with `space-m` between items. Without After omit only the picture. Use the same sender spacing for consecutive results. The whole bubble opens the work; VoiceOver reads bot, project, card number, title, sentence, “See details”. Replace the acceptance line. Show at most three together, then “4 more in shop” opening that project’s Done.
 
 The preview's height is a maximum, not a reserved letterbox: its visible bottom to the result heading is `space-m` (12), with `Fixed.resultInset` only above and at its sides. Project result lists show the date alone under each title, not the project again. Use “Today” for the same day on both apps; a standalone date begins with a capital. On the phone, start the list `space-2xl` below the head. Leave `space-m` above the picture pair in addition to the text group's `space-s`, and put each Before/After label `space-xs` from its top-aligned picture (Onur, #332).
 
@@ -824,7 +831,7 @@ can be written and is shown as “Not sent yet” until it goes.
 
 One question over the prompt, in place of it. The oldest first, with the position,
 previous and next, and Later. Later restores the prompt and leaves the question-count
-button above it: `field` and “1 question waits” in `on-accent` on `accent-fill`.
+button above it: the blue dot and “1 question waits” in `on-accent` on `accent-fill`.
 Nothing in the prompt is lost. A new question doesn't displace words being written.
 
 The question's head reserves its right edge for Later; its words end before the controls.
@@ -981,8 +988,11 @@ along. Above Chat's prompt, in muted Subheadline, “With export.md · Version 3
 (“Remove file” for VoiceOver). Keep the recipient preview. Only the file’s number goes with the message.
 × leaves it out of this message alone. No selected lines or context from Knowledge, and no file from another factory.
 
-**The page.** One head, `Desk.head` (34), with Back naming the origin (“‹ lead”, using its present name,
-“‹ shop”). Back, Escape and ⌘[ return to the same position and draft. A project's, a bot's and a work page have
+**The page.** The header and the sidebar toggle share a `Desk.head` row (34) with `space-l` above and `space-s` below.
+Inset the page header `space-2xl` from both sides so Back clears the divider.
+The toggle, Back and page actions share a horizontal stack even with the sidebar hidden. Large project, team,
+pixelbot and work headings start `space-l` below the header. Back uses the system backward chevron in a
+circular `Desk.answer` (32) control. Name the origin on hover and for VoiceOver. Back, Escape and ⌘[ return to the same position and draft. A project's, a bot's and a work page have
 the prompt of [A page's prompt](#a-pages-prompt) at the foot. There is no Chat/Board/Files switcher. The reach line
 is said once in the head, with Start Pixelbots where the local engine can be started. The centered column is
 `Desk.page` (720, including margins); a work page is `Desk.workPage` (800), as in `mac-work-finished.png`.
@@ -999,7 +1009,7 @@ ends as Talk.
 
 **One work row.** A face, its work's name in `body`, and how it stands in `footnote`. On one bot's page no face
 is repeated. Parts are small and muted (`footnote`), not bold. No card numbers, runs, steps, facts or boxed board
-cards. Needs you uses `PixelMark.field`; got stuck uses `PixelMark.crack`. Questions are Now rows that open Chat.
+cards. Needs you uses `PixelMark.dot` and got stuck uses `PixelMark.crack`. Questions are Now rows that open Chat.
 A line, one screen pixel, is drawn only between rows that have controls.
 
 **Projects.** The title has linked bot faces beside it, then the first sentence of its `about`. Now, Done, Next,
@@ -1018,12 +1028,11 @@ A click on a project's Done thumbnail opens the work instead.
 The work-page Stop uses the system's confirmation dialog: the named work, every active run on the card by its bot, then “Bots they asked for help stop too.” “Keep working” is the default and Escape's safe choice. When the list changes, dismiss the stale dialog and show the new list before Stop is available again. It preserves `run.cancel`'s helper cancellation, not a new scope.
 
 **A bot's face** is 32 wide in a row and 16 in a line of words, so its pixels are whole points and it's as large on
-every screen. In a row it has `space-s` to the ground's edge all round and `space-m` to the words: sidebar and work
-rows share that column (`lead`). Small sidebar faces are 16 wide. The linked faces beside a project's title are 32, each in the middle of its 44 to tap, side by side. In settings, where the
+every screen. In a row it has `space-s` to the ground's edge all round and `space-m` to the words: work rows use the `lead` column. The sidebar uses 16-point faces in the same column as project icons. The linked faces beside a project's title are 32, each in the middle of its 44 to tap, side by side. In settings, where the
 page is about something else, a small one stands on a symbol's tile.
 
 **Under the pointer** a row gets a ground that hangs out 8 at each side, so nothing moves: the text's color at 0.1,
-and at 0.18 while it's pressed or chosen. A chosen row in the sidebar has its symbol in the accent. What has a ground
+and at 0.18 while it's pressed or chosen. Chat and project symbols fill on selection. What has a ground
 of its own gets the same veil in the color of its words. Grounds never touch: a row that touches the next is no
 taller than itself. All of it takes 0.12 s. `FORGE_OVER=1` draws a page as if the pointer were over everything.
 
@@ -1034,20 +1043,32 @@ on, so that it's told from one that's off at a glance. Fields stand on the promp
 **Sheets** are 560 wide with their name at the top and what ends them at the bottom right. A window with no factory
 yet asks one thing in a column of 420, in `title2`.
 
-**The sidebar** is the Mac's own material, made darker, with the grey shade from its top to its foot, `Desk.sidebar`
-(240 ideal). Bots stand above Projects. The lead is first, always large, fixed while the others scroll; its
-name and face open Chat (⌘1). With waiting work its count stands alone, never beside a duplicate needs-you mark.
-No Chat or Results row and no duplicate lead. Large bots have 32-point faces, names and one line on what they do:
-the open project's bots, any working, any needing you or stuck. Others are 16-point faces in 32-point places,
-wrapping without a cutoff or fade, named for hover and VoiceOver. Clicking one opens it without changing the
-sizing context. Resizing moves briefly; with Reduce Motion it is instant. Quiet projects unfold in place.
-The factory's native menu has Pause all work (Resume work while paused), Used today, Settings and other
-factories. The pause item is absent on an older Mac without factory-pause support. It has no confirmation.
+**The sidebar** uses the Mac’s sidebar material behind the window, with a 32% canvas tint and a
+neutral shade fading from 13% to 5%. Use solid `panel` for Reduce Transparency or Increase Contrast.
+The ideal `Desk.sidebar` width is 240. Chat (⌘1) stays above the scrolling Projects and Bots lists. It opens the factory’s chat
+and carries the waiting count. Each project shows its board icon in the iPhone hue, a blue dot when it needs you and its last-used time.
+Each pixelbot gets one named row, the lead first. The tooltip gives the current work or purpose.
+Quiet projects start folded and quiet pixelbots start expanded. Each list unfolds independently.
+Chat, projects, pixelbots and disclosures share a `Desk.tile` icon column, `space-s` before the name,
+`space-xs` above and below and `Desk.divide` between rows. The section headings have `space-m` above
+and a separate `Desk.button` add control. The factory menu uses native system images for Pause all work
+(Resume work while paused), Routines, Used today, Knowledge on this Mac, Settings and other factories.
+The pause item is absent on an older Mac without factory-pause support. It has no confirmation.
 
-**Bots and Settings.** Bots itself opens everyone's Now and timeline by day. A bot has its face, name and purpose,
-then that timeline, not Work/Memory/About tabs. Activity and its rail are gone. Settings retains the existing
-controls and groups Knowledge, services and keys, phones and other Macs, instructions, skills, permissions and
-model, memory, routines and usage. Routines have switches, not history destinations. None has a prompt.
+**Bots and Settings.** Bots opens everyone's Now and timeline by day. A pixelbot's page shows its
+face, name and purpose above its timeline. On the Mac running the factory, the ellipsis beside the name
+opens Memory or About & permissions. The latter shows instructions, skills, rules and model details.
+Both pages keep the pixelbot selected in the sidebar. Back returns to that pixelbot.
+
+Settings holds shared controls for the factory model, concurrent work, usage limits,
+services and keys, and paired devices. Used today opens from the factory menu. Settings, Memory and
+About & permissions have no prompt.
+
+**Routines.** Open the schedule from the factory menu on Mac or More on iPhone. Each row names the
+routine, the pixelbot or workflow it starts, and the schedule or event when known. A routine that
+stopped after repeated failures says so. Only the Mac hosting routines can change the list or each routine.
+Pausing the list preserves each switch. A paired Mac shows the state in words. The iPhone shows
+disabled system switches and says where to manage them. The page has no prompt.
 
 **Motion** is `Desk.quick` for the pointer and `Motion.fade` for what comes and goes. With Reduce Motion nothing
 moves from its place: only colors and fades stay, and faces stand still.
@@ -1136,7 +1157,8 @@ The spec has every sentence. These rules are how a new one is written.
 | `read 14 files, edited 3, ran 2 commands` | Not said |
 | "412k of 2M tokens" | "A fifth of today's allowance", and a bar |
 | "1 run failed today" | "1 thing went wrong today" |
-| Runs, Routines | Not on the phone |
+| Runs | Not on the phone |
+| Routines | Read-only under More |
 
 ## States every screen has
 
@@ -1235,7 +1257,7 @@ After Previous message finds and lays out its target, VoiceOver focuses that mes
 
 **Don't**
 
-- Don't use the accent for anything but the mark and the count of what waits for you and what you send, and
+- Don't use the accent for anything but the count of what waits for you and what you send, and
   never for a word.
 - Don't make one answer of an ask bigger, brighter, nearer or earlier than it has to be, and
   never give it the accent or a swipe.

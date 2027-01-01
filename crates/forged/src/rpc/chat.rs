@@ -120,41 +120,19 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams, by: Caller) -> Result<Pos
                 "a phone can't choose a model; do that on the Mac",
             ));
         }
-        let status = if let Some(status) =
-            crate::models::bot_command(daemon, &host.id, &loaded.factory, &text)
-                .await
-                .map_err(|e| Failure::invalid(e.to_string()))?
-        {
-            status
-        } else {
-            let change = (text != ":model").then_some(text.as_str());
-            let choice = crate::models::choice(daemon, &host.id, change)
-                .await
-                .map_err(|e| Failure::invalid(e.to_string()))?;
-            let label = choice.unwrap_or_else(|| {
-                format!(
-                    "factory defaults ({})",
-                    loaded
-                        .factory
-                        .forge
-                        .defaults
-                        .model
-                        .as_deref()
-                        .unwrap_or("Claude default")
-                )
-            });
-            format!(":model · {label} · {}", crate::models::HELP)
-        };
+        let status = crate::models::status(daemon, &host.id, &loaded.factory, &text)
+            .await
+            .map_err(|e| Failure::invalid(e.to_string()))?;
         let new = Posted {
             channel: &channel,
-            text: &status,
+            text: &status.history,
             from: Origin::You(Caller::Mac),
         };
         let (message, _, _) = publish(daemon, &host, Said::new(daemon, &host, new, &[])?).await?;
         return Ok(PostResult {
             message: message_info(message),
             runs: vec![],
-            note: Some(status),
+            note: Some(status.note),
             unknown_mentions: vec![],
         });
     }

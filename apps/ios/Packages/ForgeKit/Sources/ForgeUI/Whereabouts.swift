@@ -212,6 +212,7 @@ enum Place: Hashable {
     #if os(macOS)
     case file(project: String, name: String)
     case document(project: String, id: Int)
+    case botDetail(String, DeskBotDetail)
     #endif
     /// And its chat.
     case chat(String)
@@ -254,6 +255,7 @@ struct StartsAt: Equatable {
         case ("projects", nil): tab = .projects
         case ("bots", nil): tab = .bots
         case ("used", nil): places = [.used]
+        case ("routines", nil): places = [.routines]
         case ("quiet", nil): places = [.quiet]
         case ("project", let name?): (tab, places) = (.projects, [.project(name)])
         case ("card", let number?):

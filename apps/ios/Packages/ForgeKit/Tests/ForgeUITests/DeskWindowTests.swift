@@ -50,13 +50,23 @@ import Testing
 
     private nonisolated static let isOver = said["FORGE_OVER"] != nil
 
-    @Test func botsAndTheLeadStandAboveProjectsWithoutChatOrResultsRows() async throws {
+    @Test func chatThenProjectsThenTheWholeTeamInMatchingRows() async throws {
         let heard = try await stage("chat") { _ in }.heard()
-        let lead = try #require(heard.first { $0.role == "AXButton" && $0.label.hasPrefix("lead, chat,") })
-        let shop = try #require(heard.first { $0.role == "AXButton" && $0.label == "shop" })
-        #expect(lead.frame.minY < shop.frame.minY)
-        #expect(heard.filter { $0.role == "AXButton" && $0.label.hasPrefix("lead") }.count == 1)
-        for place in ["Chat", "Results", "Waiting for you", "Activity", "Knowledge", "Used", "Settings"] {
+        let rows = heard.filter { $0.role == "AXButton" && $0.frame.maxX <= Desk.sidebar.most }
+        let chat = try #require(rows.first { $0.label.hasPrefix("Chat, lead, 5") })
+        #expect(chat.isSelected)
+        let shop = try #require(rows.first { $0.label == "shop" })
+        let bots = try #require(rows.first { $0.label == "Bots" })
+        let lead = try #require(rows.first { $0.label == "lead, needs you" })
+        #expect(chat.frame.maxY < shop.frame.minY && shop.frame.maxY < bots.frame.minY)
+        #expect(bots.frame.maxY < lead.frame.minY)
+        for name in ["lead", "backend-developer", "mobile", "tester", "code-reviewer", "designer"] {
+            let matching = rows.filter { $0.label == name || $0.label.hasPrefix(name + ",") }
+            try #require(matching.count == 1, "\(name)")
+            #expect(matching[0].frame.size == chat.frame.size)
+        }
+        #expect(shop.frame.size == chat.frame.size)
+        for place in ["Results", "Waiting for you", "Activity", "Knowledge", "Used", "Settings"] {
             #expect(!heard.contains { $0.role == "AXButton" && $0.label == place }, "\(place)")
         }
     }

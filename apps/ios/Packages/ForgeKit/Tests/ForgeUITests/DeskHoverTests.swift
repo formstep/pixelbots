@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import SwiftUI
 import Testing
 
@@ -10,6 +11,32 @@ import Testing
     private nonisolated static let grounds: [(ground: Paint, ink: Paint)] = [
         (.accentFill, .onAccent), (.raised, .text), (.panel, .text),
     ]
+
+    @Test(arguments: [ColorScheme.dark, .light], [false, true])
+    func sidebarBlursBehindTheWindowUnlessTransparencyIsReduced(_ scheme: ColorScheme, _ solid: Bool) async throws {
+        let side = DeskSide().frame(width: 180, height: 180)
+            .environment(\.colorScheme, scheme)
+            .environment(\._accessibilityReduceTransparency, solid)
+        let host = NSHostingView(rootView: side)
+        host.frame = CGRect(x: 0, y: 0, width: 180, height: 180)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        func hasFrost(_ view: NSView) -> Bool {
+            if let effect = view as? NSVisualEffectView, effect.material == .sidebar,
+               effect.blendingMode == .behindWindow, !effect.isHidden { return true }
+            return view.subviews.contains { hasFrost($0) }
+        }
+        #expect(hasFrost(host) == !solid)
+        let setting = Setting(name: "glass", scheme: scheme, screen: CGSize(width: 180, height: 180),
+                              foot: 0, head: 0, isSolid: solid)
+        let picture = try await Stage(side.background(Color.blue), of: Demo().session, setting).picture()
+        let center = CGRect(x: 86, y: 86, width: 8, height: 8)
+        if solid { #expect(picture.isOnly(.panel, in: center, scheme)) }
+        try picture.keep("sidebar-\(scheme)-\(solid ? "solid" : "glass")")
+    }
 
     /// White, black and gray all answer, and what's on them stays readable.
     /// Nothing beside a round button is veiled with it.

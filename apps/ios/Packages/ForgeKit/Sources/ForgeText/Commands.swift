@@ -57,9 +57,9 @@ public enum Command: String, CaseIterable, Hashable, Sendable {
         case .results: "Finished work, before and after"
         case .knowledge: "The glossary, documents and decisions"
         case .used: "How much of your plan is used"
-        case .settings: "Models, limits and what runs by itself"
-        case .pause: "Bots start nothing by themselves until you resume"
-        case .resume: "Bots may start things by themselves again"
+        case .settings: "Models, limits and connections"
+        case .pause: "Pause all routines"
+        case .resume: "Resume routines"
         case .putBack: "Bring back files a git command threw away"
         case .about: "Which Pixelbots this is, and whether all is well with it"
         }

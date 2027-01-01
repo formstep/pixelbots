@@ -353,7 +353,9 @@ struct PreviousPictures {
         let stage = try await stage(demo.session)
         try await stage.scrollUp(by: 300)
         try #require(try await stage.heard().first { $0.label == "To your previous message" }).press()
-        // Pages that come while it looks are no scroll, and don't end it.
+        // The screen can settle between reads. Wait for the fifth page
+        // before checking that the search stops there.
+        try await until { link.older.count == 5 && !demo.store.chat(.lead).isReadingOlder }
         #expect(try await stage.heard().contains { $0.label == "None in 250 older messages." })
         #expect(link.older.count == 5)
         for _ in 0..<3 { try await stage.scrollUp(by: 100_000, byFinger: false) }

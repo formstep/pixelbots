@@ -123,7 +123,7 @@ struct DeskTemplate: View {
             if installed.switchedOff.isEmpty {
                 Text("Its bots are in the sidebar.")
             } else {
-                Text("Its routines are off: \(installed.switchedOff.map(inALine).joined(separator: ", ")). Switch on the ones you want in Settings.")
+                Text("Its routines are off: \(installed.switchedOff.map(inALine).joined(separator: ", ")). Switch on the ones you want in Routines.")
             }
         }
         SheetFoot { DeskGo("Done", act: leave) }

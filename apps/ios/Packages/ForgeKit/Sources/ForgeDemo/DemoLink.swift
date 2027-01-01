@@ -20,6 +20,7 @@ public final class DemoLink: DeskLink {
     /// have no factory.
     private let answers: [String: [String: Data]]
     private let desks: [String: DemoDesk]
+    private let schedules = Mutex<[String: Data]>([:])
     private let chats: Mutex<[String: DemoChats]>
     /// Between two pieces of a reply.
     private let pace: Duration
@@ -108,6 +109,13 @@ public final class DemoLink: DeskLink {
             let (bot, factory) = (asked.bot ?? "", asked.factory ?? "")
             let memories = desk.countMemories(of: bot)
             return try delete(bot: bot, memories: memories, in: factory, isAsked: method == .botDeletion)
+        }
+        if [.routineOn, .routineOff, .routinesPause, .routinesResume].contains(method), let id = asked.factory {
+            let original = try known(id, Method.routineList.rawValue)
+            try schedules.withLock { schedules in
+                schedules[id] = try DemoDesk.schedule(schedules[id] ?? original, method, asked, now: now)
+            }
+            return Data("{}".utf8)
         }
         return try desk.answer(to: method, asked)
     }
@@ -310,6 +318,9 @@ public final class DemoLink: DeskLink {
             }
             return try Wire.encode(
                 DemoDetail(run: run, steps: its(id) { $0.steps[run.number] ?? [] }))
+        case .routineList:
+            if let changed = schedules.withLock({ $0[id] }) { return changed }
+            return try known(id, method.rawValue)
         case .routineHistory:
             return try known(id, Self.fires(asked.name ?? ""))
         case .runCancel:
@@ -428,13 +439,13 @@ public final class DemoLink: DeskLink {
         let (cards, now) = (cards(of: factory), now)
         let posted = its(factory) { its in
             let plan = its.plan(text, in: channel, cards: cards)
-            if text.hasPrefix(":model ") { its.model = text }
-            let message = its.write(text, by: "you", kind: "you", in: channel, at: now)
+            let status = its.modelStatus(text)
+            let message = its.write(status ?? text, by: "you", kind: "you", in: channel, at: now)
             let runs = plan.runs.map { run in
                 let card = cards.first { $0.number == run.card }
                 return its.start(run.bot, in: channel, card: card, at: now)
             }
-            return DemoPosted(message: message, runs: runs, note: plan.note)
+            return DemoPosted(message: message, runs: runs, note: status ?? plan.note)
         }
         say("message.posted", "channel:\(channel)", in: factory, seq: posted.message.seq)
         for run in posted.runs {

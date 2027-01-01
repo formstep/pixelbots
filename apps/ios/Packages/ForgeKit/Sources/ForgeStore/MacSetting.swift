@@ -1,3 +1,4 @@
+import ForgeLink
 import ForgeWire
 
 /// What you set, start and take back in the Mac app. Each gives what to say if it didn't work.
@@ -12,13 +13,31 @@ extension FactoryStore {
 
     public func set(_ routine: String, isOn: Bool) async -> String? {
         let its = NamedRoutineParams(factory: id, name: routine)
-        return await change(isOn ? .routineOn : .routineOff, its, then: .routines)
+        return await changeRoutine(isOn ? .routineOn : .routineOff, its)
     }
 
     /// All of them on this Mac, each keeping its own switch.
     public func set(routinesPaused: Bool) async -> String? {
         let its = FactoryParams(factory: id)
-        return await change(routinesPaused ? .routinesPause : .routinesResume, its, then: .routines)
+        return await changeRoutine(routinesPaused ? .routinesPause : .routinesResume, its)
+    }
+
+    /// Chat shortcuts can arrive before the page has ever loaded. Check the
+    /// current host for both entry points before changing its switches.
+    private func changeRoutine(_ method: DeskMethod, _ params: some Encodable & Sendable) async -> String? {
+        guard isHere else { return Unanswered.noWay.said }
+        do {
+            let list: RoutineList = try await link.call(.routineList, FactoryParams(factory: id))
+            if list.here {
+                routineChangeProblem = await change(method, params, then: .routines)
+            } else {
+                ask(.routines)
+                routineChangeProblem = "This Mac doesn’t run the factory’s routines."
+            }
+        } catch {
+            routineChangeProblem = Self.words(for: error) ?? Self.notReached
+        }
+        return routineChangeProblem
     }
 
     /// Starts what a routine starts, now.

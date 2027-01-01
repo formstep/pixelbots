@@ -19,24 +19,31 @@ import Testing
         return (stage, session)
     }
 
-    @Test func aQuietBotIsSmallAndOpeningItKeepsTheListAsItWas() async throws {
+    @Test func quietBotsAreNamedAndFoldIndependentlyOfProjects() async throws {
         let (stage, _) = try await stage("chat")
         let before = try await stage.heard()
         let quiet = try #require(before.first { $0.role == "AXButton" && $0.label == "code-reviewer" })
-        #expect(quiet.frame.width <= Space.tap)
+        #expect(quiet.frame.width > Space.tap)
         let busy = try #require(before.first {
             $0.role == "AXButton" && $0.label.hasPrefix("backend-developer,") && $0.frame.minX < Desk.sidebar.most
         })
         #expect(busy.frame.width > Space.tap)
-        quiet.press()
+        let fold = try #require(before.first { $0.label == "1 quiet bot" })
+        fold.press()
+        let folded = try await stage.heard()
+        #expect(!folded.contains { $0.label == "code-reviewer" })
+        #expect(folded.contains { $0.label.hasPrefix("tester,") })
+        #expect(folded.contains { $0.label == "4 quiet projects" && $0.value == "closed" })
+        try #require(folded.first { $0.label == "1 quiet bot" }).press()
+        try #require(try await stage.heard().first { $0.label == "code-reviewer" }).press()
         try await stage.settle()
         let after = try await stage.heard()
         let same = try #require(after.first { $0.role == "AXButton" && $0.label == "code-reviewer" && $0.frame.minX < Desk.sidebar.most })
-        #expect(same.frame == quiet.frame)
+        #expect(same.frame == quiet.frame && same.isSelected)
         #expect(after.contains { $0.label.hasPrefix("backend-developer,") && $0.frame == busy.frame })
     }
 
-    @Test func aBotOfAnotherProjectThatNeedsYouIsStillLarge() async throws {
+    @Test func aBotOfAnotherProjectThatNeedsYouIsVisible() async throws {
         let (stage, _) = try await stage("project:mobile till")
         let tester = try #require(try await stage.heard().first {
             $0.role == "AXButton" && $0.label.hasPrefix("tester,") && $0.frame.maxX <= Desk.sidebar.most
@@ -45,16 +52,82 @@ import Testing
         #expect(tester.frame.width > Space.tap)
     }
 
-    @Test func theRenamedLeadStaysFixedWhileProjectsScroll() async throws {
+    @Test func chatNamesTheRenamedLeadAndStaysFixedWhileProjectsScroll() async throws {
         let (stage, _) = try await stage("chat", lead: "captain", projects: 40)
         let heard = try await stage.heard()
-        let before = try #require(heard.first { $0.role == "AXButton" && $0.label.hasPrefix("captain, chat,") }, "\(heard.map { "\($0.role) \($0.label)" })")
+        let before = try #require(heard.first { $0.role == "AXButton" && $0.label.hasPrefix("Chat, captain,") }, "\(heard.map { "\($0.role) \($0.label)" })")
         #expect(try await stage.scroll(by: 500, narrowerThan: Desk.sidebar.most) > 0)
-        let after = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label.hasPrefix("captain, chat,") })
+        let after = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label.hasPrefix("Chat, captain,") })
         #expect(before.frame == after.frame)
-        #expect(try await stage.heard().filter { $0.role == "AXButton" && $0.label.hasPrefix("captain") }.count == 1)
+        #expect(try await stage.heard().filter { $0.role == "AXButton" && $0.label.hasPrefix("Chat, captain,") }.count == 1)
         after.press()
         #expect(try await stage.heard().contains { $0.role == "AXTextField" })
+    }
+
+    @Test func chatReturnsFromWorkEvenWhenChatWasTheRoot() async throws {
+        let (stage, session) = try await stage("card:83")
+        let store = try #require(session.shown)
+        store.chat(.lead).draft = "keep this draft"
+        let before = try await stage.heard()
+        #expect(before.contains { $0.label == "Write about this" })
+        try #require(before.first { $0.label.hasPrefix("Chat, lead,") }).press()
+        let after = try await stage.heard()
+        #expect(after.contains { $0.label.hasPrefix("Chat, lead,") && $0.isSelected })
+        #expect(!after.contains { $0.label == "Write about this" })
+        #expect(store.chat(.lead).draft == "keep this draft")
+    }
+
+    @Test func theHeaderClearsTheWindowEdgeAndLinesUpWithTheSidebar() async throws {
+        for (place, title) in [("chat", "lead"), ("settings", "Settings"), ("knowledge", "Knowledge")] {
+            let (stage, _) = try await stage(place)
+            let heard = try await stage.heard()
+            let heading = try #require(heard.first { $0.role == "AXHeading" && $0.label == title })
+            let toggle = try #require(heard.first { $0.label == "Show or hide the sidebar" })
+            #expect(abs(heading.frame.midY - (Space.l + Desk.head / 2)) <= 1)
+            #expect(abs(heading.frame.midY - toggle.frame.midY) <= 1)
+            toggle.press()
+            let hidden = try await stage.heard()
+            let moved = try #require(hidden.first { $0.role == "AXHeading" && $0.label == title })
+            let show = try #require(hidden.first { $0.label == "Show or hide the sidebar" })
+            #expect(moved.frame.midY == heading.frame.midY)
+            #expect(show.frame.minY >= Space.l)
+            #expect(abs(show.frame.midY - moved.frame.midY) <= 1)
+        }
+    }
+
+    @Test func theBackButtonSharesTheChatHeaderInset() async throws {
+        let (stage, _) = try await stage("project:shop")
+        let before = try await stage.heard()
+        try #require(before.first { $0.role == "AXButton" && $0.label.hasPrefix("Semicolons, not commas") }).press()
+        let shown = try await stage.heard()
+        let back = try #require(shown.first {
+            $0.role == "AXButton" && $0.label == "shop" && $0.frame.minY < Space.tap
+        })
+        let toggle = try #require(shown.first { $0.label == "Show or hide the sidebar" })
+        #expect(back.frame.size == CGSize(width: Desk.answer, height: Desk.answer))
+        #expect(back.frame.minY >= Space.l)
+        #expect(back.frame.minX >= Desk.sidebar.ideal + Space.xxl)
+        #expect(abs(back.frame.midY - toggle.frame.midY) <= 1)
+        try stage.picture().keep("mac-back")
+        toggle.press()
+        let hidden = try await stage.heard()
+        let moved = try #require(hidden.first {
+            $0.role == "AXButton" && $0.label == "shop" && $0.frame.minY < Space.tap
+        })
+        let show = try #require(hidden.first { $0.label == "Show or hide the sidebar" })
+        #expect(moved.frame.size == back.frame.size)
+        #expect(moved.frame.midY == back.frame.midY)
+        #expect(moved.frame.minX >= show.frame.maxX + Space.s)
+        try stage.picture().keep("mac-back-hidden")
+    }
+
+    @Test func projectAndTeamHeadingsStartAtTheSameHeight() async throws {
+        let (stage, _) = try await stage("project:shop")
+        let project = try #require(try await stage.heard().first { $0.role == "AXHeading" && $0.label == "shop" })
+        try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label == "Bots" }).press()
+        let screen = try await stage.heard()
+        let team = try #require(screen.first { $0.label == "Bots" && $0.frame.minX >= Desk.sidebar.ideal })
+        #expect(project.frame.origin == team.frame.origin)
     }
 
     @Test func aProjectHasNowDoneNextFilesAndAllLinks() async throws {

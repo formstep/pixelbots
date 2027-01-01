@@ -2,7 +2,7 @@ import ForgeText
 import SwiftUI
 
 // The marks of a state that the app draws itself: tiles that move while a bot
-// works, a broken block for what failed, an empty field for what waits for
+// works, a broken block for what failed, a blue dot for what waits for
 // you, and what warns.
 
 extension EnvironmentValues {

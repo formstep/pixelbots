@@ -10,7 +10,6 @@ struct ChatResultBubble: View {
     let result: ResultInfo
 
     @Environment(Whereabouts.self) private var whereabouts
-    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         Button { whereabouts.push(.card(result.card)) } label: {
@@ -39,15 +38,35 @@ struct ChatResultBubble: View {
                 .padding(.horizontal, Space.l)
                 .padding(.vertical, Space.m)
             }
-            .frame(maxWidth: isDesk && !result.has(.after) ? Desk.resultText : Fixed.resultBubble, alignment: .leading)
-            .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))
-            .overlay { RoundedRectangle(cornerRadius: Corner.bubble).strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
-            .contentShape(.rect(cornerRadius: Corner.bubble))
+            .frame(maxWidth: Fixed.resultBubble, alignment: .leading)
             .multilineTextAlignment(.leading)
         }
-        .buttonStyle(.plain)
-        .hovered(Corner.bubble)
+        .buttonStyle(ChatPanelStyle(outlined: true))
         .accessibilityLabel(Text(verbatim: "\(result.tainted ? PhoneResultWarning.words + " " : "")\(inALine(result.bot)), \(inALine(result.project)), card \(result.card), \(inALine(result.title)). \(inALine(result.words)) See details"))
         .accessibilityHint("Opens the work")
+    }
+}
+
+/// Highlight only the fill, keeping text, screenshots and the edge unchanged.
+struct ChatPanelStyle: ButtonStyle {
+    var outlined = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.isDesk) private var isDesk
+    @Environment(\.isPressed) private var isPressed
+    @State private var over = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Corner.bubble)
+        let pressed = configuration.isPressed || isPressed
+        let emphasis = !enabled ? 0.0 : pressed ? 1.0 : isDesk && over ? 0.5 : 0.0
+        configuration.label
+            .background {
+                shape.fill(Paint.panel)
+                shape.fill(Paint.raised).opacity(emphasis)
+                    .animation(Desk.quick, value: emphasis)
+                if outlined { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+            }
+            .clickable(in: shape)
+            .pointed($over)
     }
 }

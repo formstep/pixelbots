@@ -125,7 +125,38 @@ struct DemoScript: Sendable {
 /// One factory's chats and runs.
 struct DemoChats: Sendable {
     /// The factory's, as the command that sets it.
-    var model = ":model claude opus"
+    private var model = ":model claude opus"
+    private var individual: [String: String] = [:]
+
+    private var selected: String? {
+        guard model != ":model default" else { return nil }
+        return model.split(separator: " ").last.map(String.init)
+    }
+
+    /// Like the Mac, keep a pixelbot's choice across factory changes and
+    /// publish its effective model. The read-only Settings preview stays raw.
+    mutating func modelStatus(_ text: String) -> String? {
+        guard text == ":model" || text.hasPrefix(":model ") else { return nil }
+        let fields = text.split(separator: " ")
+        if fields.count > 1, fields[1].hasPrefix("@") {
+            let bot = String(fields[1].dropFirst())
+            guard bots.contains(bot) else { return nil }
+            if fields.count == 3, fields[2] == "default" { individual[bot] = nil }
+            if fields.count == 4 { individual[bot] = String(fields[3]) }
+            let current = selected ?? "Claude default"
+            let saved = fields.count > 2 ? " · saved" : ""
+            let prefix = ":model @\(bot) · "
+            guard let choice = individual[bot] else { return prefix + "\(current) · inherits factory" + saved }
+            if model != ":model default", current.hasPrefix("gpt-") == choice.hasPrefix("gpt-") {
+                return prefix + "\(choice) · individual model" + saved
+            }
+            return prefix + "\(current) · \(choice) inactive with this factory setting" + saved
+        }
+        if fields.count > 1 { model = text }
+        let label = selected ?? "factory defaults (Claude default)"
+        return ":model · \(label)" + (fields.count > 1 ? " · saved" : "")
+    }
+
     var messages: [String: [DemoMessage]] = [:]
     var runs: [DemoRun] = []
     var steps: [Int: [DemoStep]] = [:]

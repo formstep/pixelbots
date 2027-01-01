@@ -15,9 +15,8 @@ The factory runs by itself under its lead. A person comes to talk to the lead, t
 3. **Each reply identifies its author.** The bot's face, name and muted time stand together, including for
    the lead. Your own time stands below your words.
 4. **Keep a card's number** in Chat and on the iPhone work page. List rows still use the title.
-5. **The marks are the ones Onur chose** (`PixelMark`, [DESIGN.md](../../../apps/ios/DESIGN.md#marks)): the moving tiles for a bot at work, the empty field
+5. **The marks are the ones Onur chose** (`PixelMark`, [DESIGN.md](../../../apps/ios/DESIGN.md#marks)): the moving tiles for a bot at work, the blue pixel dot
    for "needs you", the broken block for "got stuck". The same ones under a face, in the sidebar, in a row and in the white button over the prompt.
-   Never a tray, a ring or a dot.
 
 ## Where things are
 
@@ -105,5 +104,9 @@ Under way: its name, what was asked, and Now with the bot's last word and "Stop"
 ## What goes from view
 
 The Waiting page and tab, a chat for each project and for each card, the list of chats, the board in columns, Activity as a page of its own, a card's facts, runs and their steps, "Try again",
-routines and their history, what a bot is told, its skills, its model and its memory. What's needed to run a factory and isn't above stays in Settings on the Mac: Knowledge, services and keys, phones and other Macs, what bots may do, how many work at once,
-routines, usage, other factories. Nothing goes from forged or from the `forge` command.
+and routine history.
+
+Routines opens from the factory menu on Mac and More on iPhone. Only the Mac hosting routines can change them. iPhone switches show the saved state and are disabled.
+The Mac factory menu also opens Used today, local Knowledge and Settings. Shared controls, services and keys,
+and paired devices live in Settings. The ellipsis beside each pixelbot on the local Mac opens Memory and About & permissions.
+Nothing goes from forged or from the `forge` command.

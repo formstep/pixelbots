@@ -28,11 +28,11 @@ struct DeskWorkRow: View {
                     HStack(spacing: Space.xs) {
                         if let mark {
                             Text(mark, pixel: Pixel.of(measures.footnote.size))
-                                .foregroundStyle(mark == .field ? Paint.accentFill : .failed)
+                                .foregroundStyle(mark == .dot ? Paint.attention : .failed)
                         }
                         Text(verbatim: inALine(under))
                             .type(.footnote)
-                            .foregroundStyle(mark == .field ? Paint.text : .muted)
+                            .foregroundStyle(mark == .dot ? Paint.text : .muted)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

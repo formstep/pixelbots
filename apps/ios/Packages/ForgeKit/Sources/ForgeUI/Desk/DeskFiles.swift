@@ -72,10 +72,9 @@ struct DeskFiles: View {
         .underDeskHead("") {
             HStack {
                 if whereabouts.open[whereabouts.tab]?.isEmpty ?? true {
-                    Button { if let back { back() } else { destination.does(.project(project)) } } label: {
-                        Label { Text(verbatim: inALine(project)) } icon: { Symbol.back.drawn(Desk.icon) }
+                    DeskBackButton(name: inALine(project)) {
+                        if let back { back() } else { destination.does(.project(project)) }
                     }
-                    .buttonStyle(AnswerStyle(isQuiet: true))
                 }
                 Spacer()
                 if store.isHere, let loaded {

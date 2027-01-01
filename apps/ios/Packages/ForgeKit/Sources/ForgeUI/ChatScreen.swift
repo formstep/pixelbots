@@ -391,7 +391,8 @@ struct ChatScreen: View {
         ForEach(chat.outgoing) { message in
             let id = message.id.uuidString
             OutgoingView(
-                message: message, reading: cut(id, message.text), bots: bots,
+                message: message, reading: cut(id, ModelRequest.pending(message.text)?.words ?? message.text),
+                bots: bots,
                 isConnected: store.isConnected, isTooOld: store.isTooOld(message)
             ) {
                 whereabouts.push(.message(talk, id))
@@ -456,7 +457,8 @@ struct ChatScreen: View {
     /// What a bot or you wrote in it, read.
     private func reading(_ line: ChatLine, _ seen: Seen) -> Reading? {
         switch line {
-        case .bots(let message, _), .yours(let message): return cut(line.id, message.text)
+        case .bots(let message, _): return cut(line.id, message.text)
+        case .yours(let message): return cut(line.id, ModelReceipt(message)?.request ?? message.text)
         case .writing(let id):
             let reply = chat.replies.first { $0.id == id }
             return reply.map {
@@ -476,7 +478,9 @@ struct ChatScreen: View {
             VStack(alignment: .leading, spacing: Space.xxl) {
                 if let reading = row.reading {
                     if case .yours(let message) = row.line {
-                        yours(message, row, of: reading, seen)
+                        let receipt = ModelReceipt(message)
+                        yours(message, row, of: reading, seen, isModel: receipt != nil)
+                        if row.isLast, let receipt { confirmation(receipt, seen) }
                     } else {
                         piece(row, of: reading, messages, seen)
                     }
@@ -525,31 +529,36 @@ struct ChatScreen: View {
                     .padding(.top, Space.s)
                     .padding(.bottom, Space.m)
             }
-            if isDesk {
-                MarkdownPiece(reading: reading, parts: row.parts)
-                    .equatable()
+            BotBubbles(reading: reading, parts: row.parts, cards: []) {
                 if row.isLast { foot(row.line, reading, seen) }
-            } else {
-                BotBubbles(reading: reading, parts: row.parts, cards: []) {
-                    if row.isLast { foot(row.line, reading, seen) }
-                }
-                .padding(.bottom, row.isLast ? 0 : Phone.bubbleGap)
             }
+            .padding(.bottom, row.isLast ? 0 : Phone.bubbleGap)
         }
         .onScrollVisibilityChange(threshold: Self.glimpse) { isSeen in
             if isSeen { wantSteps(of: row.line) }
         }
     }
 
+    /// An automatic acknowledgment from the saved status, without starting
+    /// a run or inserting a second message into history.
+    private func confirmation(_ receipt: ModelReceipt, _ seen: Seen) -> some View {
+        let lead = store.lead?.id
+        let reading = Reading(receipt.answer)
+        return VStack(alignment: .leading, spacing: Space.m) {
+            Who(name: lead.map(inALine) ?? "Pixelbots", look: lead.flatMap { seen.looks[$0] }, time: "Model settings")
+            BotBubbles(reading: reading, parts: reading.parts.indices, cards: []) { EmptyView() }
+        }
+    }
+
     /// Your bubble, or some of a high one.
     private func yours(
-        _ message: MessageInfo, _ row: ChatRow, of reading: Reading, _ seen: Seen
+        _ message: MessageInfo, _ row: ChatRow, of reading: Reading, _ seen: Seen, isModel: Bool
     ) -> some View {
         VStack(alignment: .trailing, spacing: Space.s) {
             Bubble(
                 reading: reading, parts: row.parts, bots: bots,
                 time: time(message.tsMs, seen),
-                revise: talk == .lead ? { revise(.message(message.seq, card: reading.singleCard)) } : nil
+                revise: !isModel && talk == .lead ? { revise(.message(message.seq, card: reading.singleCard)) } : nil
             ) { whereabouts.push(.message(talk, message.id)) }
             .accessibilityFocused($focusedMessage, equals: row.id)
             if row.isLast {
@@ -580,7 +589,7 @@ struct ChatScreen: View {
                         .accessibilityHidden(true) // The bubble already says when.
                 }
             }
-            if row.isLast, let note = chat.notes[message.id], runs.contains(where: \.isActive) {
+            if !isModel, row.isLast, let note = chat.notes[message.id], runs.contains(where: \.isActive) {
                 ForgeLine(words: flowing(note))
                     .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.trailing)

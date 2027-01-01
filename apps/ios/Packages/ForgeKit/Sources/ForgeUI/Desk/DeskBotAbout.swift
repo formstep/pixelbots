@@ -18,7 +18,10 @@ struct DeskBotAbout: View {
             session, store, .chats, needs: [.bots, .about(bot)], writer: Writer(store, .bot(bot)),
             problems: [read.problem, store.bots.problem], isRead: read.value != nil, hasLead: false, hasPrompt: false
         ) { seen in
-            if let known { BotHead(bot: known, look: seen.looks[bot], works: store.works(known)) }
+            if let known {
+                BotHead(bot: known, look: seen.looks[bot], works: store.works(known))
+                    .padding(.top, Space.l)
+            }
         } content: { _ in
             if let its = read.value { sections(its) }
         }
@@ -53,7 +56,7 @@ struct DeskBotAbout: View {
         if let model = its.model {
             SectionLabel(name: "Model")
             Text(verbatim: inALine(model)).type(.callout).foregroundStyle(Paint.text)
-            small("Its own, whatever the factory\u{2019}s is.")
+            small("From this pixelbot’s instructions. A model choice in Chat or Settings can override it.")
         }
     }
 

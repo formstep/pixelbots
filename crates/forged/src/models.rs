@@ -161,14 +161,48 @@ fn effective(selected: Option<String>, pin: Option<String>) -> Option<String> {
     }
 }
 
-/// Handle a bot-specific command before the normal factory-wide command.
-/// Reuse the same validation and atomic store. A post never starts the bot.
-pub async fn bot_command(
+/// Chat history distinguishes saves from queries. The CLI keeps its
+/// original status line and any usage examples.
+pub struct Status {
+    pub history: String,
+    pub note: String,
+}
+
+/// Report a model request only after the choice has been read or saved.
+pub async fn status(
     daemon: &Daemon,
     id: &str,
     factory: &forge_core::config::Factory,
     text: &str,
-) -> io::Result<Option<String>> {
+) -> io::Result<Status> {
+    if let Some(status) = bot_command(daemon, id, factory, text).await? {
+        return Ok(status);
+    }
+    let change = (text != ":model").then_some(text);
+    let label = choice(daemon, id, change).await?.unwrap_or_else(|| {
+        let model = factory
+            .forge
+            .defaults
+            .model
+            .as_deref()
+            .unwrap_or("Claude default");
+        format!("factory defaults ({model})")
+    });
+    let saved = if change.is_some() { " · saved" } else { "" };
+    Ok(Status {
+        history: format!(":model · {label}{saved}"),
+        note: format!(":model · {label} · {HELP}"),
+    })
+}
+
+/// Handle a bot-specific command before the normal factory-wide command.
+/// Reuse the same validation and atomic store. A post never starts the bot.
+async fn bot_command(
+    daemon: &Daemon,
+    id: &str,
+    factory: &forge_core::config::Factory,
+    text: &str,
+) -> io::Result<Option<Status>> {
     let mut words = text.split_whitespace().skip(1);
     let Some(bot) = words.next().and_then(|word| word.strip_prefix('@')) else {
         return Ok(None);
@@ -198,7 +232,12 @@ pub async fn bot_command(
     let name = effective(selected, pin)
         .or_else(|| crate::context::model(factory, config))
         .unwrap_or_else(|| "Claude default".into());
-    Ok(Some(format!(":model @{bot} · {name} · {detail}")))
+    let saved = if change.is_some() { " · saved" } else { "" };
+    let note = format!(":model @{bot} · {name} · {detail}");
+    Ok(Some(Status {
+        history: format!("{note}{saved}"),
+        note,
+    }))
 }
 
 #[cfg(test)]

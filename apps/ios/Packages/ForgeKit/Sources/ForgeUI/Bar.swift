@@ -44,6 +44,7 @@ func barTitle(_ place: Place, factory: String) -> String? {
     #if os(macOS)
     case .file(_, let name): inALine(name)
     case .document: "File"
+    case .botDetail(_, let detail): detail.rawValue
     #endif
     case .project(let name), .chat(let name), .next(let name), .projectResults(let name): inALine(name)
     case .factorysChat: inALine(factory)

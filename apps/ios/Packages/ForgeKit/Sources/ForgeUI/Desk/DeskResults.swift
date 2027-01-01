@@ -39,16 +39,13 @@ struct DeskResults: View {
                 }
             }
             .padding(.horizontal, Space.margin)
-            .padding(.top, Space.xxl)
+            .padding(.top, Space.l)
             .padding(.bottom, Space.xxl)
         }
         .onDesk("", wide: Desk.results, saysName: false) {
             if whereabouts.open[whereabouts.tab]?.isEmpty ?? true {
                 HStack {
-                    Button { destination.does(.project(project)) } label: {
-                        Label { Text(verbatim: inALine(project)) } icon: { Symbol.back.drawn(Desk.icon) }
-                    }
-                    .buttonStyle(AnswerStyle(isQuiet: true))
+                    DeskBackButton(name: inALine(project)) { destination.does(.project(project)) }
                     Spacer()
                 }
             }

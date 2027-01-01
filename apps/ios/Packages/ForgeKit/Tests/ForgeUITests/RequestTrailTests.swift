@@ -1,3 +1,4 @@
+import AppKit
 import ForgeDemo
 import ForgeWire
 import SwiftUI
@@ -12,65 +13,72 @@ import Testing
                 screen: CGSize(width: width, height: 900), foot: 0, head: 0)
     }
 
-    @Test func settingsKeepsAllSixMemoryDestinationsAfterRecyclingRows() async throws {
-        let session = Session(link: RequestTrailLink(), clock: .demo())
-        let stage = try await Stage(DeskView(session: session, opening: "settings"), of: session, window(1180))
-        try await until { session.shown?.bots.value != nil && session.shown?.shelf.settings.value != nil }
-        let store = try #require(session.shown)
-        let bots = store.team.map(\.id)
+    @Test func eachBotOpensItsOwnMemoryAndPermissions() async throws {
+        let demo = try await Demo(link: RequestTrailLink())
+        let bots = demo.store.team.map(\.id)
         #expect(bots.count == 6)
-        for pass in 0..<2 {
-            if pass == 1 { try await stage.scroll(by: -10_000, widerThan: Desk.sidebar.most) }
-            try await stage.scroll(widerThan: Desk.sidebar.most)
-            for bot in bots {
-                let heard = try await stage.heard()
-                let heading = try #require(heard.first { $0.label == "Memory" && $0.role == "AXHeading" })
-                let row = try #require(heard.first {
-                    $0.role == "AXButton" && $0.label == bot && $0.frame.minX >= Desk.sidebar.ideal && $0.frame.minY > heading.frame.maxY
-                }, "Missing memory for \(bot), pass \(pass)")
-                row.press()
-                try await until { store.shelf[memories: bot].value != nil }
+        for bot in bots {
+            for name in ["Memory", "About & permissions"] {
+                // Cancelling native menu tracking in an offscreen window can prevent
+                // the next menu from opening there. Give each selection its own window.
+                let session = Session(link: RequestTrailLink(), clock: .demo())
+                let stage = try await Stage(DeskView(session: session, opening: "chat"), of: session, window(1180))
+                try await until { session.shown?.bots.value != nil }
+                let store = try #require(session.shown)
+                store.chat(.lead).draft = "Keep this draft"
+                let sidebar = try await stage.heard()
+                try #require(sidebar.first {
+                    $0.role == "AXButton" && $0.frame.maxX <= Desk.sidebar.most &&
+                        ($0.label == bot || $0.label.hasPrefix(bot + ","))
+                }).press()
+                let page = try await stage.heard()
+                let more = try #require(page.first { $0.role == "AXMenuButton" && $0.frame.minX >= Desk.sidebar.ideal })
+                let title = try #require(page.first { $0.role == "AXStaticText" && $0.label == bot })
+                if bot == "tester", name == "Memory" { try stage.picture().keep("mac-bot-menu") }
+                let menu = try await stage.openMenu(more)
+                let items = menu.items.filter { !$0.isSeparatorItem }
+                #expect(items.map(\.title) == ["Memory", "About & permissions"])
+                #expect(items.allSatisfy { $0.image != nil })
+                menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.title == name }))
+                if name == "Memory" {
+                    try await until { store.shelf[memories: bot].value != nil }
+                } else {
+                    try await until { store.shelf[about: bot].value != nil }
+                }
                 let opened = try await stage.heard()
-                #expect(opened.contains { $0.label.contains("learned on") || $0.label.contains("hasn't noted anything yet") })
-                #expect(opened.contains { $0.label == bot && $0.frame.minX >= Desk.sidebar.ideal },
-                        "Expected the opened memory page to name \(bot): \(opened.map { "\($0.role) \($0.label) \($0.frame)" })")
-                let back = try #require(try await stage.heard().first {
-                    $0.role == "AXButton" && $0.label == "Settings" && $0.frame.minX >= Desk.sidebar.ideal && $0.frame.minY < Space.tap
+                #expect(opened.contains { $0.role == "AXHeading" && $0.label == name })
+                let heading = try #require(opened.first { $0.role == "AXStaticText" && $0.label == bot })
+                #expect(abs(heading.frame.minY - title.frame.minY) <= 1)
+                if name == "Memory" {
+                    #expect(opened.contains { $0.label.contains("learned on") || $0.label.contains("hasn't noted anything yet") })
+                }
+                #expect(opened.contains { $0.isSelected && ($0.label == bot || $0.label.hasPrefix(bot + ",")) })
+                if bot == "tester" { try stage.picture().keep(name == "Memory" ? "mac-memory" : "mac-about") }
+                let back = try #require(opened.first {
+                    $0.role == "AXButton" && $0.label == bot && $0.frame.minX >= Desk.sidebar.ideal && $0.frame.minY < Space.tap
                 })
                 back.press()
-                try await stage.settle()
-                try await stage.scroll(widerThan: Desk.sidebar.most)
+                #expect(try await stage.heard().contains { $0.role == "AXMenuButton" && $0.frame.minX >= Desk.sidebar.ideal })
+                #expect(store.chat(.lead).draft == "Keep this draft")
             }
         }
     }
 
     @Test(arguments: [760.0, 1180.0], [ColorScheme.dark, .light])
-    func settingsGroupsAndIcons(_ width: Double, _ scheme: ColorScheme) async throws {
+    func settingsContainsSharedControlsOnly(_ width: Double, _ scheme: ColorScheme) async throws {
         let session = Session(link: RequestTrailLink(), clock: .demo())
         let stage = try await Stage(DeskView(session: session, opening: "settings"), of: session, window(width, scheme))
         try await until { session.shown?.shelf.settings.value != nil }
+        let top = try await stage.heard()
         try await stage.scroll(widerThan: Desk.sidebar.most)
-        let heard = try await stage.heard()
-        let permission = try #require(heard.first { $0.label == "What bots may do" && $0.role == "AXHeading" })
-        let memory = try #require(heard.first { $0.label == "Memory" && $0.role == "AXHeading" })
-        let usage = try #require(heard.first { $0.label == "Usage" && $0.role == "AXHeading" })
-        let rows = heard.filter { $0.role == "AXButton" && $0.frame.minX >= Desk.sidebar.ideal }
-        let rules = rows.filter { $0.frame.minY > permission.frame.maxY && $0.frame.maxY < memory.frame.minY }
-        let notes = rows.filter { $0.frame.minY > memory.frame.maxY && $0.frame.maxY < usage.frame.minY }
-        #expect(rules.count == 6)
-        #expect(notes.count == 6)
-        let picture = try stage.picture()
-        // The left-hand tile must not be reused across the two groups.
-        func tile(_ row: Stage.Heard) -> [UInt32] {
-            picture.pixels(CGRect(x: row.frame.minX + Space.xs, y: row.frame.midY - Desk.tile / 2,
-                                  width: Desk.tile, height: Desk.tile))
+        let all = top + (try await stage.heard())
+        for name in ["What bots may do", "Memory", "Usage", "Used today", "Without being asked", "Nightly e2e"] {
+            #expect(!all.contains { $0.label == name })
         }
-        if let rule = rules.first, let note = notes.first {
-            #expect(tile(rule) != tile(note), "permissions use people, memories use books")
-            for row in rules { #expect(tile(row) == tile(rule)) }
-            for row in notes { #expect(tile(row) == tile(note)) }
+        for name in ["Working at once", "Services and keys", "Phones and other Macs"] {
+            #expect(all.contains { $0.label.contains(name) }, "\(name)")
         }
-        try picture.keep("348-settings-scrolled-\(Int(width))-\(scheme)")
+        try stage.picture().keep("settings-scrolled-\(Int(width))-\(scheme)")
     }
 
     @Test(arguments: [83, 0, 99999])

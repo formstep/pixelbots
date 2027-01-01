@@ -1,35 +1,34 @@
 #if os(macOS)
 import SwiftUI
 
-/// The section's name and its small add button share a single line.
+/// The add button has its own target, clear of the timeline link.
 struct DeskSidebarHeading: View {
     let words: LocalizedStringKey
     let adding: LocalizedStringKey
     var open: (() -> Void)?
+    var isChosen = false
     let add: () -> Void
 
     var body: some View {
-        HStack {
+        HStack(spacing: Desk.divide) {
             if let open {
-                Button(action: open) { Text(words).type(.caption).foregroundStyle(Paint.muted) }
-                    .buttonStyle(.plain)
-                    .hovered()
+                Button(action: open) {
+                    Text(words).type(.caption).foregroundStyle(isChosen ? Paint.text : .muted)
+                        .frame(height: Desk.tile)
+                }
+                .buttonStyle(DeskRowStyle(isChosen: isChosen))
+                .accessibilityAddTraits(isChosen ? .isSelected : [])
+                .help("Show all bots")
             } else {
                 Text(words).type(.caption).foregroundStyle(Paint.muted)
+                    .padding(.leading, Desk.halo)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
             }
-            Spacer()
-            Button(action: add) {
-                Symbol.add.drawn(Desk.icon)
-            }
-                .accessibilityLabel(Text(adding))
-                .buttonStyle(.plain)
-                .foregroundStyle(Paint.muted)
-                .help(Text(adding))
+            DeskButton(symbol: .add, spoken: adding, act: add)
         }
-        .padding(.horizontal, Desk.halo)
-        .padding(.top, Space.xxl)
-        .padding(.bottom, Space.xs)
+        .frame(height: Desk.tile + 2 * Space.xs)
+        .padding(.top, Space.m)
     }
 }
 #endif
