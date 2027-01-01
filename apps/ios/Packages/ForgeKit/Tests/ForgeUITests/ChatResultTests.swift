@@ -52,9 +52,13 @@ import Testing
         result.press()
         try await until { demo.store[card: 80].value != nil }
         try await stage.settle()
-        #expect(try await !stage.heard().contains { $0.role == "AXTextField" })
-        #expect(try await stage.heard().contains { $0.role == "AXButton" && $0.label == "shop" && $0.isSelected })
-        #expect(try await stage.heard().contains { $0.role == "AXButton" && $0.label == "lead" })
+        let work = try await stage.heard()
+        let prompts = work.filter { $0.role == "AXTextField" }
+        #expect(prompts.map(\.label) == ["Write about this"])
+        #expect(prompts.allSatisfy { ($0.value ?? "").isEmpty })
+        #expect(demo.store.chat(.lead).draft == "Keep these words")
+        #expect(work.contains { $0.role == "AXButton" && $0.label == "shop" && $0.isSelected })
+        #expect(work.contains { $0.role == "AXButton" && $0.label == "lead" })
         try stage.press(33, .command, "[")
         try await stage.settle()
         let returned = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label.contains("You can now refund single things") })

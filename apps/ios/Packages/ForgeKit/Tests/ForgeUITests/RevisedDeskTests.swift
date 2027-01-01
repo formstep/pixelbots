@@ -58,7 +58,7 @@ import Testing
     }
 
     @Test func aProjectHasNowDoneNextFilesAndAllLinks() async throws {
-        let (stage, session) = try await stage("project:shop")
+        let (stage, _) = try await stage("project:shop")
         let heard = try await stage.heard()
         for part in ["Now", "Done", "Next", "Files"] {
             #expect(heard.contains { $0.role == "AXHeading" && $0.label == part }, "\(part)")
@@ -66,7 +66,7 @@ import Testing
         for link in ["Done, all 3", "Next, all 13", "Files, all 7"] {
             #expect(heard.contains { $0.role == "AXButton" && $0.label == link }, "\(link)")
         }
-        #expect(!heard.contains { $0.role == "AXTextField" })
+        #expect(heard.filter { $0.role == "AXTextField" }.map(\.label) == ["Write about shop"])
         #expect(!heard.contains { $0.label.contains("LFLF") })
         try #require(heard.first { $0.label == "Done, all 3" }).press()
         try await stage.settle()

@@ -61,6 +61,7 @@ struct DeskFileContextTests {
         let local = FileLink()
         let demo = try await Demo(link: local)
         let whereabouts = Whereabouts()
+        whereabouts.show(demo.store.id)
         whereabouts.draft = "Why?"
         let stage = try await Stage(
             Dock(hint: .project("shop"), writer: Writer(demo.store, .project("shop"),
