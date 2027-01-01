@@ -36,16 +36,18 @@ struct PhoneWork: View {
             if gone {
                 EmptyLine("This work isn't here any more.")
             } else if let detail {
-                // Measure the bounded request and Now together. Estimating
-                // them as separate lazy rows can leave an empty tail after
-                // a long request arrives over the initial skeleton.
+                // Keep the update and bounded request together. Separate lazy
+                // estimates can leave an empty tail when long text arrives.
                 VStack(alignment: .leading, spacing: 0) {
-                    if let result { PhoneFinishedWork(store: store, result: result) }
+                    if let result {
+                        PhoneFinishedWork(store: store, result: result)
+                    } else {
+                        PhoneWorkNow(store: store, card: detail.card, seen: seen)
+                    }
                     if let words = detail.request(showingResult: result != nil) {
-                        if result != nil { PhoneSection(name: "What was asked") }
+                        PhoneSection(name: "What was asked")
                         PhoneWorkText(detail: detail, words: words, store: store, seen: seen)
                     }
-                    if result == nil { PhoneWorkNow(store: store, card: detail.card, seen: seen) }
                 }
             }
         }

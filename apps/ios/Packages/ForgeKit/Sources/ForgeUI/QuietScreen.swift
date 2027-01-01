@@ -3,8 +3,8 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// The projects where nothing goes on, pushed from the chats: when each
-/// was last used, and what it's about.
+/// The quiet projects, pushed from Projects: when each was last used,
+/// and what it's about.
 struct QuietScreen: View {
     let session: Session
     let store: FactoryStore
@@ -22,18 +22,9 @@ struct QuietScreen: View {
                 EmptyLine("No project is quiet now.")
             }
             ForEach(store.quietProjects, id: \.name) { project in
-                let name = inALine(project.name)
-                let time = seen.moment.brief(project.lastAtMs)
-                let isNew = store.hasNews(in: project.name)
-                ChatsRow(
-                    place: .project(project.name), looks: project.bots.prefix(4).map { seen.looks[$0] },
-                    symbol: .project, name: name, time: time, isNew: isNew,
-                    spoken: [name, project.start, time, isNew ? "new messages" : nil]
-                        .compactMap(\.self).joined(separator: ", ")
-                ) {
-                    if let start = project.start { Text(verbatim: held(start)) }
-                }
+                PhoneQuietProjectRow(project: project, seen: seen)
             }
         }
+        .environment(\.pageInset, Phone.pageInset)
     }
 }

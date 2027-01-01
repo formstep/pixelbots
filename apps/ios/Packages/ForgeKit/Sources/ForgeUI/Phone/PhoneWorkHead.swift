@@ -7,10 +7,30 @@ struct PhoneWorkHead: View {
     let seen: Seen
     var result: ResultInfo?
 
+    private var standing: Standing? {
+        let card = detail.card
+        if let state = card.state { return state }
+        return card.shownIn.actsAs == .known(.done) ? .done : nil
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             if result?.tainted == true { PhoneResultWarning() }
-            Text(verbatim: flowing(result?.words ?? detail.card.title)).type(.title2).foregroundStyle(Paint.text)
+            if result == nil {
+                HStack(spacing: Space.s) {
+                    if let standing, let mark = standing.mark {
+                        Symbol(mark).drawn(Space.l)
+                            .foregroundStyle(Paint(markOf: standing))
+                            .livingMarks(standing == .working)
+                            .accessibilityHidden(true)
+                    }
+                    Text(verbatim: standing?.word ?? inALine(detail.card.shownIn.name))
+                    Text(verbatim: "#\(detail.card.number)")
+                }
+                .type(.subheadline).foregroundStyle(Paint.muted)
+            }
+            Text(verbatim: flowing(result?.words ?? detail.card.title))
+                .type(result == nil ? .headline : .title2).foregroundStyle(Paint.text)
                 .accessibilityAddTraits(.isHeader)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Space.s) { links }
