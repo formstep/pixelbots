@@ -159,10 +159,39 @@ import Testing
 
     @Test(arguments: empties.keys.sorted()) func anEmptyPageSaysWhatWillStandThere(_ place: String) async throws {
         let (method, answer, words) = try #require(Self.empties[place])
-        let answers = place == "bots" ? [method: answer, "approval.list": "[]"] : [method: answer]
+        var answers = place == "bots" ? [method: answer, "approval.list": "[]"] : [method: answer]
+        if place == "files:shop" { answers["artifact.list"] = "[]" }
         let (stage, _) = try await stage(place, Changed(answers: answers))
         try keep(stage, "empty", place)
         #expect(try await stage.heard().contains { $0.label.contains(words) })
+    }
+
+    @Test func projectDocumentsAreFilesAndNotFactoryKnowledge() async throws {
+        let (files, _) = try await stage("files:shop", Changed(answers: ["file.list": "[]"]))
+        var heard = try await files.heard()
+        #expect(heard.contains { $0.role == "AXButton" && $0.label.contains("Product") })
+        #expect(heard.contains { $0.role == "AXButton" && $0.label.contains("Gift cards") })
+        #expect(!heard.contains { $0.label == "Glossary" })
+        let product = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("Product") })
+        product.press()
+        try await files.settle()
+        heard = try await files.heard()
+        #expect(heard.contains { $0.label.contains("Small shops sell with it") })
+        #expect(!heard.contains { $0.label.contains("Version ") })
+
+        let (knowledge, _) = try await stage("knowledge", Changed())
+        let factory = try await knowledge.heard()
+        #expect(factory.contains { $0.label == "Glossary" })
+        #expect(!factory.contains { $0.role == "AXButton" && $0.label.contains("Product") })
+        #expect(!factory.contains { $0.role == "AXButton" && $0.label.contains("Gift cards") })
+
+        let (project, _) = try await stage("project:shop", Changed())
+        // Files follows Now, Done and Next, below this window's first screen.
+        try await project.scroll(widerThan: Desk.sidebar.most)
+        let all = try #require(try await project.heard().first { $0.role == "AXButton" && $0.label == "Files, all 7" })
+        all.press()
+        try await project.settle()
+        #expect(try await project.heard().contains { $0.role == "AXButton" && $0.label.contains("Product") })
     }
 
     /// Nobody asks for a run that Forge stopped under, so it would wait unseen.

@@ -378,12 +378,14 @@ public final class FactoryStore: Identifiable {
                 .union(resultsChanged())
         // A project says how many of its cards are left, and whether
         // something in it waits for you.
-        case "approval": Set([.asks, .projects]).union(resultsChanged())
+        // Accepting a brief can add a project document.
+        case "approval": Set([.asks, .projects]).union(resultsChanged()).union(onShelf("artifact"))
         case "card":
             changed(card: event.about("card").flatMap { Int($0) })
                 .union(event.data?.toProject.map { [.board(project: $0), .boards] } ?? [])
                 .union(resultsChanged(ofCard: event.about("card").flatMap { Int($0) }))
-        case "project": [.projects, .boards]
+        // Deletion returns its disk documents to factory Knowledge.
+        case "project": Set([.projects, .boards]).union(onShelf("artifact"))
         // What's written in a quiet one wakes it.
         case "message": written(in: event.about("channel"))
         case "routine": Set([.routines]).union(firesOf.keys.map(Need.fires))

@@ -42,6 +42,11 @@ pub struct Answering {
 
 impl Answering {
     fn answer(&self, tx: &mut Tx<'_>) -> forge_store::Result<()> {
+        if let Some(proposal) = forge_store::proposals::by_approval(tx.conn(), self.id)?
+            && proposal.kind == "brief"
+        {
+            forge_store::artifacts::accepted_brief(tx, &proposal)?;
+        }
         approvals::answer(tx, self.id, &self.resolution, "you").map(drop)
     }
 }

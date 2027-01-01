@@ -20,6 +20,8 @@ const HEAD: u64 = 4096;
 #[derive(Debug, Clone)]
 pub struct Homes {
     pub factory: PathBuf,
+    /// Ownership of PRODUCT.md and DESIGN.md, not a different read root.
+    pub main: String,
     /// The main project's, if it has one that's linked here.
     pub project: Option<Folder>,
 }
@@ -30,6 +32,7 @@ impl Homes {
         let main = places.find(places.projects().main().name.as_str());
         Self {
             factory: host.path.clone(),
+            main: places.projects().main().name.to_string(),
             // One that isn't linked on this Mac has nothing to show here.
             project: main.ok().and_then(|main| main.folder),
         }
@@ -257,6 +260,7 @@ mod tests {
         let listed = |project: Option<&Path>| {
             let homes = Homes {
                 factory: dir.path().join("factory"),
+                main: "shop".into(),
                 project: project.map(|path| Folder {
                     name: forge_core::Slug::new("shop").unwrap(),
                     path: path.into(),

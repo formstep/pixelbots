@@ -267,6 +267,7 @@ pub(crate) mod tests {
             title: title.into(),
             path: path.into(),
             pinned: false,
+            project: None,
             by: Some("Onur".into()),
             run: (id == 2).then_some(12),
             at_ms: Some(1_765_022_400_000),
