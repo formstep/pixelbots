@@ -569,7 +569,8 @@ Chat's standing (“**designer** can go on”, “**designer** waits for Claude�
 sent by the Mac), with its mark; it is not still working and does not hold the receipt forever.
 An answer whose run has `taint_sources` starts with the warning mark and “From outside:”,
 before the bot's name and words, visibly and for VoiceOver. It stays on the same one line.
-Unknown content never supplies a guessed answer.
+Until the Mac's list of runs is as new as the answer, what its run had read isn't known: the line
+then says “**designer** answered”, without its words. Unknown content never supplies a guessed answer.
 
 On a page with Talk the receipt stands above it, a slightly narrower solid `panel` tab
 with rounded top corners and the control's hairline edge, joined without a gap. On the

@@ -41,8 +41,8 @@ struct ChatScreen: View {
         }
         .modifier(KeptUp(store: store, needs: needs))
         .onChange(of: news, initial: true) { store.opened(talk) }
-        .task(id: isRead ? whereabouts.messageOpening : nil) {
-            guard isRead, let opening = whereabouts.messageOpening, opening.talk == talk else { return }
+        .task(id: isLaidOut ? whereabouts.messageOpening : nil) {
+            guard isLaidOut, let opening = whereabouts.messageOpening, opening.talk == talk else { return }
             whereabouts.messageOpening = nil
             scroll.browse()
             previous.find(message: opening.id, in: store, talk: talk, showing: reveal, once: scroll.awaitsOlder)
@@ -83,6 +83,13 @@ struct ChatScreen: View {
     private var isRead: Bool {
         guard chat.isSettled, case .card(let number) = talk else { return chat.isSettled }
         return store[card: number].value != nil || store[card: number].problem != nil
+    }
+
+    /// Whether its rows are the ones that stay: a card's are folded once its
+    /// runs are known, and a message looked for before would be gone by then.
+    private var isLaidOut: Bool {
+        guard isRead, case .card = talk else { return isRead }
+        return store.runs.value != nil || store.runs.problem != nil
     }
 
     /// The Mac has no such card, and says so, or no such project.

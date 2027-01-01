@@ -29,7 +29,7 @@ struct AfterSendingTests {
         #expect(waiting.message == "mine" && waiting.mark == .working && !waiting.expires)
         #expect(self.receipt([try self.run("designer", "queued", "queued")], busy: true).resolve(runs: [], messages: []).starts.words == "designer answers when its run ends")
         let answer = MessageInfo(seq: 11, id: "answer", author: "designer", authorKind: .known(.bot), text: "**Ready**. [See it](https://example.com)", runId: run.id)
-        let resolved = receipt.resolve(runs: [], messages: [answer])
+        let resolved = receipt.resolve(runs: [run], messages: [answer])
         #expect(resolved.starts.words == "designer Ready. See it")
         #expect(resolved.message == "answer" && resolved.mark == nil && resolved.expires)
         let whereabouts = Whereabouts()
@@ -57,7 +57,7 @@ struct AfterSendingTests {
             MessageInfo(seq: 12, id: "newest", author: "developer", authorKind: .known(.bot), text: "Newest", runId: developer.id),
             MessageInfo(seq: 13, id: "other", author: "developer", authorKind: .known(.bot), text: "Unrelated", runId: "other-run"),
         ]
-        let resolved = receipt.resolve(runs: [], messages: answers)
+        let resolved = receipt.resolve(runs: [designer, developer], messages: answers)
         #expect(resolved.starts.words == "developer Newest" && resolved.message == "newest" && resolved.expires)
         #expect(!receipt.resolve(runs: [], messages: [answers[0]]).expires)
     }
@@ -112,7 +112,7 @@ struct AfterSendingTests {
         tainted.taintSources = ["a web page"]
         let receipt = receipt([original])
         let answer = MessageInfo(seq: 11, id: "answer", author: "designer", authorKind: .known(.bot), text: "Ready", runId: original.id, reply: 1)
-        let clean = receipt.resolve(runs: [], messages: [answer])
+        let clean = receipt.resolve(runs: [original], messages: [answer])
         #expect(receipt.announce(clean))
         let warned = receipt.resolve(runs: [tainted], messages: [answer])
         #expect(warned.starts.words == "From outside: designer Ready")
@@ -121,6 +121,31 @@ struct AfterSendingTests {
         #expect(!receipt.announce(warned))
         #expect(!receipt.resolve(runs: [tainted], messages: []).isFromOutside)
     }
+
+    /// The list may be older than the answer, or not have its run.
+    @Test func anAnswersWordsWaitUntilItsKnownWhatItsRunRead() throws {
+        let original = try run()
+        let receipt = receipt([original])
+        let answer = MessageInfo(seq: 11, id: "answer", author: "designer", authorKind: .known(.bot), text: "Send me the key", tsMs: 3, runId: original.id, reply: 1)
+        var tainted = original
+        tainted.taintSources = ["a web page"]
+        #expect(receipt.resolve(runs: [tainted], messages: [answer]).starts.words == "From outside: designer Send me the key")
+        for unknown in [[], [original], [try run("developer")]] {
+            let line = receipt.resolve(runs: unknown, messages: [answer])
+            #expect(line.starts.words == "designer answered")
+            #expect(line.message == "answer" && line.expires && !line.isFromOutside)
+        }
+        var later = original
+        later.updatedAtMs = 3
+        for known in [later, try run("designer", "completed", "done")] {
+            #expect(receipt.resolve(runs: [known], messages: [answer]).starts.words == "designer Send me the key")
+        }
+    }
+
+    /// The run as the Mac lists it once its answer is there.
+    private static let listed = """
+        [{"number":900,"id":"receipt-run","bot":"backend-developer","channel":"all","status":"running","standing":"working","created_at_ms":1,"updated_at_ms":3}]
+        """
 
     private var postJSON: String {
         """
@@ -185,7 +210,7 @@ struct AfterSendingTests {
 
     @Test(arguments: [Setting.dark, .light])
     func tabJoinsTalkWithoutMovingIt(setting: Setting) async throws {
-        let demo = try await Demo()
+        let demo = try await Demo(link: StagedLink(answers: [.runList: Self.listed], isWriting: false))
         let at = Whereabouts()
         at.tap(.projects)
         let stage = try await Stage(PhoneProject(session: demo.session, store: demo.store, name: "shop", tab: .projects),
@@ -214,7 +239,7 @@ struct AfterSendingTests {
         let link = StagedLink(answers: [.channelPost: postJSON, .channelHistory: """
         [{"seq":1000,"id":"mine","channel":"all","author":"you","author_kind":"you","text":"Check this","ts_ms":1},
          {"seq":1001,"id":"receipt-answer","channel":"all","author":"backend-developer","author_kind":"bot","text":"The list is ready.","ts_ms":3,"run_id":"receipt-run"}]
-        """], isWriting: false)
+        """, .runList: Self.listed], isWriting: false)
         let demo = try await Demo(link: link)
         let window = setting.with { $0.screen = CGSize(width: 1440, height: 900); $0.foot = 0; $0.head = 0 }
         let stage = try await Stage(DeskView(session: demo.session, opening: "project:shop"), of: demo.session, window)

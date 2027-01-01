@@ -118,7 +118,8 @@ newest answer without Markdown, or who needs you or got stuck, on one truncated 
 Only bots still awaited are named as waiting. Interrupted and suspended work uses Chat's
 standing and mark (“can go on”, “waits for Claude”, or the Mac's standing), never working.
 An answer whose run has `taint_sources` begins with the warning mark and “From outside:”,
-before its name and words, visibly and for VoiceOver, on that same line.
+before its name and words, visibly and for VoiceOver, on that same line. Until the run's record is as new as the
+answer, the line says “**designer** answered” without its words.
 A click pushes Chat at that actual message's displayed reply row (`run_id/reply`), opening
 its containing fold if necessary (yours until it answers); Back returns to the same page.
 There is no close button. It lasts across pages while waiting, then about 15 visible seconds

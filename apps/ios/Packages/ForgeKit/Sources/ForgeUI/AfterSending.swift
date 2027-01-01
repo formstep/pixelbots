@@ -59,7 +59,16 @@ final class AfterSending {
                 message: answers.last(where: { $0.runId == attention.id })?.id ?? message.id, expires: expires)
         }
         if let answer {
-            let isFromOutside = runs.first { $0.id == answer.runId }?.taintSources?.isEmpty == false
+            // Only the Mac's list says what a run had read from outside, and it
+            // may be older than the answer, or not have the run. Until it's
+            // known, the line says that it answered and not with which words.
+            let run = current.first { $0.id == answer.runId }
+            let isFromOutside = run?.taintSources?.isEmpty == false
+            guard let run, isFromOutside || run.hasEnded || run.updatedAtMs >= answer.tsMs else {
+                return Line(
+                    starts: Starts(bot: answer.author, .name(inALine(answer.author)), .words(" answered")),
+                    mark: nil, message: answer.id, expires: expires)
+            }
             var starts = Starts(bot: answer.author, .name(inALine(answer.author)), .words(" " + (brief(answer.text) ?? fromFirstSentence(answer.text) ?? "")))
             if isFromOutside { starts.parts.insert(.words("From outside: "), at: 0) }
             return Line(starts: starts, mark: nil, message: answer.id, expires: expires, isFromOutside: isFromOutside)
