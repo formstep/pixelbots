@@ -16,14 +16,69 @@ use serde_json::Value;
 /// The most listed at once.
 const MOST: u32 = 200;
 
+#[cfg(test)]
+mod tests;
+
 pub async fn list(daemon: &Daemon, p: Value, by: Caller) -> Reply {
     if matches!(by, Caller::Phone(_)) {
-        return ok(crate::phone::results::list(daemon, params(p)?).await?);
+        return crate::phone::results::list(daemon, params(p)?).await;
     }
-    let p: ResultListParams = params(p)?;
+    listing(daemon, params(p)?, results::pages::Visibility::Local).await
+}
+
+pub(crate) async fn listing(
+    daemon: &Daemon,
+    p: ResultListParams,
+    visibility: results::pages::Visibility,
+) -> Reply {
+    let before = p
+        .before
+        .map(|c| {
+            let card = i64::try_from(c.card)
+                .ok()
+                .filter(|card| *card > 0)
+                .ok_or_else(|| Failure::invalid("invalid result cursor card"))?;
+            Ok::<_, Failure>(results::pages::Cursor {
+                at_ms: c.at_ms,
+                card,
+            })
+        })
+        .transpose()?;
+    if before.is_some() && p.project.is_none() {
+        return Err(Failure::invalid("a result cursor needs a project"));
+    }
+    let project = p
+        .project
+        .map(|name| forge_core::Slug::new(&name).map_err(|e| Failure::invalid(e.to_string())))
+        .transpose()?;
     let host = host(daemon, p.factory.as_deref())?;
     let limit = p.limit.min(MOST);
-    let shown = host.store.read(move |c| results::list(c, limit)).await?;
+    if let Some(project) = project {
+        let page = host
+            .store
+            .read(move |c| results::pages::list(c, &project, before, limit, visibility))
+            .await?;
+        let secrets = redaction::for_factory(daemon, &host).await;
+        return ok(forge_proto::ResultPage {
+            results: page
+                .results
+                .into_iter()
+                .map(|r| info(r, &secrets))
+                .collect(),
+            total: wire(page.total),
+            next: page.next.map(|c| forge_proto::ResultCursor {
+                at_ms: c.at_ms,
+                card: wire(c.card),
+            }),
+        });
+    }
+    let shown = host
+        .store
+        .read(move |c| match visibility {
+            results::pages::Visibility::Local => results::list(c, limit),
+            results::pages::Visibility::Finished => results::finished_list(c, limit),
+        })
+        .await?;
     let secrets = redaction::for_factory(daemon, &host).await;
     ok(shown
         .into_iter()

@@ -15,6 +15,29 @@ pub struct ResultListParams {
     pub factory: Option<String>,
     #[serde(default = "crate::methods::default_limit")]
     pub limit: u32,
+    /// A project requests a page reply; absent keeps the legacy array reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<ResultCursor>,
+}
+
+/// Exclusive place in newest-first result order, including timestamp ties.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResultCursor {
+    pub at_ms: i64,
+    pub card: u64,
+}
+
+/// A project's visible results. Total counts the whole project, not just
+/// what remains before the cursor. No pictures are included.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResultPage {
+    pub results: Vec<ResultInfo>,
+    pub total: u64,
+    pub next: Option<ResultCursor>,
 }
 
 /// `result.picture`: one of the pictures of a card's result.
@@ -67,6 +90,33 @@ mod tests {
     use super::*;
     use crate::testing::{on_the_wire, read, refused};
     use serde_json::json;
+
+    #[test]
+    fn project_pages_accept_a_tied_timestamp_cursor_but_no_other_fields() {
+        let legacy: ResultListParams = read(json!({}));
+        assert_eq!((legacy.project, legacy.before), (None, None));
+        let page: ResultListParams = read(json!({
+            "project":"shop", "before":{"at_ms":7,"card":83}
+        }));
+        assert_eq!(page.before, Some(ResultCursor { at_ms: 7, card: 83 }));
+        for bad in [
+            json!({"project":"shop","before":{"at_ms":7}}),
+            json!({"project":"shop","before":{"at_ms":7,"card":-1}}),
+            json!({"project":"shop","before":{"at_ms":7,"card":83,"path":".env"}}),
+            json!({"project":"shop","offset":200}),
+            json!({"project":"shop","limit":-1}),
+        ] {
+            refused::<ResultListParams>(bad);
+        }
+        on_the_wire(
+            &ResultPage {
+                results: vec![],
+                total: 0,
+                next: None,
+            },
+            &json!({"results":[],"total":0,"next":null}),
+        );
+    }
 
     #[test]
     fn a_result_says_which_pictures_it_has_and_holds_none() {
