@@ -312,7 +312,8 @@ import Testing
         renderer.scale = CGFloat(scale)
         let drawn = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
         let light = (0..<drawn.pixelsHigh).map { drawn.colorAt(x: 20 * scale, y: $0)?.brightnessComponent ?? 0 }
-        let lines = light.filter { $0 > 0.05 }
+        let background = try #require(light.first)
+        let lines = light.filter { $0 > background }
         #expect(lines.count == 5 && Set(lines).count == 1, "\(lines)")
     }
 
