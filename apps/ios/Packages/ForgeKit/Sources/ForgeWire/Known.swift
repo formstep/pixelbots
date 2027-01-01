@@ -134,9 +134,7 @@ extension Known {
         "mcp_tools": values("server", "reach", "settings", "known").and([
             "tools": .each(
                 .fields(
-                    values("name", "description", "arguments", "changed").and([
-                        "schema": .unsaid("a note says that there's one, on the Mac", .value)
-                    ])))
+                    values("name", "description", "arguments", "schema", "changed")))
         ]),
         "plan": values(
             "by", "project", "instructions", "bots", "folder", "path", "tainted", "stale"

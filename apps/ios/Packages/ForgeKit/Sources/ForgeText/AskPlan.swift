@@ -80,7 +80,8 @@ extension AskPage {
     }
 
     mutating func ask(_ plan: Ask.Plan) {
-        onMac = OnMac(head: Self.answerThere, why: "A yes makes the project and starts its bots.")
+        onMac = Self.neverHere
+        notes = ["A yes makes the project and starts its bots."]
         bot = plan.by
         warnings = [plan.warning, plan.stale.map(inALine)].compactMap(\.self)
         box = [.words(marked(plan.instructions, .many))]
@@ -105,13 +106,15 @@ extension AskPage {
     mutating func ask(_ asked: Ask.NewBotAsk) {
         onMac = OnMac(head: Self.answerThere, why: Self.neverHere.why)
         bot = asked.by
+        notes = ["A yes makes \(inALine(asked.bot.id)) with these instructions and rules."]
         warnings = [asked.stale.map(inALine)].compactMap(\.self)
         box = [asked.bot.planned]
         facts = [Fact("rules", asked.bot.rules.joined(separator: "\n")), Fact("starts", "nothing")]
     }
 
     mutating func ask(_ change: Ask.BotChange) {
-        onMac = OnMac(head: Self.answerThere, why: "It holds for every run of \(inALine(change.bot)) from now on.")
+        onMac = Self.neverHere
+        notes = ["It holds for every run of \(inALine(change.bot)) from now on."]
         bot = change.by
         let bot = inALine(change.bot)
         let news =
@@ -124,7 +127,8 @@ extension AskPage {
     }
 
     mutating func ask(_ change: Ask.ProjectChange) {
-        onMac = OnMac(head: Self.answerThere, why: "It holds for every run of its bots from now on.")
+        onMac = Self.neverHere
+        notes = ["It holds for every run of its bots from now on."]
         bot = change.by
         warnings = [
             change.tainted

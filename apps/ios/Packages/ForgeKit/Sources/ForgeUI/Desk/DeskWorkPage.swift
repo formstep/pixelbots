@@ -11,7 +11,6 @@ struct DeskWorkPage: View {
     let store: FactoryStore
     let detail: CardDetail
 
-    @State private var stopping = false
     @State private var problem: String?
     @Environment(\.measures) private var measures
 
@@ -91,27 +90,11 @@ struct DeskWorkPage: View {
         }
         if let problem { FailureLine(words: flowing(problem)) }
         if !active.isEmpty {
-            Button { stop(active) } label: {
-                HStack(spacing: Space.s) {
-                    Symbol.stopped.drawn(beside: .body, measures).foregroundStyle(Paint.bad)
-                    Text("Stop").type(.body).foregroundStyle(Paint.text)
-                }
-            }
-            .buttonStyle(AnswerStyle(isQuiet: true))
-            .disabled(stopping || !store.isConnected)
+            DeskStopWork(store: store, card: card) { problem = $0 }
             .padding(.top, Space.m)
             .padding(.leading, Space.lead + Space.m)
         }
     }
 
-    private func stop(_ runs: [RunSummary]) {
-        stopping = true
-        Task {
-            for run in runs {
-                if let why = await store.stop(run) { problem = why; break }
-            }
-            stopping = false
-        }
-    }
 }
 #endif

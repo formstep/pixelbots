@@ -91,7 +91,7 @@ precedence over earlier screen descriptions. The iPhone changes are separate fro
 - **One piece of work** is the same page from Chat, Projects, Bots or a link. Its second line links to its
   project and bot, and its project is marked in the sidebar. Back names the origin (including the lead's
   present name), and Back, ⌘[ or Escape returns to the same position and draft. Under way it has its name,
-  what was asked, and Now with the bot's last words and Stop. Finished, its result sentence is the title,
+  what was asked, and Now with the bot's last words and Stop. Stop first confirms the named work and lists every active run on that card by its bot, not merely the bot whose last words are shown. “Keep working” is the default and Escape's safe choice. If those runs change while the confirmation is open, replace it with the new list before Stop is available again; an old callback cannot confirm the new scope. “Bots they asked for help stop too.” stands after the list: this sentence represents the question-started helpers that `run.cancel` also ends, whose identities the current app contract does not expose. It does not narrow or redefine backend cancellation, and Stop remains available without a new protocol. Finished, its result sentence is the title,
   followed by pictures, What was tried and What was asked. The unfinished layout is `iphone-work.png` in
   the column of `mac-work-finished.png` (operator, #327). The card chat, inspector and facts are gone.
 - **Settings** keeps the existing controls and groups Knowledge, services and keys, phones and other Macs,
@@ -179,6 +179,8 @@ first; one is shown at a time with “2 of 3”, Previous question, Next questio
 canonical head, warnings, literal box, facts and notes stay together. A bot's reason stays in the box in
 quotation marks. A long ask scrolls inside its panel; long choices or a growing answer may scroll too,
 never crowding out the last readable line of what they cover. Answers remain off until its exact contents have been seen to the end and its arrival rest has ended.
+Question and answers share one scrolling panel, including at the 760-point minimum window width; answers never occupy a separate pinned scroll. Every ask follows who and what → complete question/change → what a yes covers → answers → details (such as when it was asked). Approval-relevant facts, changes and tool input schemas stay before answers, never in optional details. This Mac shows the actual complete content it has; incomplete or unavailable changes or tool definitions explain what is missing and offer no approval, kept rule or proposal edit. A truncation notice, an input-argument-name list or “Your Mac shows them” is not read proof. If the current contract cannot supply the complete content, approval stays unavailable rather than substituting a file read or a placeholder.
+
 A changed ask loses its read proof immediately, says “This ask changed. Read it again.” and rests again.
 Unknown or incomplete content never gains an answer by moving into the prompt.
 

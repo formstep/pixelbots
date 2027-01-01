@@ -237,13 +237,12 @@ import Testing
         #expect(link.answers.isEmpty)
     }
 
-    @Test func longChoicesStillLeaveTheirFieldReachableInAShort402WidePanel() async throws {
+    @Test func longChoicesLeaveTheirFieldReachableInOneMacScroll() async throws {
         let question = try Asks.text(["kind": "question", "about": "which", "question": "Which?",
             "choices": (1...4).map { "\($0) " + String(repeating: "Ｗ", count: 80) }])
-        let setting = Setting(name: "short", screen: CGSize(width: 402, height: 600), foot: 0, head: 0)
+        let setting = Setting(name: "short", screen: CGSize(width: 760, height: 600), foot: 0, head: 0)
         let (stage, _, _, _) = try await stage(question, setting: setting)
         try await stage.scroll(listAt: 1)
-        try await stage.scroll(listAt: 2)
         let field = try #require(try await stage.heard().first { $0.role == "AXTextField" })
         #expect(field.frame.minY >= 0 && field.frame.maxY <= setting.screen.height)
         #expect(try await button("Later", in: stage).frame.minY >= 0)

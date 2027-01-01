@@ -817,13 +817,15 @@ chat or a run. The same parts in both, in this order, `space-l` apart, in one sc
    `good` with "+". Inside the box, `in` and `reason` are facts (`.facts`), and so are `conflicts`,
    the files in conflict, and `printed`, what a check printed, in Footnote monospaced.
 4. **Facts** (`.facts`): the Mac's names in muted, the values in `text`, Subheadline,
-   `space-xs` apart, two columns. One column at the accessibility sizes. `asked`, when it came, is the
-   last. The card isn't among them: the line under the head has it. A name stands on the baseline of its
+   `space-xs` apart, two columns. One column at the accessibility sizes. `asked`, when it came, is a
+   detail after the answers. The card isn't among them: the line under the head has it. A name stands on the baseline of its
    value's first line, also where the value is monospaced and smaller. After the facts come the Mac's
    notes, when there are any, each a line of its own in Subheadline `text`: "`main` has moved on by 4
    commits. They're merged with it first."
-5. **Answers** (`.answers`): see below.
-6. **Under the answers** (`.under-answers`): Footnote, muted. A refusal is Subheadline in `text`
+5. **Scope**, in Subheadline `text`, before every answer in both apps, never in an optional detail or an answer footer. The complete question, change and tool definitions come first; a notice that they are missing cannot enable acceptance. On this Mac say why approval is unavailable instead of saying another Mac shows the content. Both apps share one scroll through the complete question and scope to its answers.
+6. **Answers** (`.answers`): see below.
+7. **Details**, including `asked`, after the answers.
+8. **Under the answers** (`.under-answers`): Footnote, muted. A refusal is Subheadline in `text`
    after `crack` in `bad-soft` (`.refused`).
 
 **The answers, by what the ask is:**
@@ -968,6 +970,8 @@ marked. Under way: what was asked, then Now with the bot's last words and Stop. 
 pictures, What was tried, What was asked. A comparison picture opens the shared large viewer, Before or After
 above it; arrows change it, Escape or a click beside it closes it without leaving the page or question.
 A click on a project's Done thumbnail opens the work instead.
+
+The work-page Stop uses the system's confirmation dialog: the named work, every active run on the card by its bot, then “Bots they asked for help stop too.” “Keep working” is the default and Escape's safe choice. When the list changes, dismiss the stale dialog and show the new list before Stop is available again. It preserves `run.cancel`'s helper cancellation, not a new scope.
 
 **A bot's face** is 32 wide in a row and 16 in a line of words, so its pixels are whole points and it's as large on
 every screen. In a row it has `space-s` to the ground's edge all round and `space-m` to the words: sidebar and work

@@ -558,6 +558,8 @@ func workWithNowhereToGoTakesNoYes(comesIn: String, says: String) throws {
                 Fact("entry", "env = []", .theirs), Fact("changed", says, .theirs),
                 Fact("new", says, .theirs),
             ]),
+            .title("send · input schema"), .exact("{}"),
+            .title("send · input schema"), .exact("{}"),
         ])
     #expect(asked.warnings.first?.hasPrefix("What each tool says it does is the server's") == true)
     #expect(asked.notes.count == 2)
@@ -661,7 +663,8 @@ func aPlanIsAnsweredOnTheMac(kind: String) throws {
     #expect(its.facts == [Fact("asked", "02:31")])
     #expect(its.notes.joined().contains("goes to Claude"))
     #expect(its.answers == nil && its.onMac?.head == "Answer this on your Mac")
-    #expect(Answering(info).under.joined().contains("later projects too"))
+    #expect(its.notes.joined().contains("later projects too"))
+    #expect(!Answering(info).under.joined().contains("later projects too"))
 }
 
 @Test func whatTheAppDoesntKnowIsNeverGuessedAt() throws {

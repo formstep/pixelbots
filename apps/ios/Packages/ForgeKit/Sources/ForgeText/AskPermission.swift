@@ -61,10 +61,11 @@ extension AskPage {
                 }
             }
             facts.append(Fact("as", who))
+            facts.append(Fact("covers", "this one card"))
         case .comment(let comment):
             box = Self.words(comment.text)
             add(reason)
-            facts = [Fact("as", who)]
+            facts = [Fact("as", who), Fact("covers", "this one comment")]
         case .move(let move): ask(move, reason, who)
         case .edit(let edit): ask(edit, reason, who)
         case .tool(let tool):
@@ -122,6 +123,7 @@ extension AskPage {
             facts.append(Fact("starts", "nothing: no bot is assigned to it"))
         }
         facts.append(Fact("as", who))
+        facts.append(Fact("covers", "this one move"))
     }
 
     private mutating func ask(_ edit: Ask.Edit, _ reason: Fact?, _ who: String) {
@@ -141,6 +143,7 @@ extension AskPage {
         facts = [Fact("on", "the \(inALine(edit.project)) board")]
         if let text = edit.description { facts.append(Fact("text", text.ofADescription)) }
         facts.append(Fact("as", who))
+        facts.append(Fact("covers", "this one edit"))
     }
 
     // MARK: Its parts

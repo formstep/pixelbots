@@ -21,8 +21,6 @@ struct ReadQuestion: View {
     @Environment(\.measures) private var measures
     @Environment(\.isDesk) private var isDesk
 
-    private var answersRoom: CGFloat { min(answersHeight, max(0, room - measures.line - Space.l)) }
-
     private var answerer: Giving {
         var giving = isDesk && store.isHere ? Giving() : Giving(info, in: store)
         let changed = giving.wordsChanged
@@ -55,15 +53,9 @@ struct ReadQuestion: View {
 
     var body: some View {
         let giving = answerer
-        let page = AskPage(info, store.place(of: info), store.leader, seen.moment, doneOnPhone: !isDesk)
-            .on(giving.way).withQuotedReasons
-        Group {
-            if isDesk {
-                desk(page, giving)
-            } else {
-                phone(page, giving)
-            }
-        }
+        let shown = AskPage(info, store.place(of: info), store.leader, seen.moment, doneOnPhone: !isDesk)
+        let page = (isDesk && store.isHere ? shown.onThisMac(info) : shown.on(giving.way)).withQuotedReasons
+        panel(page, giving)
         .task {
             reading.begin(info)
             if isAtEnd { reading.sawEnd(of: info) }
@@ -76,9 +68,9 @@ struct ReadQuestion: View {
         }
     }
 
-    /// On the phone the entire question and its answers share one scroll.
-    /// The end of the content cannot disappear above pinned answers.
-    private func phone(_ page: AskPage, _ giving: Giving) -> some View {
+    /// In both apps the complete question, scope and answers share one
+    /// scroll. A choice can never crowd the question out of its viewport.
+    private func panel(_ page: AskPage, _ giving: Giving) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
                 content(page, giving)
@@ -99,38 +91,6 @@ struct ReadQuestion: View {
         }
         .frame(height: min(contentHeight + Space.l + answersHeight, max(0, room)))
         .scrollBounceBehavior(.basedOnSize)
-    }
-
-    /// Preserve the Mac's existing layout; its counterpart is reviewed by
-    /// the owner of the shared question panel.
-    private func desk(_ page: AskPage, _ giving: Giving) -> some View {
-        VStack(alignment: .leading, spacing: Space.l) {
-            ScrollView {
-                content(page, giving)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
-            }
-            .frame(height: min(contentHeight, max(0, room - answersRoom - Space.l)))
-            .scrollBounceBehavior(.basedOnSize)
-            .onScrollGeometryChange(for: QuestionEdge.self) { edge($0) } action: { old, now in
-                if old.height != now.height { reading.needsNewEnd(of: info) }
-                isAtEnd = now.isAtEnd
-                if now.isAtEnd { reading.sawEnd(of: info) }
-            }
-            ScrollView {
-                replies(page, giving)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { answersHeight = $0 }
-            }
-            .frame(height: answersRoom)
-            .scrollBounceBehavior(.basedOnSize)
-        }
-    }
-
-    private func edge(_ geometry: ScrollGeometry) -> QuestionEdge {
-        QuestionEdge(
-            height: geometry.contentSize.height,
-            isAtEnd: geometry.containerSize.height > Space.hair && geometry.contentSize.height > Space.hair
-                && geometry.contentOffset.y + geometry.containerSize.height
-                    >= geometry.contentSize.height + geometry.contentInsets.bottom - Space.hair)
     }
 
     private func content(_ page: AskPage, _ giving: Giving) -> some View {
@@ -170,6 +130,7 @@ struct ReadQuestion: View {
             #else
                 phoneReplies(page, giving, canAnswerNow)
             #endif
+            AskDetails(page: page)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
