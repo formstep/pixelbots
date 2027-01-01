@@ -4,7 +4,7 @@ Pixelbots runs a team of AI bots on your Mac. Ask the lead to compare reports,
 check a guide or build a feature. Follow several projects in one chat and
 review changes in Git.
 
-[Website](https://pixelbots.dev/) · [User guide](docs/guide/README.md) · [Why Git?](PRODUCT.md#why-git) · [Contributing](AGENTS.md)
+[Website](https://pixelbots.dev/) · [User guide](docs/guide/README.md) · [Why Git?](PRODUCT.md#why-git) · [Contributing](CONTRIBUTING.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mac-project-dark.png">

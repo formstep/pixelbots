@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security issue privately
+    url: https://github.com/formstep/pixelbots/security/advisories/new
+    about: Use a private report for suspected vulnerabilities.
+  - name: Read the user guide
+    url: https://github.com/formstep/pixelbots/tree/main/docs/guide
+    about: Find setup, pairing and troubleshooting instructions.

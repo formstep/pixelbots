@@ -1,0 +1,14 @@
+name: Feature request
+description: Suggest a change that would help you use Pixelbots.
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Give a concrete example without private project details.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would make that easier?

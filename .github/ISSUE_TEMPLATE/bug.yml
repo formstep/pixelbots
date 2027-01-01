@@ -1,0 +1,27 @@
+name: Bug report
+description: Describe something that went wrong in Pixelbots.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove private information, credentials and pairing codes. [Report security issues privately](https://github.com/formstep/pixelbots/security/advisories/new).
+  - type: input
+    id: environment
+    attributes:
+      label: Where did this happen?
+      description: Include the app, operating system and Pixelbots commit if known.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Use the demo or sample data where possible.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What did you expect, and what happened instead?
+    validations:
+      required: true
