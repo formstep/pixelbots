@@ -88,7 +88,7 @@ and see what the team is working on. [Set up the relay and pair your phone](docs
 
 ## Choosing a model
 
-Send a command in Mac or iPhone chat, or quote it in Terminal as `forge say ':model'`.
+Use Chat on the Mac running the factory, or quote the command in Terminal as `forge say ':model'`.
 
 | Chat message | Effect |
 | --- | --- |
