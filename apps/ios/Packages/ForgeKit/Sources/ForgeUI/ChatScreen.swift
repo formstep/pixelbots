@@ -552,6 +552,14 @@ struct ChatScreen: View {
                        store.boards.value?.contains(where: { $0.numbers.contains(number) }) == true {
                         Button { revise(.message(message.seq, card: number)) } label: {
                             Text("Change instruction").type(.footnote)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, Space.m)
+                                .padding(.vertical, Space.s)
+                                .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: Corner.bubble)
+                                        .strokeBorder(Paint.fieldEdge, lineWidth: Space.hair)
+                                }
                                 .frame(minHeight: Space.tap)
                                 .contentShape(.rect)
                         }
@@ -561,6 +569,7 @@ struct ChatScreen: View {
                     }
                     Text(verbatim: seen.moment.clock(message.tsMs))
                         .type(.footnote)
+                        .fixedSize()
                         .foregroundStyle(Paint.muted)
                         .accessibilityHidden(true) // The bubble already says when.
                 }

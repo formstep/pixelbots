@@ -46,6 +46,8 @@ import Testing
             try await stage.settle()
         }
         let change = try #require(try await stage.heard().first { $0.label == "Change decision" })
+        #expect(change.frame.height >= Space.tap)
+        #expect(change.frame.width <= setting.screen.width)
         change.press()
         try await stage.settle()
         #expect(chat.draft == ChatRevision.answer(52).beginning)

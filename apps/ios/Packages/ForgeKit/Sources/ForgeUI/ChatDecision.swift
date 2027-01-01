@@ -81,35 +81,56 @@ struct ChatDecision: View {
     var time: String?
     let revise: (ChatRevision) -> Void
 
+    @Environment(\.dynamicTypeSize) private var size
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
+        VStack(alignment: .leading, spacing: Space.m) {
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: Space.s) { heading }
-                VStack(alignment: .leading, spacing: Space.xs) { heading }
+                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                    title
+                    Spacer(minLength: 0)
+                    timestamp
+                }
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    title
+                    timestamp
+                }
             }
-            if let question { ForgeLine(words: question) }
-            Text(verbatim: flowing(words)).type(.subheadline).foregroundStyle(Paint.text)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: Space.xs) {
+                if let question { ForgeLine(words: question) }
+                Text(verbatim: flowing(words))
+                    .type(.headline)
+                    .foregroundStyle(Paint.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
             Button { revise(.answer(id)) } label: {
-                Text("Change decision").type(.subheadlineSemibold)
+                Text("Change decision")
+                    .type(.subheadlineSemibold)
+                    .foregroundStyle(Paint.onAccent)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, Space.l)
+                    .padding(.vertical, Space.s)
                     .frame(minHeight: Space.tap)
+                    .background(Paint.accentFill, in: .rect(cornerRadius: size.isAccessibilitySize ? Corner.field : Space.tap / 2))
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(Paint.markLink)
+            .lighterWhenOver(.onAccent)
             .accessibilityHint("Draft a new instruction. Past actions and permissions stay the same.")
-            .hovered()
         }
-        .padding(.horizontal, Space.l)
-        .padding(.top, Space.m)
-        .padding(.bottom, Space.xs)
+        .padding(Space.l)
         .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))
         .overlay { RoundedRectangle(cornerRadius: Corner.bubble).strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
     }
 
-    @ViewBuilder private var heading: some View {
-        Text("Decision").type(.subheadlineSemibold).accessibilityAddTraits(.isHeader)
-            .foregroundStyle(Paint.text)
+    private var title: some View {
+        Text("Decision").type(.subheadlineSemibold).foregroundStyle(Paint.muted)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private var timestamp: some View {
         if let time { Text(verbatim: time).type(.footnote).foregroundStyle(Paint.muted) }
     }
 }

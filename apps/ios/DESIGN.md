@@ -724,8 +724,9 @@ anchored at the bottom.
 | A picture not kept | `.picture.gone` | `image` and "no longer kept" on `raised` |
 | To the newest | `.to-newest` | A round glass button, in the Mac app over a solid `raised` circle, with `arrow-down` in `text`, `tap` wide and high, centered, `space-m` over the prompt, only when you've scrolled up. Prose and table cells never show through its symbol |
 
-- **Decision** shows the question when known, your answer and a Change decision
-  button. The button prepares another message in the prompt. Only Send delivers it.
+- **Decision** uses a muted heading and time with the question when known. Give the answer
+  Headline weight. Change decision is a filled button in `accent-fill` with `on-accent` text,
+  at least 44 points high. At accessibility sizes allow wrapping inside rounded corners. The button prepares another message in the prompt. Only Send delivers it.
 - A card's original request stands without a bubble. On work without a result, use a compact
   state and number above a Headline title and place the latest update above the request.
 
