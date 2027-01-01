@@ -427,7 +427,10 @@ private struct DeskWaits: View {
 extension View {
     /// The sidebar controls and the page title share a center line.
     func deskHeaderRow() -> some View {
-        frame(height: Desk.head).padding(.vertical, Space.s)
+        accessibilityElement(children: .contain)
+            .frame(height: Desk.head)
+            .padding(.top, Space.l)
+            .padding(.bottom, Space.s)
     }
 
     /// A phone's screen in the window: no wider than is easy to read, on the
@@ -557,7 +560,7 @@ private struct DeskHead<Beside: View>: View {
             beside
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, Space.l)
+        .padding(.horizontal, Space.xxl)
         .deskHeaderRow()
     }
 }

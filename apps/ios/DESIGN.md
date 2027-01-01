@@ -988,7 +988,8 @@ along. Above Chat's prompt, in muted Subheadline, “With export.md · Version 3
 (“Remove file” for VoiceOver). Keep the recipient preview. Only the file’s number goes with the message.
 × leaves it out of this message alone. No selected lines or context from Knowledge, and no file from another factory.
 
-**The page.** The header and the sidebar toggle share a `Desk.head` row (34) with `space-s` above and below.
+**The page.** The header and the sidebar toggle share a `Desk.head` row (34) with `space-l` above and `space-s` below.
+Inset the page header `space-2xl` from both sides so Back clears the divider.
 The toggle, Back and page actions share a horizontal stack even with the sidebar hidden. Large project, team,
 pixelbot and work headings start `space-l` below the header. Back names the origin (“‹ lead”, using its present name,
 “‹ shop”). Back, Escape and ⌘[ return to the same position and draft. A project's, a bot's and a work page have

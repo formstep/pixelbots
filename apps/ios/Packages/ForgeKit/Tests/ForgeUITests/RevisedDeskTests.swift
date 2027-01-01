@@ -83,16 +83,40 @@ import Testing
             let heard = try await stage.heard()
             let heading = try #require(heard.first { $0.role == "AXHeading" && $0.label == title })
             let toggle = try #require(heard.first { $0.label == "Show or hide the sidebar" })
-            #expect(heading.frame.height == Desk.head + 2 * Space.s)
+            #expect(abs(heading.frame.midY - (Space.l + Desk.head / 2)) <= 1)
             #expect(abs(heading.frame.midY - toggle.frame.midY) <= 1)
             toggle.press()
             let hidden = try await stage.heard()
             let moved = try #require(hidden.first { $0.role == "AXHeading" && $0.label == title })
             let show = try #require(hidden.first { $0.label == "Show or hide the sidebar" })
             #expect(moved.frame.midY == heading.frame.midY)
-            #expect(show.frame.minY >= Space.s)
+            #expect(show.frame.minY >= Space.l)
             #expect(abs(show.frame.midY - moved.frame.midY) <= 1)
         }
+    }
+
+    @Test func theBackButtonSharesTheChatHeaderInset() async throws {
+        let (stage, _) = try await stage("project:shop")
+        let before = try await stage.heard()
+        try #require(before.first { $0.role == "AXButton" && $0.label.hasPrefix("Semicolons, not commas") }).press()
+        let shown = try await stage.heard()
+        let back = try #require(shown.first {
+            $0.role == "AXButton" && $0.label == "shop" && $0.frame.minY < Space.tap
+        })
+        let toggle = try #require(shown.first { $0.label == "Show or hide the sidebar" })
+        #expect(back.frame.minY >= Space.l)
+        #expect(back.frame.minX >= Desk.sidebar.ideal + Space.xxl)
+        #expect(abs(back.frame.midY - toggle.frame.midY) <= 1)
+        try stage.picture().keep("mac-back")
+        toggle.press()
+        let hidden = try await stage.heard()
+        let moved = try #require(hidden.first {
+            $0.role == "AXButton" && $0.label == "shop" && $0.frame.minY < Space.tap
+        })
+        let show = try #require(hidden.first { $0.label == "Show or hide the sidebar" })
+        #expect(moved.frame.midY == back.frame.midY)
+        #expect(moved.frame.minX >= show.frame.maxX + Space.s)
+        try stage.picture().keep("mac-back-hidden")
     }
 
     @Test func projectAndTeamHeadingsStartAtTheSameHeight() async throws {
