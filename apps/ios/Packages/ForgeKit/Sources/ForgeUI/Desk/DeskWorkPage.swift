@@ -23,13 +23,13 @@ struct DeskWorkPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if result?.tainted == true { DeskOutside().padding(.bottom, Space.l) }
             DeskPageHead(title: result?.words ?? card.title) {
                 DeskWorkMetadata(session: session, store: store, card: card, result: result)
             }
             if let warning = detail.titleWarning { WarningLine(words: warning) }
             if card.isDone {
                 if let result {
-                    if result.tainted { DeskOutside() }
                     if result.has(.after) {
                         DeskResultPictures(
                             store: store, result: result,

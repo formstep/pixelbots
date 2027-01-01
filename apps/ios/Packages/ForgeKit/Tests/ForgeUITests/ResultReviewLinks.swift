@@ -4,46 +4,30 @@ import ForgeWire
 import Foundation
 import Synchronization
 
-/// A pre-50 Mac project reply: pending previews were included in its total.
-/// This deliberately mixed page keeps the UI's acceptance guard testable.
-final class MixedResultPageLink: DeskLink {
-    private let demo = DemoLink()
-    var states: AsyncStream<LinkState> { demo.states }
-    var notes: AsyncStream<Note> { demo.notes }
-    func connect() { demo.connect() }
-    func close() { demo.close() }
+/// Accepted results, each from a run that had read something from outside, or
+/// none of them.
+final class OutsideResultsLink: DeskLink {
+    private let finished = FinishedDeskLink()
+    private let isOutside: Bool
+    var states: AsyncStream<LinkState> { finished.states }
+    var notes: AsyncStream<Note> { finished.notes }
+    init(isOutside: Bool) { self.isOutside = isOutside }
+    func connect() { finished.connect() }
+    func close() { finished.close() }
 
     func call(_ method: ForgeWire.Method, _ params: Data) async throws -> Data {
-        if method == .resultList, try Wire.decode(ResultsParams.self, from: params).project != nil {
-            let bytes = try await demo.call(method, Wire.encode(ResultsParams(factory: "acme", limit: 200)))
-            let rows = try JSONSerialization.jsonObject(with: bytes) as! [[String: Any]]
-            let pending = rows.first { $0["card"] as? Int == 80 }!
-            let finished = rows.first { $0["card"] as? Int == 97 }!
-            let accepted = (101...104).map { number in
-                var row = finished
-                row["card"] = number
-                return row
-            }
-            return try JSONSerialization.data(withJSONObject: ["results": [pending] + accepted, "total": 5])
+        let bytes = try await finished.call(method, params)
+        guard method == .resultList else { return bytes }
+        let marked = { (rows: Any?) in
+            (rows as? [[String: Any]] ?? []).map { $0.merging(["tainted": self.isOutside]) { $1 } }
         }
-        let bytes = try await demo.call(method, params)
-        if method == .boardShow {
-            var board = try JSONSerialization.jsonObject(with: bytes) as! [String: Any]
-            let cards = board["cards"] as! [[String: Any]]
-            guard let done = cards.first(where: { $0["number"] as? Int == 97 }) else { return bytes }
-            board["cards"] = cards + (101...104).map { number in
-                var card = done
-                card["number"] = number
-                card["column"] = "done"
-                card["standing"] = NSNull()
-                return card
-            }
-            return try JSONSerialization.data(withJSONObject: board)
-        }
-        return bytes
+        let given = try JSONSerialization.jsonObject(with: bytes)
+        guard var page = given as? [String: Any] else { return try JSONSerialization.data(withJSONObject: marked(given)) }
+        page["results"] = marked(page["results"])
+        return try JSONSerialization.data(withJSONObject: page)
     }
 
-    func call(_ method: DeskMethod, _ params: Data) async throws -> Data { try await demo.call(method, params) }
+    func call(_ method: DeskMethod, _ params: Data) async throws -> Data { try await finished.call(method, params) }
 }
 
 /// Only a real approval.resolve once changes the board to accepted work.

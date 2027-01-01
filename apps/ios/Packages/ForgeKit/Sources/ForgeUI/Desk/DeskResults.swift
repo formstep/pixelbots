@@ -21,8 +21,7 @@ struct DeskResults: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.xxxl) {
                 DeskLoaded(results) { store.retry(pages.needs(project)) } content: { _ in
-                    let done = Set((store[board: project].value?.cards ?? []).filter { $0.isDone && !$0.waitsForYou }.map(\.number))
-                    let finished = pages.results(project, in: store).filter { done.contains($0.card) }
+                    let finished = pages.results(project, in: store)
                     if finished.isEmpty {
                         EmptyLine("When a bot finishes something you can see, it shows you here how it was and how it is.")
                     }
@@ -54,7 +53,7 @@ struct DeskResults: View {
                 }
             }
         }
-        .modifier(KeptUp(store: store, needs: pages.needs(project).union([.board(project: project)])))
+        .modifier(KeptUp(store: store, needs: pages.needs(project)))
     }
 }
 
@@ -68,6 +67,7 @@ private struct ResultView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
+            if result.tainted { DeskOutside() }
             Button { whereabouts.push(.card(result.card)) } label: {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(verbatim: inALine(result.words)).type(.title2).foregroundStyle(Paint.text)
@@ -79,7 +79,6 @@ private struct ResultView: View {
             }
             .buttonStyle(.plain)
             .hovered()
-            if result.tainted { DeskOutside() }
             if result.has(.after) { DeskResultPictures(store: store, result: result) }
         }
     }
@@ -91,7 +90,6 @@ private struct ResultShown: View {
     let result: ResultInfo
 
     var body: some View {
-        if result.tainted { DeskOutside() }
         if result.has(.after) { DeskResultPictures(store: store, result: result) }
         if !result.tried.isEmpty {
             Tried(bot: inALine(result.bot), tried: result.tried)
@@ -111,6 +109,7 @@ struct DeskAskedResult: View {
         let result = store.shelf.results.value?.first { $0.card == done.card }
         VStack(alignment: .leading, spacing: Space.l) {
             if let result {
+                if result.tainted { DeskOutside() }
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(verbatim: "What \(inALine(result.bot)) shows you")
                         .type(.subheadline)

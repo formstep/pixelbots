@@ -18,18 +18,18 @@ struct DeskProjectDone: View {
             ForEach(results.prefix(Desk.few), id: \.card) { result in
                 Button { whereabouts.push(.card(result.card)) } label: {
                     VStack(alignment: .leading, spacing: Space.xs) {
+                        if result.tainted {
+                            Text("from outside").type(.footnote).foregroundStyle(Paint.muted)
+                        }
                         if result.has(.after) { DeskResultThumbnail(store: store, result: result) }
                         Text(verbatim: flowing(result.words)).type(.body).foregroundStyle(Paint.text)
                             .multilineTextAlignment(.leading)
                         Text(verbatim: moment.relativeDay(result.atMs)).type(.footnote).foregroundStyle(Paint.muted)
-                        if result.tainted {
-                            Text("from outside").type(.footnote).foregroundStyle(Paint.muted)
-                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain).hovered()
-                .accessibilityLabel(Text(verbatim: "\(flowing(result.words)), \(moment.relativeDay(result.atMs))"))
+                .accessibilityLabel(Text(verbatim: "\(result.tainted ? "from outside, " : "")\(flowing(result.words)), \(moment.relativeDay(result.atMs))"))
             }
         }
     }

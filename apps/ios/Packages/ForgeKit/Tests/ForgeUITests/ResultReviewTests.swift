@@ -30,14 +30,57 @@ import Testing
         #expect(heights[1] > heights[0] + Space.l, "the warning is drawn, not only spoken")
     }
 
-    @Test func aLegacyMixedPageCannotPutPendingWorkInDoneOrItsCount() async throws {
-        let demo = try await Demo(link: MixedResultPageLink())
-        let stage = try await Stage(DeskView(session: demo.session, opening: "project:shop"), of: demo.session, window)
-        try await until { demo.store.shelf[results: "shop", before: nil].isSettled && demo.store[board: "shop"].isSettled }
+    /// On every page of the Mac: you know it before you read what it says.
+    @Test(arguments: ["done:shop", "card:80"], [false, true])
+    func outsideWarningsStandAboveAResultsWords(_ place: String, _ isOutside: Bool) async throws {
+        let demo = try await Demo(link: OutsideResultsLink(isOutside: isOutside))
+        let stage = try await Stage(DeskView(session: demo.session, opening: place), of: demo.session, window)
+        await demo.store.settled()
         try await stage.settle()
+        try expectWarning(isOutside, in: try await stage.heard())
+    }
+
+    @Test(arguments: [false, true])
+    func aQuestionsResultWarnsBeforeItsWords(_ isOutside: Bool) async throws {
+        let demo = try await Demo(link: OutsideResultsLink(isOutside: isOutside))
+        demo.store.show([.results])
+        await demo.store.settled()
+        let done = try Wire.decode(Ask.Done.self, from: Data(#"{"card": 80, "title": "Refund a part of an order", "starts": []}"#.utf8))
+        let stage = try await Stage(DeskAskedResult(store: demo.store, done: done, run: nil), of: demo.session, window)
+        try expectWarning(isOutside, in: try await stage.heard())
+    }
+
+    private func expectWarning(_ isOutside: Bool, in heard: [Stage.Heard]) throws {
+        let words = try #require(heard.first { $0.label.contains("You can now refund single things") })
+        let warning = heard.first { $0.label.contains("Check it before you rely on it") }
+        #expect((warning != nil) == isOutside)
+        if let warning { #expect(warning.frame.maxY <= words.frame.minY) }
+    }
+
+    @Test(arguments: [false, true])
+    func aProjectsDoneSaysFromOutsideFirst(_ isOutside: Bool) async throws {
+        let demo = try await Demo(link: OutsideResultsLink(isOutside: isOutside))
+        let stage = try await Stage(DeskView(session: demo.session, opening: "project:shop"), of: demo.session, window)
+        await demo.store.settled()
+        try await stage.settle()
+        let result = try #require(try await stage.heard().first {
+            $0.role == "AXButton" && $0.label.contains("You can now refund single things")
+        })
+        #expect(result.label.hasPrefix("from outside, ") == isOutside)
+    }
+
+    /// The list of a project has accepted work alone, and its count with it;
+    /// the one of the whole factory also has what waits for your yes.
+    @Test func workThatWaitsForYourYesIsNotInDoneOrItsCount() async throws {
+        let demo = try await Demo()
+        let stage = try await Stage(DeskView(session: demo.session, opening: "project:shop"), of: demo.session, window)
+        demo.store.show([.results])
+        await demo.store.settled()
+        try await stage.settle()
+        #expect(demo.store.shelf.results.value?.contains { $0.card == 80 } == true)
         let heard = try await stage.heard()
-        #expect(heard.contains { $0.label == "Done, all 4" })
-        #expect(!heard.contains { $0.label == "Done, all 5" || $0.label.contains("You can now refund single things") })
+        #expect(heard.contains { $0.label == "Done, all 1" })
+        #expect(!heard.contains { $0.label.contains("You can now refund single things") })
     }
 
     @Test(arguments: [true, false])

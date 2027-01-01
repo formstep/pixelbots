@@ -92,12 +92,15 @@ import Testing
     }
 
     @Test func resultsOmitUnacceptedWork() async throws {
-        let demo = try await Demo(link: MixedResultPageLink())
+        let demo = try await Demo()
         let stage = try await Stage(DeskView(session: demo.session, opening: "done:shop"), of: demo.session, window)
-        try await until { demo.store.shelf[results: "shop", before: nil].isSettled && demo.store[board: "shop"].isSettled }
-        #expect(demo.store.shelf[results: "shop", before: nil].value?.results.contains { $0.card == 80 } == true)
+        demo.store.show([.results])
+        await demo.store.settled()
         try await stage.settle()
-        #expect(try await !stage.heard().contains { $0.label.contains("You can now refund single things") })
+        #expect(demo.store.shelf.results.value?.contains { $0.card == 80 } == true)
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label.contains("Everybody who leaves an address") })
+        #expect(!heard.contains { $0.label.contains("You can now refund single things") })
     }
 
     @Test func twoComparisonsFitAndEachPictureIs332Wide() async throws {
