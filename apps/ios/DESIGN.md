@@ -1043,8 +1043,9 @@ on, so that it's told from one that's off at a glance. Fields stand on the promp
 **Sheets** are 560 wide with their name at the top and what ends them at the bottom right. A window with no factory
 yet asks one thing in a column of 420, in `title2`.
 
-**The sidebar** is the Mac's own material, made darker, with the grey shade from its top to its foot, `Desk.sidebar`
-(240 ideal). Chat (⌘1) stays above the scrolling Projects and Bots lists. It opens the factory’s chat
+**The sidebar** uses the Mac’s sidebar material behind the window, with a 32% canvas tint and a
+neutral shade fading from 13% to 5%. Use solid `panel` for Reduce Transparency or Increase Contrast.
+The ideal `Desk.sidebar` width is 240. Chat (⌘1) stays above the scrolling Projects and Bots lists. It opens the factory’s chat
 and carries the waiting count. Each project shows its board icon in the iPhone hue, a blue dot when it needs you and its last-used time.
 Each pixelbot gets one named row, the lead first. The tooltip gives the current work or purpose.
 Quiet projects start folded and quiet pixelbots start expanded. Each list unfolds independently.

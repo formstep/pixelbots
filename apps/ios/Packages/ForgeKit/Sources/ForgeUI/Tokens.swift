@@ -278,8 +278,8 @@ enum Desk {
     static let divide: CGFloat = 2
     /// How much of the shade there is from the sidebar's top to its foot,
     /// and how much of the canvas is under it.
-    static let shades: [Double] = [0.17, 0.05]
-    static let held: Double = 0.7
+    static let shades: [Double] = [0.13, 0.05]
+    static let held: Double = 0.32
     /// What stands before a sidebar's row, and how round it is.
     static let tile: CGFloat = 22
     static let tileCorner: CGFloat = 6

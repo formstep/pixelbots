@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import ForgeStore
 import ForgeText
 import ForgeWire
@@ -170,14 +171,42 @@ struct DeskTile<Content: View>: View {
     }
 }
 
-private struct DeskSide: View {
+struct DeskSide: View {
+    @Environment(\.accessibilityReduceTransparency) private var isSolid
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
+
     var body: some View {
-        Rectangle().fill(.ultraThinMaterial).overlay {
-            Paint.canvas.color(scheme).opacity(Desk.held)
-            LinearGradient(colors: Desk.shades.map { Paint.shade.color(scheme).opacity($0) }, startPoint: .top, endPoint: .bottom)
-        }.ignoresSafeArea()
+        Group {
+            if isSolid || contrast == .increased {
+                Rectangle().fill(Paint.panel)
+            } else {
+                SidebarGlass()
+                    .overlay(Paint.canvas.color(scheme).opacity(Desk.held))
+                    .overlay {
+                        LinearGradient(
+                            colors: Desk.shades.map { Paint.shade.color(scheme).opacity($0) },
+                            startPoint: .top, endPoint: .bottom)
+                    }
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
+}
+
+/// Ask the window server to diffuse the desktop behind this column only.
+private struct SidebarGlass: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let effect = NSVisualEffectView()
+        effect.material = .sidebar
+        effect.blendingMode = .behindWindow
+        effect.state = .followsWindowActiveState
+        return effect
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
 
 private struct DeskKeptUp: ViewModifier {
