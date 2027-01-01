@@ -55,6 +55,62 @@ import Testing
         }
     }
 
+    @Test func theBotsTabKeepsWholeChoicesBelowItsHead() async throws {
+        let demo = try await Demo()
+        for setting in [Setting.dark, .light] {
+            let at = Whereabouts()
+            at.tap(.bots)
+            do {
+                let stage = try await Stage(FirstScreen(session: demo.session, tab: .bots), of: demo.session, setting, at)
+                for selected in [false, true] {
+                    let heard = try await stage.heard()
+                    let choices = heard.filter {
+                        $0.role == "AXButton" && ($0.label.hasPrefix("backend-developer,") || $0.label.hasPrefix("mobile,"))
+                    }
+                    #expect(choices.count == 2)
+                    for choice in choices {
+                        #expect(choice.frame.minY >= Stage.bar + Space.s)
+                        #expect(abs(choice.frame.height - Phone.botChoiceHeight) < 1)
+                    }
+                    try stage.picture().keep("review-whole-bots-\(selected ? "selected-" : "")\(setting.name)")
+                    if !selected {
+                        try #require(choices.first { $0.label.hasPrefix("backend-developer,") }).press()
+                        try await stage.settle()
+                    }
+                }
+            }
+            let linked = try await Stage(PhoneBots(session: demo.session, store: demo.store, bot: "designer"), of: demo.session, setting, at)
+            let face = try #require(try await linked.heard().first { $0.role == "AXButton" && $0.label.hasPrefix("designer,") })
+            #expect(face.isSelected)
+            #expect(face.frame.minY >= Stage.bar + Space.s)
+            #expect(face.frame.minX >= 0 && face.frame.maxX <= setting.screen.width)
+            try linked.picture().keep("review-whole-linked-bot-\(setting.name)")
+        }
+    }
+
+    @Test func workProjectWordsBeginAtThePageEdgeWithoutLosingTheirTapSquare() async throws {
+        for finished in [false, true] {
+            let demo = try await finished ? Demo(link: FinishedDeskLink()) : Demo()
+            let number = finished ? 80 : 83
+            demo.store.show([.results, .card(number)])
+            await demo.session.settled()
+            for setting in [Setting.dark, .light] {
+                let at = Whereabouts()
+                at.tap(.projects)
+                let stage = try await Stage(PhoneWork(session: demo.session, store: demo.store, number: number, tab: .projects), of: demo.session, setting, at, at: .card(number))
+                let project = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label == "shop" })
+                #expect(project.frame.width >= Space.tap && project.frame.height >= Space.tap)
+                #expect(abs(project.frame.minX - Phone.pageInset) < 1)
+                // Test the word itself, not merely its wider, invisible hit area.
+                let leading = CGRect(x: Phone.pageInset, y: project.frame.minY, width: Space.xs, height: project.frame.height)
+                #expect(try stage.picture().has(.text, in: leading, setting.scheme))
+                try stage.picture().keep("review-aligned-\(finished ? "finished" : "work")-\(setting.name)")
+                project.press()
+                #expect(at.open[.projects] == [.project("shop")])
+            }
+        }
+    }
+
     @Test func aQuestionRowNamesItsBotOnce() async throws {
         let demo = try await Demo()
         let stage = try await Stage(PhoneBots(session: demo.session, store: demo.store), of: demo.session)

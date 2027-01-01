@@ -37,12 +37,13 @@ struct PhoneBots: View {
                         }
                     }
                 }
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.never)
                 .onChange(of: selected, initial: true) { _, bot in
                     if let bot { strip.scrollTo(bot, anchor: .center) }
                 }
             }
             .frame(height: Phone.botChoiceHeight)
+            .padding(.top, Space.s)
             if let bot = store.bots.value?.first(where: { $0.id == selected }) {
                 Text(verbatim: briefOrWritten(bot.description))
                     .type(.body).foregroundStyle(Paint.text)

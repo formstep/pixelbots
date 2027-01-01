@@ -26,7 +26,7 @@ struct PhoneWorkHead: View {
             Opening(place: .project(project), spoken: inALine(project)) {
                 Text(verbatim: inALine(project)).underline()
                     .type(.subheadline).foregroundStyle(Paint.text)
-                    .frame(minWidth: Space.tap, minHeight: Space.tap)
+                    .frame(minWidth: Space.tap, minHeight: Space.tap, alignment: .leading)
                     .contentShape(.rect)
             }
         }
