@@ -90,7 +90,7 @@ extension AskPage {
             facts.append(Fact("covers", "this one \(isWrite ? "write" : "call")"))
         }
         if isWrite, file.write == nil {
-            warnings.append("Forge can't show what it changes: read the file before you answer.")
+            warnings.append("Pixelbots can't show what it changes: read the file before you answer.")
         }
     }
 
@@ -168,7 +168,7 @@ extension AskPage {
         switch actor {
         case .bot(let bot): inALine(bot)
         case .you: "you"
-        case .forge: "Forge"
+        case .forge: "Pixelbots"
         case .other(let word): inALine(word)
         case nil: "nobody"
         }

@@ -1,4 +1,4 @@
-//! What each `forge browser` command does to the page (spec §11).
+//! What each `pixelbots browser` command does to the page (spec §11).
 
 use super::cdp::CdpError;
 use super::{Browser, Done, Order, out_of_time, seen};
@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::fmt::Write as _;
 use std::time::Duration;
 
-/// The script that reads the page for `snapshot`, which the Forge extension runs in
+/// The script that reads the page for `snapshot`, which the Pixelbots extension runs in
 /// your Chrome too: a ref means the same in both. What's typed in a field is
 /// said here, as nobody but the bot types in the run's own browser.
 const SNAPSHOT: &str = concat!(
@@ -217,7 +217,7 @@ async fn reach(b: &Browser, element: ElementRef) -> Result<(f64, f64), Failed> {
     );
     let Some(at) = b.in_world(&script).await? else {
         return Err(Failed::Said(
-            "This page has no snapshot yet: run `forge browser snapshot` for its refs.".into(),
+            "This page has no snapshot yet: run `pixelbots browser snapshot` for its refs.".into(),
         ));
     };
     let middle = (at[0].as_f64(), at[1].as_f64());

@@ -16,11 +16,11 @@ use std::io::{self, BufRead, IsTerminal, Write};
 
 #[derive(Subcommand)]
 pub enum PhoneCommand {
-    /// Pair a phone: scan the code with the Forge app, and compare the
+    /// Pair a phone: scan the code with the Pixelbots app, and compare the
     /// digits it shows with the ones here. When the output isn't a
     /// terminal, only the code is printed there.
     Pair {
-        /// The address of your Forge Relay; the one your paired phones use
+        /// The address of your Pixelbots Relay; the one your paired phones use
         /// if you leave it out.
         #[arg(long)]
         relay: Option<String>,
@@ -30,7 +30,7 @@ pub enum PhoneCommand {
     /// Remove a phone for good: it's shut out at once, also while the relay
     /// can't be reached.
     Remove {
-        /// Its number in `forge phone list`.
+        /// Its number in `pixelbots phone list`.
         number: u32,
     },
     /// Whether phones may answer permission, budget, run start and gate
@@ -130,7 +130,7 @@ fn line(input: &mut impl BufRead) -> io::Result<String> {
 }
 
 /// What stands above a code that can be scanned.
-const SCAN: &str = "Scan this with the Forge app, or paste the line under it. Good for 2 minutes.";
+const SCAN: &str = "Scan this with the Pixelbots app, or paste the line below. Good for 2 minutes.";
 
 /// The code for a phone, in a terminal of `size` columns and rows (0 if it
 /// doesn't say); `None`: the output isn't one, and gets the code's line
@@ -158,7 +158,7 @@ fn page(code: &str, size: Option<(u16, u16)>) -> String {
             "For a QR code, run it again in a window of {wide_enough}×{high_enough} or more.\n\n"
         );
     }
-    format!("Paste this in the Forge app. Good for 2 minutes.\n\n{code}\n\n{hint}")
+    format!("Paste this in the Pixelbots app. Good for 2 minutes.\n\n{code}\n\n{hint}")
 }
 
 /// How many rows the page with `qr` takes in a terminal so many `columns`
@@ -240,7 +240,7 @@ mod tests {
         refused(call, why.with_data(needed))
     }
 
-    /// A forged with a phone that asks; it needs a pass, and has none kept.
+    /// A the background service with a phone that asks; it needs a pass, and has none kept.
     fn answers(call: &Request) -> String {
         match call.method.as_str() {
             method::PHONE_PAIR_START if call.params["pass"].is_null() => needs_pass(call),
@@ -311,10 +311,10 @@ mod tests {
         }
     }
 
-    /// Without a relay forged says so, and nobody is asked for anything.
+    /// Without a relay the background service says so, and nobody is asked for anything.
     #[tokio::test]
     async fn forgeds_refusal_is_said_and_ends_it() {
-        let no_relay = "no relay yet; name one with forge phone pair --relay <address>";
+        let no_relay = "no relay yet; name one with pixelbots phone pair --relay <address>";
         let refuses = move |call: &Request| refused(call, RpcError::new(code::CONFLICT, no_relay));
         let (client, forged) = start(refuses).await;
         let mut you = Scripted::who_says(Ok(true));
@@ -340,14 +340,17 @@ mod tests {
     fn whats_printed_fits_where_it_goes() {
         assert_eq!(page(CODE, None), format!("{CODE}\n"));
         let small = page(CODE, Some((20, 10)));
-        assert!(small.starts_with("Paste this in the Forge app."), "{small}");
+        assert!(
+            small.starts_with("Paste this in the Pixelbots app."),
+            "{small}"
+        );
         assert!(
             small.contains(&format!("\n\n{CODE}\n\nFor a QR")),
             "{small}"
         );
         let large = page(CODE, Some((80, 50)));
         assert!(large.starts_with(
-            "Scan this with the Forge app, or paste the line under it. Good for 2 minutes.\n\n"
+            "Scan this with the Pixelbots app, or paste the line below. Good for 2 minutes.\n\n"
         ));
         assert!(large.ends_with(&format!("\n\n{CODE}\n\n")), "{large}");
         assert!(large.contains('▀'), "{large}");
@@ -410,7 +413,7 @@ mod tests {
             assert_eq!(
                 small,
                 format!(
-                    "Paste this in the Forge app. Good for 2 minutes.\n\n{code}\n\n\
+                    "Paste this in the Pixelbots app. Good for 2 minutes.\n\n{code}\n\n\
                      For a QR code, run it again in a window of {columns}×{rows} or more.\n\n"
                 )
             );
@@ -442,7 +445,7 @@ mod tests {
         for size in [(0, 0), (80, 0), (0, 24)] {
             assert_eq!(
                 page(CODE, Some(size)),
-                format!("Paste this in the Forge app. Good for 2 minutes.\n\n{CODE}\n\n")
+                format!("Paste this in the Pixelbots app. Good for 2 minutes.\n\n{CODE}\n\n")
             );
         }
     }

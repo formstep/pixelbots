@@ -619,7 +619,8 @@ async fn a_check_that_doesnt_start_is_yours_to_mend() {
     };
     let says = "`cargo-tset --all` couldn't be started: there's no such program";
     assert_eq!(trouble.said, says);
-    let to_do = "Change it with `forge folder change app --check \"…\"`, or try again with `y`.";
+    let to_do =
+        "Change it with `pixelbots folder change app --check \"…\"`, or try again with `y`.";
     assert_eq!(trouble.to_do.as_deref(), Some(to_do));
     assert_eq!(runs(&shop.client).await.len(), 1);
     // Mended, and your next yes taken back: that reason isn't true any more.

@@ -17,7 +17,7 @@ public struct LeftRun: Hashable, Sendable {
         case .known(.interrupted):
             (what, words) = (
                 "was interrupted",
-                "Forge stopped while it worked. It can go on from the last thing it finished, or you give it up."
+                "Pixelbots stopped while it worked. It can go on from the last thing it finished, or you give it up."
             )
         case .known(.canGoOn):
             (what, words) = (

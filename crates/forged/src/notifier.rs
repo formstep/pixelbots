@@ -241,7 +241,7 @@ fn open_ask(conn: &Connection, event: &events::Event) -> Result<Option<Waits>, S
         };
         return Ok(Some(Waits {
             bot: ask.requested_by,
-            says: format!("#{} {ended}: done? Open Forge to answer.", card.card),
+            says: format!("#{} {ended}: done? Open Pixelbots to answer.", card.card),
         }));
     }
     let Some(run) = ask.run_id else {
@@ -260,7 +260,7 @@ fn open_ask(conn: &Connection, event: &events::Event) -> Result<Option<Waits>, S
     };
     Ok(Some(Waits {
         bot: run.bot,
-        says: format!("{started_by} waits for your answer. Open Forge to see what it is."),
+        says: format!("{started_by} waits for your answer. Open Pixelbots to see what it is."),
     }))
 }
 
@@ -276,11 +276,11 @@ fn without_work(factory: &str, lacking: &[Lacks]) -> Option<Notice> {
         [] => return None,
         [one] => (
             format!("#{one} didn't come in"),
-            "It's in Done without its work. Open Forge to see why.",
+            "It's in Done without its work. Open Pixelbots to see why.",
         ),
         many => (
             format!("{} cards didn't come in", many.len()),
-            "They're in Done without their work. Open Forge to see why.",
+            "They're in Done without their work. Open Pixelbots to see why.",
         ),
     };
     Some(Notice {
@@ -312,7 +312,7 @@ fn without_files(factory: &str, lacking: &[Lacks]) -> Option<Notice> {
     Some(Notice {
         title,
         subtitle: factory.into(),
-        body: format!("{work}, but your files couldn't be updated. Open Forge to see why."),
+        body: format!("{work}, but your files couldn't be updated. Open Pixelbots to see why."),
     })
 }
 
@@ -323,7 +323,7 @@ fn notice(factory: &str, waits: &[Waits]) -> Option<Notice> {
         [one] => (format!("{} is asking you", one.bot), one.says.clone()),
         many => (
             format!("{} asks wait for you", many.len()),
-            "Open Forge to see what they are.".into(),
+            "Open Pixelbots to see what they are.".into(),
         ),
     };
     Some(Notice {
@@ -437,11 +437,11 @@ mod tests {
             [
                 words(
                     "#80 didn't come in",
-                    "It's in Done without its work. Open Forge to see why."
+                    "It's in Done without its work. Open Pixelbots to see why."
                 ),
                 words(
                     "Your files don't have #81 yet",
-                    "Its work is in main, but your files couldn't be updated. Open Forge to see \
+                    "Its work is in main, but your files couldn't be updated. Open Pixelbots to see \
                      why."
                 ),
             ]
@@ -451,11 +451,11 @@ mod tests {
             [
                 words(
                     "2 cards didn't come in",
-                    "They're in Done without their work. Open Forge to see why."
+                    "They're in Done without their work. Open Pixelbots to see why."
                 ),
                 words(
                     "Your files don't have 2 cards yet",
-                    "Their work is in, but your files couldn't be updated. Open Forge to see why."
+                    "Their work is in, but your files couldn't be updated. Open Pixelbots to see why."
                 ),
             ]
         );

@@ -56,7 +56,7 @@ public final class NewFactory {
         var folder: NewFolder?
         if let code {
             guard let name = code.lastPathComponent.asId else {
-                return .failure(Unmade("Your code's folder needs a letter in its name: Forge calls it by that."))
+                return .failure(Unmade("Your code's folder needs a letter in its name: Pixelbots calls it by that."))
             }
             folder = NewFolder(name: name, path: code.resolvingSymlinksInPath().path(percentEncoded: false).withoutLastSlash)
         }

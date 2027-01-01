@@ -100,7 +100,7 @@ fn read(
     }
     let how = || {
         format!(
-            "say what's missing, and its bot works on: forge card not-done {} \"…\"",
+            "say what's missing, and its bot works on: pixelbots card not-done {} \"…\"",
             ask.card
         )
     };
@@ -161,7 +161,7 @@ fn changed(stale: done::Stale, card: i64) -> Failure {
         DoneChanged::Card => format!("card #{card}"),
     };
     let again = match stale.anew {
-        Some(id) => format!("as it is now: forge approval show {id}"),
+        Some(id) => format!("as it is now: pixelbots approval show {id}"),
         None => "once nobody works on the card".into(),
     };
     Failure::conflict(format!(

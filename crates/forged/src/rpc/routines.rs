@@ -173,7 +173,7 @@ fn named(host: &FactoryHost, name: &str) -> Result<Routine, Failure> {
 
 fn unknown(name: &str) -> Failure {
     Failure::not_found(format!(
-        "there's no routine `{name}` in force. `forge routine list` shows those there are"
+        "there's no routine `{name}` in force. `pixelbots routine list` shows those there are"
     ))
 }
 

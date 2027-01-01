@@ -1,11 +1,11 @@
 # The observer pass
 
-At the end of each milestone, someone outside Forge looks at how its bots and its screens
-actually did, the way a person watching over their shoulder would. Forge's own checks (reviewer,
+At the end of each milestone, someone outside Pixelbots looks at how its bots and its screens
+actually did, the way a person watching over their shoulder would. Pixelbots’ own checks (reviewer,
 qa, the auto-merge guards, retro-bot; spec §9, §22) judge each change from inside the team; the
 observer is deliberately not one of the team's bots, so it shares neither their prompts nor
 their blind spots, and its view doesn't depend on the system it's judging (the same reason the
-Forge you run is never the build the bots work on, §22.1).
+Pixelbots you run is never the build the bots work on, §22.1).
 
 The pass runs after the milestone's thermo-nuclear review. It doesn't hold the milestone's tick:
 what it finds becomes follow-ups and cards.
@@ -18,8 +18,8 @@ what it finds becomes follow-ups and cards.
    since the last pass. Look for things the summary can't count: a bot that misread its card, a
    wrong or half-done fix, a reply that would confuse you.
 3. **The newcomer trial** ([newcomer.md](newcomer.md)), on a release build of the milestone.
-4. **The screens.** Use the Mac app against a throwaway Forge, with its fake `claude`, never your
-   everyday Forge. Compare what you see with the app spec and [app drawings](../design/README.md).
+4. **The screens.** Use the Mac app against a throwaway Pixelbots, with its fake `claude`, never your
+   everyday Pixelbots. Compare what you see with the app spec and [app drawings](../design/README.md).
    Note what differs, what's missing, and what doesn't fit in a narrow window.
 
 ## Reading the summary
@@ -32,11 +32,11 @@ a log, and don't paste it anywhere outside this Mac.
 | Section | What it can mean | What to do |
 | --- | --- | --- |
 | Stalled (no change for 30 min) | a run or ask waiting on Onur, a provider, or a bug | find why; a bug is a follow-up |
-| Failed or cancelled | budget hit, crash, refusal | read the run (`forge run show`) |
+| Failed or cancelled | budget hit, crash, refusal | read the run (`pixelbots run show`) |
 | Tokens | `pct` near 100: the budget is too small or the bot wanders; `cached_pct` high: cached input counts against the budget | compare with the work done |
 | Ask storms (5+ asks in a run) | a missing tool or permission (no search tool, plain reads asking) | a tool card, or a permission proposed to Onur |
 | Asked again (2+ runs) | the same ask in every run | a starter permission proposed to Onur |
-| Refused more than once, asks you said no to | a bot retrying something Forge refuses | a prompt or skill gap, never a looser rule |
+| Refused more than once, asks you said no to | a bot retrying something Pixelbots refuses | a prompt or skill gap, never a looser rule |
 | Tool calls that failed | wrong arguments, a tool that breaks | a tool bug or a skill gap |
 | Tokens per day, all homes | the homes share one cap of 3M tokens a day | stop trials before the cap |
 

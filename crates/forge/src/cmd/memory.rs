@@ -103,7 +103,7 @@ fn gone_lately(bot: &str, gone: &[GoneMemory], limit: u32, now_ms: i64) -> Strin
 /// has, and when it was used, then why its bot believes it, and last its text.
 ///
 /// The text is its bot's, or a web page's, and may have lines that read like
-/// Forge's. So Forge's come first, and the text stands deeper than any.
+/// Pixelbots’. So Pixelbots’ come first, and the text stands deeper than any.
 fn shown(m: &MemoryInfo, gone: Option<&MemoryGone>, now_ms: i64) -> String {
     let mark = if m.tainted { "!" } else { " " };
     let mut about = vec![whose(&m.whose)];
@@ -183,7 +183,7 @@ mod tests {
         );
     }
 
-    /// No reason was kept of it, so no line of Forge's stands beside the one
+    /// No reason was kept of it, so no line of Pixelbots’ stands beside the one
     /// that imitates it.
     #[test]
     fn a_line_of_a_memorys_text_never_passes_for_forges() {

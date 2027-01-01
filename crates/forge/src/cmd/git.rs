@@ -66,7 +66,7 @@ pub fn line(s: &SnapshotInfo) -> String {
 /// What a restore did, and how to undo it.
 pub fn restored(r: &RestoreResult) -> String {
     clean(&format!(
-        "restored snapshot {} in {}; what was there is snapshot {} (`forge git restore {}` undoes this)",
+        "restored snapshot {} in {}; what was there is snapshot {} (`pixelbots git restore {}` undoes this)",
         r.restored.id, r.restored.repo, r.before.id, r.before.id
     ))
 }

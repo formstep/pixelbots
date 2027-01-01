@@ -2,7 +2,7 @@
  * The tabs that bots have in Chrome, and what Chrome opens in them. One to
  * read a page in is closed once it's read. One that bots steer stays open
  * under the name its run gave it, until the run ends, nobody has used it for a
- * while, or Forge goes.
+ * while, or Pixelbots goes.
  */
 import { act } from './act.js'
 import { mayAct, sites, switchedOn } from './sites.js'
@@ -132,7 +132,7 @@ async function setRules() {
   })
   if (listed.length > 0) return
   await closeAll()
-  throw new Error('There’s no site on the Forge extension’s list.')
+  throw new Error('There’s no site on the Pixelbots extension’s list.')
 }
 
 /**
@@ -159,7 +159,7 @@ export async function takeStep({ tab: name, reach, what }, into) {
     await inPage(tab, { func: showFields, args: [acts ? hostname : null] })
     return where(into, await inPage(tab, { files: ['snapshot.js'] }))
   }
-  if (!acts) throw new Error(`bots may not click or type on ${hostname}; only the person using Forge switches that on, in the Forge extension’s settings in Chrome`)
+  if (!acts) throw new Error(`bots may not click or type on ${hostname}; only the person using Pixelbots switches that on, in the Pixelbots extension’s settings in Chrome`)
   const { did, refused } = await acted(tab, what, hostname)
   if (refused !== undefined) throw new Error(refused)
   await settled(tab)

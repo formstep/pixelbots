@@ -1,4 +1,4 @@
-//! How this Mac stands with its relay, for `forge phone list`
+//! How this Mac stands with its relay, for `pixelbots phone list`
 //! (docs/spec-relay.md §3.4, §4.6, §5.2): since when it's connected or gets
 //! no answer, whether another Mac uses its place, and which removed phones
 //! the relay still has a door for.

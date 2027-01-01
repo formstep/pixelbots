@@ -131,7 +131,7 @@ final class StagedKeeper: MacKeeper {
         #expect(
             heard.map(\.label) == [
                 "Pixelbots", "Your bots, from your phone",
-                "On your Mac, open Settings in Forge and press Pair. Then scan the code it shows.",
+                "On your Mac, open Settings in Pixelbots and press Pair. Then scan the code it shows.",
                 "Scan the code", "Paste the code", Self.fine,
             ])
         // The mark's top, as far down as the mockup's.
@@ -173,7 +173,7 @@ final class StagedKeeper: MacKeeper {
         (.unreadable, "This app can't read what your Mac answered. Get a new code on your Mac."),
         (
             .faceIDOff,
-            "Face ID is off for Forge on this phone. Turn it on in Settings, then pair again."
+            "Face ID is off for Pixelbots on this phone. Turn it on in Settings, then pair again."
         ),
         (.notKept, "This phone couldn't save the pairing. Get a new code on your Mac."),
         (.left, "Pairing stopped because you left the app. Get a new code on your Mac."),
@@ -242,7 +242,7 @@ final class StagedKeeper: MacKeeper {
         link.lose(.notLetIn)
         try await until { stopped.paired?.session.stop != nil }
         let old = try await entry(
-            StagedKeeper(.nothing, .ends(.update(.mac, words: "this app needs a newer Forge"))))
+            StagedKeeper(.nothing, .ends(.update(.mac, words: "this app needs a newer Pixelbots"))))
         old.pair(with: Self.code)
         await old.settled()
         let wrong = try await entry(StagedKeeper(.nothing, .ends(.wrongMac)))
@@ -271,12 +271,12 @@ final class StagedKeeper: MacKeeper {
         let ends: [(PairingEnd, String, [String])] = [
             (.wrongMac, "pair-wrong-mac", ["This isn't the Mac that showed the code", "Nothing was sent."]),
             (
-                .update(.mac, words: "this app needs a newer Forge"), "pair-update",
-                ["Update Forge on your Mac", "this app needs a newer Forge"]
+                .update(.mac, words: "this app needs a newer Pixelbots"), "pair-update",
+                ["Update Pixelbots on your Mac", "this app needs a newer Pixelbots"]
             ),
             (
                 .update(.app, words: "this app is too old"), "pair-update-app",
-                ["Update Forge on this phone", "this app is too old"]
+                ["Update Pixelbots on this phone", "this app is too old"]
             ),
         ]
         for (end, name, says) in ends {
@@ -321,14 +321,14 @@ final class StagedKeeper: MacKeeper {
         let closed = try await draw(try await entry(StagedKeeper(.end(.closed))), "keys-closed")
         #expect(
             closed.map(\.label) == [
-                "Forge can't open its keys",
+                "Pixelbots can't open its keys",
                 "iOS didn't let it read them on this phone. Try again, and restart the phone if that doesn't help.",
                 "Try again",
             ])
         let keeper = StagedKeeper(.end(.unreadable), .ends(.refused))
         let entry = try await entry(keeper)
         let says = [
-            "Forge can't read this phone's pairing",
+            "Pixelbots can't read this phone's pairing",
             "A newer version of the app may have written it. Update the app, or pair again. Nothing was deleted.",
         ]
         let unreadable = try await draw(entry, "pairing-unreadable")
@@ -388,7 +388,7 @@ final class StagedKeeper: MacKeeper {
         try await until { entry.paired?.session.stop != nil }
         #expect(
             StopScreen.forgets
-                == "This phone's keys for it are deleted. If your Mac still lists this phone, remove it in Forge's Settings there."
+                == "This phone's keys for it are deleted. If your Mac still lists this phone, remove it in Pixelbots’ Settings there."
         )
         let stopped = try await stage(entry, Self.settings[0])
         let forget = try #require(
@@ -516,8 +516,8 @@ final class StagedKeeper: MacKeeper {
     }
 
     @Test func onlyACodeCanBePaired() async throws {
-        let wrong = "That isn't a Forge pairing code."
-        let newer = "This code is from a newer Forge. Update the app."
+        let wrong = "That isn't a Pixelbots pairing code."
+        let newer = "This code is from a newer version of Pixelbots. Update the app."
         for (name, text, problem) in [
             ("pair-paste-empty", nil, nil), ("pair-paste", Self.code, nil),
             ("pair-paste-wrong", "forge phone pair", wrong), ("pair-paste-newer", "FORGE2:ABC", newer),

@@ -61,7 +61,7 @@ pub fn then_word(then: PlanThen) -> &'static str {
     }
 }
 
-/// Forge's words before a plan's card's title: `3 developer after 1 and 2 · `.
+/// Pixelbots’ words before a plan's card's title: `3 developer after 1 and 2 · `.
 ///
 /// They're its number in the plan, its bot and what it comes after. A bot's
 /// id holds no `·`, so nothing a title says passes for one of them.

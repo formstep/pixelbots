@@ -4,7 +4,7 @@
 //! just after calls were journaled, inside a call (after its mark, before
 //! its result), or just after a yes. After the run ends, no mark is there
 //! twice, a call that finished left its mark once, a call a kill cut is
-//! shown unknown (`forge run show` names its step) and never run again by
+//! shown unknown (`pixelbots run show` names its step) and never run again by
 //! forged, and no call was asked about twice.
 
 use super::{Forged, WAIT, post, register_and_link, run_detail, scripted_model};
@@ -245,7 +245,7 @@ async fn chaos(seed: u64) -> Vec<Kill> {
     kills
 }
 
-/// After a kill inside a call, `forge run show` names that call's step as
+/// After a kill inside a call, `pixelbots run show` names that call's step as
 /// one whose outcome is unknown, in the words the model is told (spec §7.4,
 /// §20 criterion 9).
 async fn shows_the_cut_step(you: &Client, project: &Path, run: u64, said: &str) {
@@ -287,7 +287,7 @@ async fn shows_the_cut_step(you: &Client, project: &Path, run: u64, said: &str) 
     );
     assert_eq!(
         shown.last().map(String::as_str),
-        Some(format!("  resume with `forge run resume {run}`").as_str()),
+        Some(format!("  resume with `pixelbots run resume {run}`").as_str()),
         "{said}"
     );
 }

@@ -1,4 +1,4 @@
-# Mockups of Forge for iPhone
+# Mockups of Pixelbots for iPhone
 
 **These pages draw the app as it looked before 2026-12-31.** Since then the app's own pictures are
 the design: each place is drawn by the app on the made-up factory (`-demo -open <place>`), and
@@ -99,7 +99,7 @@ pictures separate. These are browser-layout checks, not proof of app navigation 
 | [pair-paste](pair-paste.html) | Pasting the code, a sheet |
 | [pair-confirm](pair-confirm.html) | The six digits, waiting for the Mac |
 | [pair-wrong-mac](pair-wrong-mac.html) | The code came from another Mac |
-| [welcome-face-id-off](welcome-face-id-off.html) | Face ID is turned off for Forge |
+| [welcome-face-id-off](welcome-face-id-off.html) | Face ID is turned off for Pixelbots |
 | [pair-paste-empty](pair-paste-empty.html) | The sheet before a code is in it |
 | [pair-paste-wrong](pair-paste-wrong.html) | A text that's no code |
 | [pair-connecting](pair-connecting.html) | After Pair, before the digits |
@@ -113,7 +113,7 @@ pictures separate. These are browser-layout checks, not proof of app navigation 
 |---|---|
 | [lock-screen](lock-screen.html) | The two notifications |
 | [locked](locked.html) | The app lock |
-| [update](update.html) | The app and the Mac's Forge don't fit together |
+| [update](update.html) | The app and the Mac's Pixelbots don't fit together |
 | [not-let-in](not-let-in.html) | The Mac no longer lets this phone in |
 | [not-your-mac](not-your-mac.html) | The Mac that answered isn't the paired one |
 
@@ -175,7 +175,7 @@ pictures separate. These are browser-layout checks, not proof of app navigation 
 | Page | Shows |
 |---|---|
 | [project-chat](project-chat.html) | The chat |
-| [project-lines](project-lines.html) | Every line Forge writes about a card |
+| [project-lines](project-lines.html) | Every line Pixelbots writes about a card |
 | [project-chat-empty](project-chat-empty.html) | A chat with nothing in it |
 | [project-mention](project-mention.html) | Naming a bot with @ |
 | [project-writing](project-writing.html) | A message with pictures about to be sent |

@@ -1,5 +1,5 @@
 //! `forge browser chrome …` (ADR 43): what a bot does in a tab of its run's
-//! own in your Chrome, on the sites you listed in the Forge extension, and acts on
+//! own in your Chrome, on the sites you listed in the Pixelbots extension, and acts on
 //! only where you switched that on.
 
 use super::Agent;

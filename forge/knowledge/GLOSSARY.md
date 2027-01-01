@@ -2,7 +2,7 @@
 
 Pixelbots' shared vocabulary is maintained by glossary-keeper and accepted by a person.
 The spec is the source of truth for the rules behind these definitions.
-Pixelbots was called Forge until 2026-12-31; historical records keep that name.
+Pixelbots was called Pixelbots until 2026-12-31; historical records keep that name.
 Commands, crates, files and settings keep their old names until card #300.
 
 | Term | Meaning | In code |
@@ -85,7 +85,7 @@ Commands, crates, files and settings keep their old names until card #300.
 | Interrupted | An interrupted run was running when forged died and waits for you to resume or discard it. | `RunStatus::Interrupted` |
 | Suspended | A suspended run stopped at a step boundary during clean shutdown and resumes automatically. | `RunStatus::Suspended` |
 | Config snapshot | A config snapshot is the effective configuration a run started with, stored by content hash. | `config_snapshots` table |
-| Event | An event is a persisted entry in the factory's audit trail and transactional outbox, available through `event.query` and `forge watch`. | `events` table |
+| Event | An event is a persisted entry in the factory's audit trail and transactional outbox, available through `event.query` and `pixelbots watch`. | `events` table |
 | Skill | A skill is a reusable Agent Skills instruction package that a bot reads when its advertised description fits the work. | spec §5.4; `skills/<id>/SKILL.md`, `config::Skill` |
 | Knowledge | Knowledge is the shared glossary, decisions, specs, and product and design documents kept in Git. | spec §§5.2, 10.2; `context.knowledge`, `artifact.*`, `forge_core::files` |
 | Project file | A project file is a project-owned, versioned text kept outside its repository and read or written through the `kept_file` tools. | ADR 55; `forge_store::project_files`, `tools/project_files.rs`, `file.*` |

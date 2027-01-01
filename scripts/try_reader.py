@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Try the Forge extension in a throwaway Chrome and a throwaway Forge.
+"""Try the Pixelbots extension in a throwaway Chrome and a throwaway Forge.
 
     cargo build --bins && python3 scripts/try_reader.py [--shots <folder>] [--hang] [--idle <seconds>]
     python3 scripts/try_reader.py --page <saved.html>    # what a bot gets of a page you saved
@@ -360,7 +360,7 @@ def steering(chrome, env, settings, read, add):
     own.refused("click @e9999", "isn’t on the page anymore")
     own.refused("press Tab", "Tab moves nothing here")
     own.refused("eval document.cookie", "isn't a command")
-    own.refused(f"goto https://{OTHER}/", "isn't a site the Forge extension may read")
+    own.refused(f"goto https://{OTHER}/", "isn't a site the Pixelbots extension may read")
     own.refused(f"goto http://{SITE}/", "isn't an `https` address")
     assert own.do("snapshot")["text"] == before, "something was changed"
     print("✓ what it never does is refused, and nothing changes")
@@ -471,7 +471,7 @@ def steering(chrome, env, settings, read, add):
         chrome.until(page, f"!{switch}")
     other.refused("press a", "The tab shows no page")
     time.sleep(0.5)
-    other.refused("press a", "isn't a site the Forge extension may read")
+    other.refused("press a", "isn't a site the Pixelbots extension may read")
     other.end()
     print("✓ a tab is closed with its run, and a site you take away is left at once")
 
@@ -600,7 +600,7 @@ def main():
             [leaves, out, other, plain] = reading.result()
         assert f"sent Chrome on to `{OTHER}`" in out["error"], out
         assert leaves.get("text") == "its words", leaves
-        assert "isn't a site the Forge extension may read" in other["error"], other
+        assert "isn't a site the Pixelbots extension may read" in other["error"], other
         assert "https" in plain["error"], plain
         assert OTHER not in {host for _, host, _ in Pages.asked}, "the other site was opened"
         print("✓ another site isn't opened, whether named or sent to")
@@ -692,7 +692,7 @@ def main():
             chrome.until(page, "document.getElementById('sites').innerText.startsWith('None yet')")
         Pages.asked.clear()
         [none] = read(f"{THIRD}/article")
-        assert "no site on the Forge extension’s list" in none["error"] or "isn't a site" in none["error"], none
+        assert "no site on the Pixelbots extension’s list" in none["error"] or "isn't a site" in none["error"], none
         assert not Pages.asked, Pages.asked
         until_closed()
         print("✓ without a site on your list, nothing is opened, and no tab is left")

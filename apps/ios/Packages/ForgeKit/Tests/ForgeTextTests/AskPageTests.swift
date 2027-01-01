@@ -368,7 +368,7 @@ private func branch(_ comesIn: String = "null", files: String = "null", more: St
     #expect(
         try says(branch(more: #", "by_pull_request": true"#), "")
             == "brings nothing into main: that takes a pull request; "
-            + "Forge doesn't open one yet: `forge/card-80` stays for you")
+            + "Pixelbots doesn't open one yet: `forge/card-80` stays for you")
     let starts = #", "starts": [{"card": 83, "title": "x", "bot": "developer", "starts": "a run of developer"}]"#
         + #", "stays": [{"card": 84, "why": "it has no bot"}]"#
     let next = #"{"kind": "done", "card": 80, "title": "x"\#(starts)}"#
@@ -510,7 +510,7 @@ func workWithNowhereToGoTakesNoYes(comesIn: String, says: String) throws {
     let trust = try page(
         #"{"kind": "trust", "path": "bots/developer/bot.toml", "change": "changed", "sha256": "x", "more": 2}"#,
         by: "forge", AskPlace())
-    #expect(trust.head == "`bots/developer/bot.toml` changed outside Forge" && trust.place == nil)
+    #expect(trust.head == "`bots/developer/bot.toml` changed outside Pixelbots" && trust.place == nil)
     #expect(trust.answers == nil && trust.bot == nil)
     #expect(trust.onMac?.why == "What your bots may do is never decided from a phone.")
     #expect(trust.notes.first == "2 more changed lines aren't shown here." && trust.notes.count == 2)
@@ -540,7 +540,7 @@ func workWithNowhereToGoTakesNoYes(comesIn: String, says: String) throws {
     let empty = #"{"kind": "trust", "path": "a", "change": "changed", "sha256": "x", "diff": []}"#
     #expect(
         try page(empty).warnings
-            == ["Forge can't show what changed: read the file before you answer."])
+            == ["Pixelbots can't show what changed: read the file before you answer."])
 }
 
 /// Between a server's words nothing is Forge's: whether a tool is new stands

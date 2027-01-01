@@ -14,7 +14,7 @@ public enum Device: Sendable {
     /// those stay as they are.
     public func said(_ words: String) -> String {
         if self == .phone { return words }
-        let mac = self == .here ? "Forge" : "the Mac that runs Forge"
+        let mac = self == .here ? "Pixelbots" : "the Mac that runs Pixelbots"
         return
             words
             .replacing("from a phone", with: "from another Mac")
@@ -33,7 +33,7 @@ public enum Device: Sendable {
 
 extension Reach {
     public func head(on device: Device) -> String {
-        if device == .here, kind == .macAway { return "Forge isn't running" }
+        if device == .here, kind == .macAway { return "Pixelbots isn't running" }
         return device.said(head)
     }
 
@@ -49,7 +49,7 @@ extension PairingEnd {
     public func words(on device: Device) -> String? {
         switch (self, device) {
         case (.faceIDOff, .here), (.faceIDOff, .away):
-            "This Mac doesn't let Forge use Touch ID. Allow it in System Settings, then paste the code again."
+            "This Mac doesn't let Pixelbots use Touch ID. Allow it in System Settings, then paste the code again."
         case (.left, .here), (.left, .away):
             device.said("Pairing stopped because this Mac went to sleep. Get a new code on your Mac.")
         // These name that Mac already, and its name here is long.

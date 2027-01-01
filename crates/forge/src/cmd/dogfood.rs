@@ -17,8 +17,8 @@ use std::os::unix::process::CommandExt;
 
 #[derive(Args)]
 #[command(
-    override_usage = "forge dogfood [COMMAND]",
-    after_help = "Any other command of forge's is run in that Forge: `forge dogfood approval list`"
+    override_usage = "pixelbots dogfood [COMMAND]",
+    after_help = "Run another command in the development factory: `pixelbots dogfood approval list`"
 )]
 pub struct Dogfood {
     #[command(subcommand)]
@@ -37,7 +37,7 @@ enum DogfoodCommand {
     There(Vec<OsString>),
 }
 
-/// Do what's asked in the Forge kept in this repository, which is made
+/// Do what's asked in the Pixelbots kept in this repository, which is made
 /// first if there's none.
 pub fn run(asked: Dogfood) -> anyhow::Result<()> {
     let here = std::env::current_dir().context("can't tell which folder this is")?;
@@ -45,13 +45,13 @@ pub fn run(asked: Dogfood) -> anyhow::Result<()> {
     match asked.command {
         Some(DogfoodCommand::Install { back }) if place.is_made() => place.install(back),
         Some(DogfoodCommand::Install { back: true }) => {
-            bail!("there's no build to go back to; `forge dogfood` makes the first one")
+            bail!("there's no build to go back to; `pixelbots dogfood` makes the first one")
         }
         // Making it installs it.
         Some(DogfoodCommand::Install { back: false }) => place.make(),
         Some(DogfoodCommand::There(words)) if place.is_made() => go_on(&place, &words),
         Some(DogfoodCommand::There(_)) => {
-            bail!("this repository has no Forge of its own yet; `forge dogfood` makes it")
+            bail!("this repository has no Pixelbots of its own yet; `pixelbots dogfood` makes it")
         }
         None => open(&place),
     }
@@ -70,7 +70,7 @@ fn open(place: &Place) -> anyhow::Result<()> {
     go_on(place, &[])
 }
 
-/// Go on as the forge of `place`, in its folder, with `words`.
+/// Go on as the pixelbots of `place`, in its folder, with `words`.
 fn go_on(place: &Place, words: &[OsString]) -> anyhow::Result<()> {
     let mut forge = place.forge();
     let failed = forge.args(words).exec();

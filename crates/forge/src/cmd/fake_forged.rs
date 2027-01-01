@@ -15,7 +15,7 @@ pub struct FakeForged {
     _dir: tempfile::TempDir,
 }
 
-/// A client connected to a forged that writes what `answer` returns for
+/// A client connected to a the background service that writes what `answer` returns for
 /// each call after hello: its response, then any notifications.
 pub async fn start(answer: impl Fn(&Request) -> String + Send + 'static) -> (Client, FakeForged) {
     let dir = tempfile::tempdir().expect("a folder");

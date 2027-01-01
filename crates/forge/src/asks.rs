@@ -107,7 +107,7 @@ pub fn what(a: &ApprovalInfo) -> String {
 }
 
 /// Where the run that a request for work would start works: `your checkout
-/// of shop`. Nothing when Forge can't read which project it's for.
+/// of shop`. Nothing when Pixelbots can't read which project it's for.
 pub fn works_in(r: &RunStartAsk) -> Option<String> {
     let project = r.project.as_ref()?;
     Some(match &r.folder {
@@ -118,11 +118,11 @@ pub fn works_in(r: &RunStartAsk) -> Option<String> {
 }
 
 /// What's wrong with a request for work before you answer it, a line each:
-/// why it can't start and what helps, or that Forge can't say which project
+/// why it can't start and what helps, or that Pixelbots can't say which project
 /// it's for.
 pub fn start_warning(r: &RunStartAsk) -> Vec<String> {
     if r.project.is_none() {
-        return vec!["Forge can't read which project this is for.".into()];
+        return vec!["Pixelbots can't read which project this is for.".into()];
     }
     let Some(folder) = r.folder.as_ref().filter(|folder| !folder.linked) else {
         return Vec::new();
@@ -130,11 +130,11 @@ pub fn start_warning(r: &RunStartAsk) -> Vec<String> {
     let name = clean(&folder.name);
     vec![
         format!("It can't start: the folder {name} isn't linked on this Mac."),
-        format!("`forge folder link {name} <path>` links it."),
+        format!("`pixelbots folder link {name} <path>` links it."),
     ]
 }
 
-/// A gate in Forge's words: ``workflow `feature` #3 waits for your OK at
+/// A gate in Pixelbots’ words: ``workflow `feature` #3 waits for your OK at
 /// `approve-mock`, on card #61, its branch at 1a2b3c4``.
 fn gate_words(g: &forge_proto::GateAsk) -> String {
     let card = g.card.map(|card| format!(", on card #{card}"));
@@ -202,7 +202,7 @@ pub fn write_words(w: &AskedWrite) -> String {
 
 /// Where the changed lines are that an ask to write a file leaves out.
 pub fn whole_text(id: u64) -> String {
-    format!("`forge approval text {id}` prints the text whole")
+    format!("`pixelbots approval text {id}` prints the text whole")
 }
 
 /// A text a bot proposes for a factory file: a change to one of its skills,
@@ -436,7 +436,7 @@ pub fn mcp_tools_words(ask: &McpToolsAsk) -> String {
     let tools = if names.len() == 1 { "tool" } else { "tools" };
     if ask.server_only() {
         format!(
-            "MCP server {} ({}) to OK before Forge starts it",
+            "MCP server {} ({}) to OK before Pixelbots starts it",
             ask.server, ask.reach
         )
     } else if ask.known {
@@ -461,17 +461,17 @@ pub fn trust_words(ask: &TrustAsk) -> (String, &'static str, &'static str) {
     let path = clean(&ask.path);
     match ask.change {
         TrustChange::New => (
-            format!("{path} appeared outside Forge"),
+            format!("{path} appeared outside Pixelbots"),
             "trust it",
             "leave it out",
         ),
         TrustChange::Deleted => (
-            format!("{path} was deleted outside Forge"),
+            format!("{path} was deleted outside Pixelbots"),
             "accept the deletion",
             "keep it",
         ),
         TrustChange::Changed => (
-            format!("{path} changed outside Forge"),
+            format!("{path} changed outside Pixelbots"),
             "trust the change",
             "keep the old version",
         ),

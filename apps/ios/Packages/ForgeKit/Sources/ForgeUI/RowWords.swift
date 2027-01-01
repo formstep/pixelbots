@@ -74,7 +74,7 @@ struct Seen {
         case nil: "no bot yet"
         case .bot(let bot): inALine(bot)
         case .you: "you"
-        case .forge: "Forge"
+        case .forge: "Pixelbots"
         case .other(let word): inALine(word)
         }
     }

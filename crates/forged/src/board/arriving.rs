@@ -287,7 +287,7 @@ mod tests {
                 ..Trouble::default()
             })
         };
-        let change = "Change it with `forge folder change shop --check \"…\"`";
+        let change = "Change it with `pixelbots folder change shop --check \"…\"`";
         for (why, first) in [
             (files(1), "Commit or stash it, then"),
             (files(2), "Commit or stash them, then"),
@@ -295,7 +295,7 @@ mod tests {
             (Cause::Unlinked, "Link it again, then"),
             (
                 trouble(Some(change)),
-                "Change it with `forge folder change shop --check \"…\"`, then",
+                "Change it with `pixelbots folder change shop --check \"…\"`, then",
             ),
             (trouble(None), "To bring it in,"),
             (

@@ -18,7 +18,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use tokio::io::{AsyncBufReadExt as _, BufReader};
 
-/// What Chrome calls `forged reader`: `background.js` asks for it.
+/// What Chrome calls `the background service reader`: `background.js` asks for it.
 const HOST: &str = "local.forge.reader";
 /// The extension's id, which Chrome makes from the `key` in its manifest.
 const EXTENSION: &str = "phbnjmaacmjkadhchjnnlepkakonpafm";
@@ -52,7 +52,7 @@ const FILES: &[(&str, &[u8])] = &[
 
 #[derive(Subcommand)]
 pub enum ChromeExtensionCommand {
-    /// Write the extension, and tell Chrome where Forge is. You load the
+    /// Write the extension, and tell Chrome where Pixelbots is. You load the
     /// extension in Chrome yourself.
     Install {
         /// Where the Chrome to use keeps its profiles, if it isn't yours.
@@ -114,7 +114,7 @@ fn install(chrome_data: Option<PathBuf>) -> anyhow::Result<()> {
     let chrome = chrome_for(chrome_data, std::env::var_os("FORGE_HOME").is_some())?;
     let forged = launch::forged_binary().context(launch::NO_FORGED)?;
     let folder = write(&paths::data_dir(), &chrome, &forged)?;
-    println!("✓ The Forge extension is in {}", folder.display());
+    println!("✓ The Pixelbots extension is in {}", folder.display());
     println!(
         "\nIn Chrome:\n\
          1. Make a profile for your bots, and sign in there only to what they may read.\n\
@@ -123,21 +123,21 @@ fn install(chrome_data: Option<PathBuf>) -> anyhow::Result<()> {
          4. Click its icon and add the sites bots may read. Switch on the ones where they may \
          click and type, if any: there, they act without asking you.\n\n\
          If it's there already, click its reload button on chrome://extensions instead.\n\
-         Keep a window of that profile open; `forge chrome-extension status` says whether it's \
+         Keep a window of that profile open; `pixelbots chrome-extension status` says whether it's \
          there."
     );
     Ok(())
 }
 
 /// Where the Chrome to set up keeps its profiles: the one named, or yours.
-/// A `development` Forge would take yours from the installed one.
+/// A `development` Pixelbots would take yours from the installed one.
 fn chrome_for(named: Option<PathBuf>, development: bool) -> anyhow::Result<PathBuf> {
     if let Some(folder) = named {
         return Ok(folder);
     }
     anyhow::ensure!(
         !development,
-        "with FORGE_HOME set, say which Chrome this is for: `forge chrome-extension install \
+        "with FORGE_HOME set, say which Chrome this is for: `pixelbots chrome-extension install \
          --chrome-data <folder>`"
     );
     let home = PathBuf::from(std::env::var_os("HOME").context("HOME isn't set")?);
@@ -148,8 +148,8 @@ fn chrome_for(named: Option<PathBuf>, development: bool) -> anyhow::Result<PathB
     }))
 }
 
-/// Write the extension to `data`, with a script that starts this Forge's
-/// `forged reader`, and name that script to the Chrome whose profiles are
+/// Write the extension to `data`, with a script that starts this Pixelbots’
+/// `the background service reader`, and name that script to the Chrome whose profiles are
 /// in `chrome`. Gives the extension's folder.
 fn write(data: &Path, chrome: &Path, forged: &Path) -> anyhow::Result<PathBuf> {
     // Chrome starts what's named from a folder of its own.
@@ -165,7 +165,7 @@ fn write(data: &Path, chrome: &Path, forged: &Path) -> anyhow::Result<PathBuf> {
         &script,
         format!(
             "#!/bin/sh\n\
-             # Chrome starts this for the Forge extension (`forge chrome-extension install`).\n\
+             # Chrome starts this for the Pixelbots extension (`pixelbots chrome-extension install`).\n\
              exec {} --data-dir {} reader\n",
             quoted(&forged)?,
             quoted(&data)?
@@ -174,7 +174,7 @@ fn write(data: &Path, chrome: &Path, forged: &Path) -> anyhow::Result<PathBuf> {
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700))?;
     let note = json!({
         "name": HOST,
-        "description": "Forge, for the Forge extension",
+        "description": "Pixelbots, for the Pixelbots extension",
         "path": script,
         "type": "stdio",
         "allowed_origins": [format!("chrome-extension://{EXTENSION}/")],
@@ -217,13 +217,13 @@ async fn status(client: &Client) -> anyhow::Result<()> {
 fn status_line(status: &ReaderStatus) -> &'static str {
     match (status.connected, status.sites.is_empty()) {
         (false, _) => {
-            "the Forge extension isn't there: open Chrome with the profile it's in, or set it up \
-             with `forge chrome-extension install`"
+            "the Pixelbots extension isn't there: open Chrome with the profile it's in, or set it up \
+             with `pixelbots chrome-extension install`"
         }
         (true, true) => {
-            "✓ The Forge extension is there; add the sites bots may read in its settings"
+            "✓ The Pixelbots extension is there; add the sites bots may read in its settings"
         }
-        (true, false) => "✓ The Forge extension is there, and may read:",
+        (true, false) => "✓ The Pixelbots extension is there, and may read:",
     }
 }
 
@@ -311,7 +311,7 @@ fn shown(page: &ReaderPage) -> String {
     format!("{}{status}\n{}\n\n{}", page.url, page.title, page.text)
 }
 
-/// Ask forged about the reader; one from before it says how to replace it.
+/// Ask the background service about the reader; one from before it says how to replace it.
 async fn call<T: DeserializeOwned>(
     client: &Client,
     method: &str,
@@ -319,7 +319,9 @@ async fn call<T: DeserializeOwned>(
 ) -> anyhow::Result<T> {
     match client.call(method, params).await {
         Err(forge::ClientError::Rpc(e)) if e.code == forge_proto::code::METHOD_NOT_FOUND => {
-            anyhow::bail!("this forged has no reader yet; restart it with `forge daemon restart`")
+            anyhow::bail!(
+                "this forged has no reader yet; restart it with `pixelbots daemon restart`"
+            )
         }
         reply => Ok(reply?),
     }

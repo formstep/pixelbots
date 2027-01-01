@@ -57,7 +57,7 @@ instructions = "Each bot reports what it finished this week: three lines, no pla
   keeps at least one, and `#all` keeps every bot; when the default bot leaves, the first one
   left becomes the default.
 - Every write goes through `rpc::channels::change`, so it's refused while an edit made
-  outside Forge waits for trust, and Forge's own write is trusted as yours. Instructions
+  outside Pixelbots waits for trust, and Pixelbots’ own write is trusted as yours. Instructions
   written by hand into `channels.toml` wait for your trust like any other change to it: no
   bot is told them before you answer.
 - A bot's session can't call `channel.update`, as it can't call `channel.create`.
@@ -115,14 +115,14 @@ format once, so the prompt stays short.
 
 ## 4. Inbox: posting into a channel from outside
 
-A channel can be fed from outside Forge: a support mailbox into `#support`, an error tracker
+A channel can be fed from outside Pixelbots: a support mailbox into `#support`, an error tracker
 into `#incidents`, a script's output.
 
 ### What arrives is untrusted
 
 - A message posted from outside carries the trust label **external** (§16.1) and an origin
   (`source: "support-mail"`), shown in chat as its author: `support-mail · external`, in the
-  muted style Forge's notices use, never as "you".
+  muted style Pixelbots’ notices use, never as "you".
 - **It starts no run.** Not through the channel's default bot, and not through an `@bot` in
   its text: mentions found in it go to Waiting, as §6.2 and §16.1 already say. You start
   the run from Waiting, or an automation with `on = "channel_message"` does (that trigger is
@@ -133,7 +133,7 @@ into `#incidents`, a script's output.
 - Terminal safety (§16.8) applies as to any message: control characters never reach the
   screen.
 - Size and rate are capped per source (say 64 KiB a message, 60 an hour), with the rest
-  refused and counted in one Forge notice, so a mail loop can't fill the store or spend
+  refused and counted in one Pixelbots notice, so a mail loop can't fill the store or spend
   tokens.
 
 ### How it gets in, and who may
@@ -142,21 +142,21 @@ In order of what to build:
 
 1. **`forge post <channel> [--as <source>] < file`** on this Mac. It talks to the daemon's
    Unix socket, which only your account can open (§16.7). The question is what it's trusted
-   as. Proposal: text typed at a terminal by you (`forge say`) stays **you**; `forge post`
+   as. Proposal: text typed at a terminal by you (`pixelbots say`) stays **you**; `forge post`
    reading a pipe or a file is **external** unless `--mine` is given, because scripts pipe
    things you haven't read. Bots can't run it: it isn't a tool, and a bot's session token is
    refused `channel.post` already (tested).
-2. **Pull-based sources.** An MCP server Forge runs (M3), polled by an automation like ops's
+2. **Pull-based sources.** An MCP server Pixelbots runs (M3), polled by an automation like ops's
    error source (§9.4). The source is named in the factory repo, its credentials are in the
    Keychain (§16.2), and what it returns is external by definition. A mailbox is one of
-   these: Forge reads the mail; nothing outside reaches into Forge.
+   these: Pixelbots reads the mail; nothing outside reaches into Pixelbots.
 3. **No internet-facing webhook in 1.0.** A listening port on a Mac is a large attack
    surface: authentication, TLS, replay, flooding, and a NAT that mostly makes it useless.
-   If it comes later it's a relay Forge pulls from, so item 2 again.
+   If it comes later it's a relay Pixelbots pulls from, so item 2 again.
 
 Authentication, then: the local socket's owner check for `forge post`, and for pulled
-sources the credentials Forge itself holds for the service. Nothing that posts in holds a
-credential *to Forge*. If per-source tokens are ever wanted (a script running as another
+sources the credentials Pixelbots itself holds for the service. Nothing that posts in holds a
+credential *to Pixelbots*. If per-source tokens are ever wanted (a script running as another
 user), they'd be like a bot's session token: scoped to one method and one channel, stored
 hashed, revocable with `/sources`, and never able to post as you.
 
@@ -181,8 +181,8 @@ file writes and commands aren't reachable from `#support` whatever it's told.
 - It applies whatever the bot's own rules and your personal grants say, and "always" answers
   given in a limited channel don't lift it.
 - It's part of the run's config snapshot, so a later edit doesn't loosen a run in flight.
-- `channels.toml` is trust-guarded already, so a limit removed outside Forge waits for you.
-- Removing or loosening a limit through Forge asks for confirmation, in words.
+- `channels.toml` is trust-guarded already, so a limit removed outside Pixelbots waits for you.
+- Removing or loosening a limit through Pixelbots asks for confirmation, in words.
 
 This changes permission code (never auto-merged): one more input to the decision, with a
 test for each tool class it refuses.
@@ -195,7 +195,7 @@ test for each tool class it refuses.
   external message keeps its description marked untrusted, as bot-written ones are.
 - **Cost.** A daily token budget per channel, checked like a run budget (§7.3), mostly for
   inbox channels. And bots read a rolling summary plus the latest messages rather than the
-  whole history: the summary is written by Forge's own model call when the history passes
+  whole history: the summary is written by Pixelbots’ own model call when the history passes
   a size, stored per channel, marked tainted if anything in it was external.
 - **Housekeeping.** `archived = true` hides a channel from the sidebar and refuses new
   posts, keeping its history; mute (per Mac, not in the repo) stops its notifications;
@@ -212,7 +212,7 @@ Decisions for Onur. Nothing below is built unless it says so.
    (`instructions`), §6.1 (what they are, who gets them, `/instructions`, `/add-bot`,
    `/remove-bot`), §6.4 (the command list). Protocol, additive: `channel.update`,
    `instructions` on `ChannelInfo` and `ChannelCreateParams`.
-2. **Should instructions written outside Forge be shown differently** once trusted? Today
+2. **Should instructions written outside Pixelbots be shown differently** once trusted? Today
    they're factory text like any other after you trust the file.
 3. **`@you` and handles**: approved and being built on main. Spec: §6.2 (a mention of a
    person goes to Waiting, never starts a run), §13 (first launch asks the handle).

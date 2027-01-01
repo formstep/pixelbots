@@ -55,7 +55,7 @@ pub fn left_boards(root: &Path, main: Option<&Slug>) -> Option<Issue> {
             commands.join(" and ")
         ),
         Err(why) => format!(
-            "this one can't be read ({why}); say each board's columns with `forge project \
+            "this one can't be read ({why}); say each board's columns with `pixelbots project \
              change --help`, then delete the file"
         ),
     };
@@ -87,7 +87,7 @@ fn commands(text: &str, main: Option<&Slug>) -> Result<Vec<String>, String> {
         let columns = Columns::try_from(columns?).map_err(|why| format!("`{project}`: {why}"))?;
         let quoted = columns.to_string().replace('\'', r"'\''");
         commands.push(format!(
-            "`forge project change {project} --columns '{quoted}'`"
+            "`pixelbots project change {project} --columns '{quoted}'`"
         ));
     }
     Ok(commands)
@@ -126,7 +126,7 @@ mod tests {
     fn each_board_is_given_its_columns_by_a_command() {
         let both = format!("{}{}", board(""), board("project = \"shop\""));
         let command =
-            |project: &str| format!("`forge project change {project} --columns '{COLUMNS}'`");
+            |project: &str| format!("`pixelbots project change {project} --columns '{COLUMNS}'`");
         assert_eq!(
             said(&both, Some("app")),
             format!(
@@ -148,7 +148,7 @@ mod tests {
         let said = said(&board(""), None);
         let next = format!(
             "its project's; delete the file, and once the factory is registered, give it back \
-             with `forge project change <main project> --columns '{COLUMNS}'`"
+             with `pixelbots project change <main project> --columns '{COLUMNS}'`"
         );
         assert!(said.ends_with(&next), "{said}");
     }

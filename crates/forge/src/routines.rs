@@ -12,7 +12,7 @@ use forge_proto::{
 pub const RESUMED: &str = "Routines start their bots again.";
 
 /// What lets them all start again.
-const RESUME: &str = "forge routine resume-all";
+const RESUME: &str = "pixelbots routine resume-all";
 
 /// What pausing them all did, with the runs it left going.
 pub fn paused(paused: &RoutinesPaused) -> String {
@@ -166,7 +166,7 @@ mod tests {
             };
             super::paused(&all)
         };
-        assert!(paused(&[], &[]).ends_with("(`forge routine resume-all`)."));
+        assert!(paused(&[], &[]).ends_with("(`pixelbots routine resume-all`)."));
         assert!(paused(&[3, 4], &[]).ends_with("yours to cancel: run #3, #4."));
         assert!(
             paused(&[3], &[2]).ends_with("yours to cancel: run #3; workflow run #2."),
@@ -224,7 +224,7 @@ mod tests {
         );
         assert_eq!(
             said(list(Some("erik-mbp"), true, Some(5))),
-            "paused, all of them, until you let them start again (`forge routine resume-all`)"
+            "paused, all of them, until you let them start again (`pixelbots routine resume-all`)"
         );
     }
 }

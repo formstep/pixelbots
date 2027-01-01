@@ -356,7 +356,7 @@ async fn a_bot_whose_work_isnt_over_isnt_deleted() {
     stays(
         &client,
         "qa",
-        "its run #1 (waiting) isn't over: let it end first, or end it with `forge run cancel 1`",
+        "its run #1 (waiting) isn't over: let it end first, or end it with `pixelbots run cancel 1`",
         &json!({ "in_the_way": "run", "number": 1 }),
     )
     .await;
@@ -384,7 +384,7 @@ async fn a_bot_whose_ask_waits_for_you_isnt_deleted() {
         &client,
         "qa",
         &format!(
-            "ask #{ask} waits for your answer: give it first; `forge approval show {ask}` shows it"
+            "ask #{ask} waits for your answer: give it first; `pixelbots approval show {ask}` shows it"
         ),
         &json!({ "in_the_way": "asks", "id": ask }),
     )

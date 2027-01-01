@@ -195,7 +195,10 @@ impl CommandRule {
 /// Whether two program words name the same program: the same file name,
 /// as a Mac's disk compares ASCII names, in any case.
 pub fn same_program(a: &str, b: &str) -> bool {
-    program_name(a).eq_ignore_ascii_case(program_name(b))
+    let (a, b) = (program_name(a), program_name(b));
+    a.eq_ignore_ascii_case(b)
+        || (crate::browser::is_cli(&a.to_ascii_lowercase())
+            && crate::browser::is_cli(&b.to_ascii_lowercase()))
 }
 
 /// The rule an `always` answer to an ask suggests (spec §8.4).
@@ -213,7 +216,8 @@ pub fn suggest_rule(argv: &[String]) -> Option<String> {
         return None;
     }
     let (program, rest) = argv.split_first()?;
-    let in_chrome = argv.starts_with(&["forge", "browser", "chrome"].map(String::from));
+    let in_chrome = crate::browser::browser_words(argv)
+        .is_some_and(|words| words.first().is_some_and(|word| word == "chrome"));
     let most = if in_chrome { 3 } else { 2 };
     let subcommands = rest
         .iter()
@@ -375,6 +379,28 @@ mod tests {
     use super::super::tests::*;
     use super::*;
     use crate::permissions::Verdict;
+
+    #[test]
+    fn public_and_legacy_names_cannot_escape_a_browser_restriction() {
+        for (first, other) in [("forge", "pixelbots"), ("pixelbots", "forge")] {
+            let command = parse(&format!("{other} browser read https://example.com")).unwrap();
+            for (mode, source, expected) in [
+                (Mode::Never, RuleSource::Bot, Verdict::Deny),
+                (Mode::Ask, RuleSource::FactoryPolicy, Verdict::Ask),
+            ] {
+                let restriction = format!("/bin/{} browser read …", first.to_ascii_uppercase());
+                let grant = format!("{other} browser read …");
+                let rules = RuleSet {
+                    commands: vec![
+                        CommandRule::parse(&restriction, mode, source).unwrap(),
+                        CommandRule::parse(&grant, Mode::Always, RuleSource::Bot).unwrap(),
+                    ],
+                    ..RuleSet::default()
+                };
+                assert_eq!(rules.decide_command(&command).verdict, expected);
+            }
+        }
+    }
 
     #[test]
     fn three_dots_also_mean_prefix() {
@@ -556,6 +582,10 @@ mod tests {
     #[test]
     fn suggested_rules_cover_the_command_and_no_more_than_its_subcommand() {
         let cases = [
+            (
+                "pixelbots browser chrome click @e3",
+                Some("pixelbots browser chrome click …"),
+            ),
             ("cargo test", Some("cargo test")),
             (
                 "npx playwright test web/tests/orders.spec.ts",

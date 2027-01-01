@@ -12,7 +12,7 @@ says about them goes before this page: no key opens the changes, and the phrase 
 - **A card's work happens in its own copy of the repository,** on its own branch. Your checkout stays as
   you left it.
 - **Several cards are built at once,** also by one bot, also in one repository.
-- **Your "done" brings the work in.** Forge puts it on your branch, one card at a time, and runs the tests
+- **Your "done" brings the work in.** Pixelbots puts it on your branch, one card at a time, and runs the tests
   on the result first. If that doesn't work out, nothing of yours has changed and the card's bot gets it
   back.
 - **Nothing is pushed.** That stays yours.
@@ -21,7 +21,7 @@ says about them goes before this page: no key opens the changes, and the phrase 
 
 1. #80 and #82 go to Ready. developer starts on both. You go on editing in `~/git/shop` and see none of it.
 2. `#80 is finished: done?` You look at what changed, or run it from its folder, and press `y`.
-3. Forge puts #80 on `main` and runs the tests. The line says `✓ #80 done`, and your folder has the work.
+3. Pixelbots puts #80 on `main` and runs the tests. The line says `✓ #80 done`, and your folder has the work.
 4. #82 is finished too, and you say yes. It changed a file that #80 changed as well. The line says
    `#82 doesn't fit with main: conflicts in orders.rs`, and developer works on, in #82's copy.
 5. It asks you again, with what's new since your yes.
@@ -41,24 +41,24 @@ can run at the same time in your checkout, sharing files and staged changes. Eac
 why it has no copy.
 
 - the folder isn't the top of a Git repository, or has no commit yet;
-- it uses Git LFS or submodules, as Forge runs no filter a repository names and would leave files out;
-- you switched them off: `forge folder change shop --copies off`.
+- it uses Git LFS or submodules, as Pixelbots runs no filter a repository names and would leave files out;
+- you switched them off: `pixelbots folder change shop --copies off`.
 
 ## The copy
 
-- **It's made when the card's first run starts,** as a Git worktree in Forge's data folder, on the branch
-  `forge/card-80`. It starts from the newest commit of the branch your checkout is on, and Forge
+- **It's made when the card's first run starts,** as a Git worktree in Pixelbots’ data folder, on the branch
+  `forge/card-80`. It starts from the newest commit of the branch your checkout is on, and Pixelbots
   remembers that branch as the one it goes back to. If your checkout is on no branch, the card can't
   start, and says why.
 - **What you haven't committed isn't in it.** If there is something, the card says so once: `3 files you
   changed aren't in it`.
 - **What Git ignores isn't in it either,** such as `node_modules`, `.env` or `target`. A folder can name
-  what to bring: `forge folder change shop --bring node_modules,.env`. macOS clones those files, so they
+  what to bring: `pixelbots folder change shop --bring node_modules,.env`. macOS clones those files, so they
   cost no space until they change.
 - **Whether its commands are sandboxed is the bot's setting,** as today (spec §8.6): `automated`, the usual one,
   sandboxes a workflow's steps on a card and not a card you started; `always` sandboxes both. So a card can
   use Xcode's simulator, Docker or a package manager's cache as it can now.
-- **Forge commits what's left** on the card's branch when a run ends, with the card's title and who did it. So
+- **Pixelbots commits what's left** on the card's branch when a run ends, with the card's title and who did it. So
   nothing is lost, and what you're shown is everything there is. A bot that isn't sandboxed may also commit
   by itself as it goes, by its rules. A sandboxed one can't, as the repository's branches are out of its reach
   (ADR 14).
@@ -76,12 +76,12 @@ designer draws these before they're built.
 
 ## Your "done"
 
-Your yes means: this work is good, bring it in. For each folder Forge does this for one card at a time, in
+Your yes means: this work is good, bring it in. For each folder Pixelbots does this for one card at a time, in
 the order of your yeses:
 
-1. **Merge.** In the card's copy, Forge takes the newest commit of the branch the card goes back to and
+1. **Merge.** In the card's copy, Pixelbots takes the newest commit of the branch the card goes back to and
    merges the card's branch into it, as one merge commit named after the card.
-2. **Test.** It runs the folder's checks there (`forge folder change shop --check "cargo test"`), with
+2. **Test.** It runs the folder's checks there (`pixelbots folder change shop --check "cargo test"`), with
    or without a sandbox, as the card's own commands ran. Without checks this is left out, and the line says `not tested`.
 3. **Bring it in.** Only if the branch is still where it was in step 1; else it starts again at 1. If your
    checkout is on that branch, its files move along, and Git refuses if a file you changed is in the way.
@@ -89,7 +89,7 @@ the order of your yeses:
 
 | What goes wrong | What comes of it |
 |---|---|
-| A conflict | Forge merges the other way, your branch into the card's, and leaves both sides marked in the copy's files. The card's bot solves it there, Forge commits it, and you're asked again. A file Git can't mark (a binary one, or one a side deleted) has to be changed, deleted or added to the index first |
+| A conflict | Pixelbots merges the other way, your branch into the card's, and leaves both sides marked in the copy's files. The card's bot solves it there, Pixelbots commits it, and you're asked again. A file Git can't mark (a binary one, or one a side deleted) has to be changed, deleted or added to the index first |
 | A check that fails | The card's bot works on, with what the check said on the card, and you're asked again |
 | The same twice in a row | No third try: the card waits for you |
 | A file you changed is in the way | Nothing is changed. The card names the file, and you're asked again when you like |
@@ -99,7 +99,7 @@ the order of your yeses:
 **A card with nothing changed** in its copy, such as one that asked for a text, goes to Done at once.
 
 **A workflow that ends as a pull request** still does. Its card is done when the pull request is merged,
-and Forge merges nothing here.
+and Pixelbots merges nothing here.
 
 ## Several at once
 
@@ -125,7 +125,7 @@ This changes code that limits bots. Each row gets a test that was seen to fail, 
 | **Travis saying "done" for you** | Only with the rule, in a run your own message started, as projects.md has it, and for the commit he was shown |
 | **What's brought along and what's checked** | Only you set `--bring`, `--check` and `--copies`. A name to bring stays inside the folder, follows no link out of it, and is something Git ignores |
 | **The checks** | They run code a bot wrote, so they get no more than the card's own commands had: its sandbox if it has one, and no secret |
-| **Forge's own Git in your checkout** | It moves that one branch forward and nothing else, never by force, to a commit made in step 1, and runs no hook and no filter |
+| **Pixelbots’ own Git in your checkout** | It moves that one branch forward and nothing else, never by force, to a commit made in step 1, and runs no hook and no filter |
 
 A card that has read something from outside carries its mark, and `done?` says so before you answer.
 
@@ -141,10 +141,10 @@ A card that has read something from outside carries its mark, and `done?` says s
 
 - **Building from nothing.** A fresh copy has nothing built. `--bring target` helps a Rust project with
   what it takes from others, not with its own crates.
-- **Disk.** Each copy has its own build output, 10 GB and more for Forge. The page says how much it takes.
+- **Disk.** Each copy has its own build output, 10 GB and more for Pixelbots. The page says how much it takes.
 - **Commands that aren't sandboxed run as you.** A copy keeps cards out of each other's way and out of yours. It
   doesn't stop a command that means to reach your files; `sandbox = "always"` does. It's so today too.
-- **Ports and databases.** Two cards that start the same app want the same port. Forge doesn't solve that.
+- **Ports and databases.** Two cards that start the same app want the same port. Pixelbots doesn't solve that.
 - **More at once** asks you more often and uses up the Claude limit faster.
 
 ## Order of work

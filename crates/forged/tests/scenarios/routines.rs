@@ -514,7 +514,7 @@ files = { write = "always" }
     assert_eq!(notice.subtitle, "test-factory");
     assert_eq!(
         notice.body,
-        "review-on-commit waits for your answer. Open Forge to see what it is."
+        "review-on-commit waits for your answer. Open Pixelbots to see what it is."
     );
     // Kept on this Mac, it would widen your runs alone.
     let refused = harness::resolve(&client, asked, GrantScope::Mac, None).await;

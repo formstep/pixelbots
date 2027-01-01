@@ -112,21 +112,21 @@ fn in_words(name: &Slug, why: InTheWay) -> String {
         }
         InTheWay::Workflow { number, status } => format!(
             "workflow run #{number} ({status}) still works in it: let it end first, or end it \
-             with `forge workflow cancel {number}`"
+             with `pixelbots workflow cancel {number}`"
         ),
         InTheWay::Run { number, status } => format!(
-            "run #{number} ({status}) still works in it: let it end first, or end it with `forge \
+            "run #{number} ({status}) still works in it: let it end first, or end it with `pixelbots \
              run cancel {number}`"
         ),
         InTheWay::ComesIn { card } => format!(
             "the work of card #{card} is coming in: let that end first, or take your yes back \
-             with `forge card take-back {card}`"
+             with `pixelbots card take-back {card}`"
         ),
         InTheWay::Asks { id } => format!(
-            "ask #{id} waits for your answer: give it first; `forge approval show {id}` shows it"
+            "ask #{id} waits for your answer: give it first; `pixelbots approval show {id}` shows it"
         ),
         InTheWay::Uncommitted { card } => format!(
-            "card #{card} has work that can't be committed, and it would be lost: `forge card \
+            "card #{card} has work that can't be committed, and it would be lost: `pixelbots card \
              show {card}` says why and where it is; commit it there first, or remove that folder"
         ),
     };

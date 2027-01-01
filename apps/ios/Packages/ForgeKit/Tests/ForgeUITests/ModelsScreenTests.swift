@@ -82,7 +82,7 @@ struct ModelsScreenTests {
             let heard = try await stage.heard()
             let said = heard.map(\.label)
             let command = try #require(said.firstIndex(of: ":model claude sonnet"))
-            let unsupported = try #require(said.firstIndex { $0.contains("Update Forge on your Mac") })
+            let unsupported = try #require(said.firstIndex { $0.contains("Update Pixelbots on your Mac") })
             let save = try #require(said.firstIndex(of: "Save"))
             let warning = try #require(said.firstIndex { $0.contains("wasn't confirmed") })
             #expect(command < unsupported && unsupported < save && save < warning)
@@ -118,7 +118,7 @@ struct ModelsScreenTests {
             ModelsScreen(session: demo.session, name: "acme", editor: unsupported),
             of: demo.session, .dark)
         let said = try await stage.heard().map(\.label)
-        #expect(said.contains { $0.contains("Update Forge on your Mac") })
+        #expect(said.contains { $0.contains("Update Pixelbots on your Mac") })
         #expect(!said.contains(command))
     }
 }

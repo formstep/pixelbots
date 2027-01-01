@@ -502,7 +502,7 @@ private func drawn(_ lead: Lead) -> String {
             number: 1, column: .known(.ready), title: "x", priority: .known(.normal),
             updatedAtMs: 0)
         for (assignee, lead, said) in [
-            (Actor.you, "circle-hint muted", "you"), (.forge, "circle-hint muted", "Forge"),
+            (Actor.you, "circle-hint muted", "you"), (.forge, "circle-hint muted", "Pixelbots"),
             (.other("robot"), "circle-hint muted", "robot"), (.bot("ghost"), "circle-hint muted", "ghost"),
         ] {
             card.assignee = assignee

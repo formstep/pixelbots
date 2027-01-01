@@ -51,7 +51,7 @@ pub struct ProjectArgs {
     /// They read its chat, and the lead always does.
     #[arg(long)]
     bots: Option<String>,
-    /// The folder its bots work in, by the name `forge folder link` gave
+    /// The folder its bots work in, by the name `pixelbots folder link` gave
     /// it. Several projects may work in one. With `none`, or if it never
     /// had one, its bots work without files.
     #[arg(long)]
@@ -126,7 +126,7 @@ async fn delete(
 
 fn question(goes: &ProjectDeletion) -> String {
     format!(
-        "This can't be undone. {}, its chat and its memories go. So do Forge's older backups of \
+        "This can't be undone. {}, its chat and its memories go. So do Pixelbots’ older backups of \
          this factory, with all its projects; a new one is made without this project. The folder \
          on this Mac, its branches and the bots stay.\nDelete {}?",
         counted(goes),
@@ -238,7 +238,7 @@ mod tests {
         }
     }
 
-    /// What `words` ask forged for: the method and its params.
+    /// What `words` ask the background service for: the method and its params.
     async fn asked(words: &[&str]) -> (String, serde_json::Value) {
         let (client, forged) = fake_forged::start(|call| fake_forged::ok(call, shop())).await;
         project(&client, Some("acme".into()), typed(words))

@@ -1,5 +1,5 @@
-//! `forge browser` lines (spec §11): forged runs them itself, so a line
-//! that runs Forge's programs must be exactly one `forge browser` command.
+//! `pixelbots browser` lines (spec §11): forged runs them itself, so a line
+//! that runs Forge's programs must be exactly one `pixelbots browser` command.
 
 use forge_core::browser::{BrowserLine, Sites, browser_words, is_forge};
 use forge_core::command::{CommandLine, Redirect, RedirectKind};
@@ -7,11 +7,11 @@ use forge_core::redact::Redactor;
 
 /// What a bot is told when its line runs Forge other than as `forge
 /// browser …` alone.
-const ONLY_BROWSER: &str = "Nothing was run: a bot runs Forge only as `forge browser …`, alone on \
+const ONLY_BROWSER: &str = "Nothing was run: a bot runs Pixelbots only as `pixelbots browser …`, alone on \
                             its line, with no pipe or redirect.";
 
-/// What a `forge browser` line asks for, which forged does itself (spec
-/// §11): only `forge browser …`, spelled so, alone on its line and with no
+/// What a `pixelbots browser` line asks for, which forged does itself (spec
+/// §11): only `pixelbots browser …`, spelled so, alone on its line and with no
 /// redirect. Any other line that runs Forge's programs is refused, so a bot
 /// never reaches the real `forge` or `forged`. A screenshot writes a file:
 /// its path is added as a `>` target, so the bot's file rules decide it,
@@ -41,7 +41,7 @@ pub(super) fn builtin(line: &mut CommandLine) -> Result<Option<BrowserLine>, Str
     Ok(Some(asked))
 }
 
-/// What a `forge browser` line asks for, which forged does itself, and the
+/// What a `pixelbots browser` line asks for, which forged does itself, and the
 /// line as it was checked.
 #[derive(Debug, Clone)]
 pub struct BrowserCall {
@@ -49,7 +49,7 @@ pub struct BrowserCall {
     pub prepared: super::Prepared,
 }
 
-/// The `forge browser` line, if what it `asked` for opens a page outside
+/// The `pixelbots browser` line, if what it `asked` for opens a page outside
 /// this Mac (spec §11, §16.1), and on none of the `sites` in your Chrome
 /// where you let bots act.
 pub(super) fn opens_outside(
@@ -141,15 +141,21 @@ mod tests {
         }
     }
 
-    /// forged runs `forge browser` itself: a line that would also run
+    /// forged runs `pixelbots browser` itself: a line that would also run
     /// something else, or run Forge's programs any other way, is refused
     /// before anything runs, whatever the rules allow.
     #[test]
     fn a_line_runs_forge_only_as_one_forge_browser_command() {
         let (_dir, ws) = fixture();
-        let only = "Nothing was run: a bot runs Forge only as `forge browser …`, alone on its \
+        let only = "Nothing was run: a bot runs Pixelbots only as `pixelbots browser …`, alone on its \
                     line, with no pipe or redirect.";
         for line in [
+            "pixelbots browser snapshot | cat",
+            "pixelbots browser snapshot > out.txt",
+            "pixelbots approval resolve 1 once",
+            "/opt/bin/Pixelbots phone pair",
+            "env FOO=1 pixelbots status",
+            "pixelbots browser snapshot && ls",
             "forge browser snapshot | cat",
             "echo x | forge browser snapshot",
             "forge browser snapshot > out.txt",
@@ -186,10 +192,19 @@ mod tests {
         ] {
             assert_eq!(prepared(&ws, line).err().as_deref(), Some(only), "{line}");
         }
+    }
+
+    #[test]
+    fn invalid_browser_arguments_are_refused_before_execution() {
+        let (_dir, ws) = fixture();
         for (line, why) in [
             (
+                "env pixelbots status",
+                "The command can't be run: `env` needs a variable and a command",
+            ),
+            (
                 "forge browser fly",
-                "Nothing was run: `forge browser fly` isn't a command",
+                "Nothing was run: `pixelbots browser fly` isn't a command",
             ),
             (
                 "forge browser click e3",
@@ -205,7 +220,7 @@ mod tests {
             ),
             (
                 "forge browser read",
-                "Nothing was run: `forge browser read` takes one to 10 addresses",
+                "Nothing was run: `pixelbots browser read` takes one to 10 addresses",
             ),
             (
                 "forge browser read https://example.com/a http://example.com/b",
@@ -217,15 +232,15 @@ mod tests {
             ),
             (
                 "forge browser chrome",
-                "Nothing was run: `forge browser chrome` takes a command",
+                "Nothing was run: `pixelbots browser chrome` takes a command",
             ),
             (
                 "forge browser chrome eval document.cookie",
-                "Nothing was run: `forge browser chrome eval` isn't a command",
+                "Nothing was run: `pixelbots browser chrome eval` isn't a command",
             ),
             (
                 "forge browser chrome screenshot shots/a.png",
-                "Nothing was run: `forge browser chrome screenshot` isn't a command",
+                "Nothing was run: `pixelbots browser chrome screenshot` isn't a command",
             ),
             (
                 "forge browser chrome goto http://example.com/",

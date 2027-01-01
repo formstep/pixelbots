@@ -105,7 +105,7 @@ fn not_started(command: &str, why: &str, folder: &str) -> Cause {
     Cause::Other(Trouble {
         said: format!("`{command}` couldn't be started: {why}"),
         mends: Some(format!(
-            "Change it with `forge folder change {folder} --check \"…\"`"
+            "Change it with `pixelbots folder change {folder} --check \"…\"`"
         )),
         ..Trouble::default()
     })

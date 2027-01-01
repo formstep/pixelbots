@@ -55,7 +55,7 @@ func anAskThatHoldsMoreTakesNone(kind: String) throws {
     for ask in try Asks.withOneMore(kind) {
         let its = try answering(ask)
         #expect(its.isNone && its.keeps == nil && its.edits == nil, "\(ask)")
-        #expect(its.under.first?.contains("forge approval show 3") == true)
+        #expect(its.under.first?.contains("pixelbots approval show 3") == true)
     }
 }
 

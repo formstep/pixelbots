@@ -1,6 +1,6 @@
 //! Where a template comes from (ADR 21): the repository's URL, the
 //! template's folder in it and the commit to take, as you name them to
-//! `forge template`, checked before git is given any of them.
+//! `pixelbots template`, checked before git is given any of them.
 //!
 //! Only `https://` and a repository on this Mac are taken, never with a
 //! credential: what's named here is written to `forge.lock`, which is

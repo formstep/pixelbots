@@ -105,7 +105,7 @@ import Testing
         try await until { session.reach != nil }
         try await stage.settle()
         try keep(stage, "away", place)
-        let says = try await stage.heard().filter { $0.label.contains("Forge isn't") || $0.label.contains("isn't connected") }
+        let says = try await stage.heard().filter { $0.label.contains("Pixelbots isn't") || $0.label.contains("isn't connected") }
         #expect(says.count == 1, "\(says.map(\.label))")
     }
 
@@ -117,13 +117,13 @@ import Testing
         let stage = try await Stage(
             DeskView(session: session, opening: "chat").environment(\.startForge) { nil }, of: session, Self.window)
         try await until { session.shown?.bots.value != nil }
-        #expect(try await !stage.heard().contains { $0.label == "Start Forge" })
+        #expect(try await !stage.heard().contains { $0.label == "Start Pixelbots" })
         link.lose()
         try await until { session.reach != nil }
         try await stage.settle()
         try keep(stage, "stopped", "chat")
         #expect(try await !stage.heard().contains { $0.label.contains("terminal") })
-        try #require(try await stage.heard().first { $0.label == "Start Forge" }).press()
+        try #require(try await stage.heard().first { $0.label == "Start Pixelbots" }).press()
         try await until { session.reach == nil }
     }
 

@@ -105,7 +105,7 @@ private struct DeskWhere: View {
     var body: some View {
         DeskAlone {
             AppMark()
-            AloneTitle("Where is your Forge?")
+            AloneTitle("Where should Pixelbots run?")
         } foot: {
             Ruled(from: Desk.tile + Space.m) {
                 DeskWay(

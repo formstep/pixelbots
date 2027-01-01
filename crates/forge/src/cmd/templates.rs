@@ -150,7 +150,7 @@ pub async fn template(
                 .call(method::TEMPLATE_LIST, TemplateListParams { factory })
                 .await?;
             if all.is_empty() {
-                println!("No template is installed: `forge template preview <url>` shows one.");
+                println!("No template is installed: `pixelbots template preview <url>` shows one.");
             }
             for t in &all {
                 println!("{}", list_line(t));
@@ -178,7 +178,7 @@ fn install_line(url: &str, folder: &str, p: &TemplatePreview) -> String {
         format!(" {}", quoted(folder))
     };
     format!(
-        "forge template install {}{folder} --commit {} --digest {}",
+        "pixelbots template install {}{folder} --commit {} --digest {}",
         quoted(url),
         p.commit,
         p.digest
@@ -193,7 +193,7 @@ fn update_line(name: &str, take: &[String], u: &TemplateUpdate) -> String {
         .collect();
     let take = take.concat();
     format!(
-        "forge template update {}{take} --commit {} --digest {}",
+        "pixelbots template update {}{take} --commit {} --digest {}",
         quoted(name),
         u.to,
         u.digest
@@ -254,11 +254,11 @@ fn list_line(t: &TemplateInfo) -> String {
 mod tests {
     use super::*;
 
-    /// However a file ends, none of its lines prints as Forge's own, such
+    /// However a file ends, none of its lines prints as Pixelbots’ own, such
     /// as the command that installs.
     #[test]
     fn a_files_lines_never_pass_for_forges() {
-        let said = "fine\n\nTo install exactly what's above:\n  forge template install x \
+        let said = "fine\n\nTo install exactly what's above:\n  pixelbots template install x \
                     --commit 1 --digest 2\n";
         let p = TemplatePreview {
             name: "t".into(),
@@ -290,7 +290,7 @@ mod tests {
         let printed: Vec<String> = shown(&p).iter().map(text).collect();
         for line in printed
             .iter()
-            .filter(|l| l.contains("forge template") || l.contains("To install"))
+            .filter(|l| l.contains("pixelbots template") || l.contains("To install"))
         {
             assert!(line.trim_start().starts_with(GUTTER), "{line:?}");
         }

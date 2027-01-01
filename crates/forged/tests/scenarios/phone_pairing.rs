@@ -1,4 +1,4 @@
-//! `forge phone pair`'s own steps through forged's socket, a relay on this
+//! `pixelbots phone pair`'s own steps through forged's socket, a relay on this
 //! Mac and a made-up phone (docs/spec-relay.md §4.5, §5.9). Every key, pass
 //! and address is made here.
 
@@ -218,7 +218,7 @@ async fn without_a_relay_nothing_starts() {
     let why = pair(&client, None, &mut you).await.expect_err("no relay");
     assert_eq!(
         why.to_string(),
-        "no relay yet; name one with forge phone pair --relay <address>"
+        "no relay yet; name one with pixelbots phone pair --relay <address>"
     );
     assert_eq!(you.passes, [""; 0]);
     assert!(phones.try_recv().is_err(), "no code was shown");

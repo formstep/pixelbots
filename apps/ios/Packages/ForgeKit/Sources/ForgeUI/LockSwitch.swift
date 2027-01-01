@@ -12,7 +12,7 @@ struct LockSwitch: View {
             Row(hasLead: false) {
             } main: {
                 RowText(
-                    title: Text("Face ID to open Forge"),
+                    title: Text("Face ID to open Pixelbots"),
                     second: lock.canLock
                         ? nil : SecondLine(.words("Set a passcode on this phone to use this.")))
             } tail: {

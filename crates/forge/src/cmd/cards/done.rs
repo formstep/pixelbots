@@ -9,7 +9,7 @@ use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, Ask, GrantScope, method,
 };
 
-/// The most asks forged gives in one answer.
+/// The most asks the background service gives in one answer.
 const ASKS: u32 = 500;
 
 /// Answer the ask whether card `number` is done with what's missing: who
@@ -32,7 +32,7 @@ pub(super) async fn not_done(
     });
     let id = id.with_context(|| {
         format!(
-            "Forge isn't asking whether card #{number} is done; `forge say --card {number} \
+            "Pixelbots isn't asking whether card #{number} is done; `pixelbots say --card {number} \
              \"…\"` writes on it"
         )
     })?;
@@ -102,7 +102,7 @@ mod tests {
         );
         let none = not_done(&client, None, 82, "no header").await;
         let why = none.expect_err("nothing asks about #82").to_string();
-        assert!(why.contains("forge say --card 82"), "{why}");
+        assert!(why.contains("pixelbots say --card 82"), "{why}");
         drop(client);
         let calls = forged.calls().await;
         let answers = calls

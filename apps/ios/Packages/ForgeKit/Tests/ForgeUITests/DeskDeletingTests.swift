@@ -20,7 +20,7 @@ private final class FailingLink: DeskLink {
     /// As forged refuses it where Git can't commit a card's work.
     static func uncommitted() throws -> FailingLink {
         let json = """
-            {"code": 4, "message": "`forge card show 44` says why",
+            {"code": 4, "message": "`pixelbots card show 44` says why",
              "data": {"in_the_way": "uncommitted", "card": 44}}
             """
         return FailingLink(.projectDeletion, .refused(try Wire.decode(RpcError.self, from: Data(json.utf8))))
@@ -309,16 +309,16 @@ private final class FailingLink: DeskLink {
         #expect(buttons.map(\.title) == ["Close"])
         #expect(words.contains("Not known yet"), "\(words)")
         let why =
-            "Forge didn't answer, so mobile till may be deleted or not. "
+            "Pixelbots didn't answer, so mobile till may be deleted or not. "
             + "If it's still in the list in a few minutes, try again."
         #expect(words.contains(why), "\(words)")
         try stage.dialogPicture().keep("w-delete-unknown-\(scheme)")
     }
 
-    /// On this Mac it's Forge that doesn't answer, not "your Mac".
+    /// On this Mac it's Pixelbots that doesn't answer, not "your Mac".
     @Test(arguments: [
-        (DeskMethod.projectDeletion, LinkError.noAnswer, "Can't delete mobile till", "Forge didn't answer."),
-        (.projectDelete, .notConnected, "That didn't work", "Forge isn't reached."),
+        (DeskMethod.projectDeletion, LinkError.noAnswer, "Can't delete mobile till", "Pixelbots didn't answer."),
+        (.projectDelete, .notConnected, "That didn't work", "Pixelbots isn't reached."),
     ])
     func aFailureNamesForge(_ method: DeskMethod, _ error: LinkError, _ title: String, _ why: String) async throws {
         let words = try await sayYes(link: FailingLink(method, error)).dialogParts().words

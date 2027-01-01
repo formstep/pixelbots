@@ -267,8 +267,8 @@ fn system_prompt(factory: &Factory, bot: &Bot, work: Work<'_>, you: Option<&str>
             "You work for the project `{project}` without its folder, so you have no file or \
              command tools: you can't read or change files or run commands. If the person wants \
              you to work on files, tell them to link the folder with their code by running \
-             `forge folder link <name> <path>` (a new, empty folder for new code), and to give \
-             it to the project with `forge project change {project} --folder <name>`."
+             `pixelbots folder link <name> <path>` (a new, empty folder for new code), and to give \
+             it to the project with `pixelbots project change {project} --folder <name>`."
         ),
     };
     format!(
@@ -370,7 +370,7 @@ mod tests {
             system.contains("without its folder, so you have no file or command tools"),
             "{system}"
         );
-        assert!(system.contains("`forge project change shop --folder <name>`"));
+        assert!(system.contains("`pixelbots project change shop --folder <name>`"));
         assert!(system.contains("- lead\n"), "its teammates: {system}");
         assert!(system.contains("- reviewer: Reviews changes\n"), "{system}");
         assert!(!system.contains("- developer"), "not itself: {system}");

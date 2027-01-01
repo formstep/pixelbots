@@ -254,7 +254,7 @@ async fn a_card_starts_the_workflow_you_name_on_it() {
     assert_eq!(code, code::CONFLICT);
     assert!(
         why.contains(
-            "more than one workflow for cards; name one with `forge card edit --workflow`"
+            "more than one workflow for cards; name one with `pixelbots card edit --workflow`"
         ),
         "{why}"
     );

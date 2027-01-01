@@ -33,7 +33,7 @@ pub enum CardCommand {
     /// activity.
     Show { number: u64 },
     /// Print the folder of a card's own copy of the repository, and nothing
-    /// else: `cd "$(forge card folder 80)"` goes there.
+    /// else: `cd "$(pixelbots card folder 80)"` goes there.
     Folder { number: u64 },
     /// Make a card; in Ready with a bot, it starts that bot.
     Create(CreateArgs),
@@ -43,16 +43,16 @@ pub enum CardCommand {
     Move {
         number: u64,
         /// `backlog`, `ready`, `in-progress`, `review`, `done`, or the id of
-        /// a column the board names itself (`forge card list` shows them).
+        /// a column the board names itself (`pixelbots card list` shows them).
         column: String,
         /// The version you saw; a card changed since is refused.
         #[arg(long)]
         version: Option<u64>,
     },
-    /// Say what's missing on a card Forge asks about (`#80 is finished:
+    /// Say what's missing on a card Pixelbots asks about (`#80 is finished:
     /// done?`): it's written on the card, and its bot works on.
     ///
-    /// If it is done, `forge approval resolve <id> once` says so.
+    /// If it is done, `pixelbots approval resolve <id> once` says so.
     NotDone {
         number: u64,
         /// What's missing, in words.
@@ -60,7 +60,7 @@ pub enum CardCommand {
         words: Vec<String>,
     },
     /// Take back your yes to a card whose work comes into your branch, or
-    /// waits its turn to: Forge asks you again whether it's done.
+    /// waits its turn to: Pixelbots asks you again whether it's done.
     TakeBack { number: u64 },
     /// Find cards by what they say: title, description, labels, or what you
     /// and bots wrote on them.
@@ -85,7 +85,7 @@ pub struct CreateArgs {
     title: Vec<String>,
     #[arg(long, default_value = "")]
     description: String,
-    /// The column's id, as for `forge card move`; the backlog without.
+    /// The column's id, as for `pixelbots card move`; the backlog without.
     #[arg(long)]
     column: Option<String>,
     #[arg(long, value_enum, default_value = "normal")]
@@ -247,7 +247,7 @@ pub async fn show(
         .await?)
 }
 
-/// The most messages forged gives in one answer.
+/// The most messages the background service gives in one answer.
 const PAGE: u32 = 500;
 
 /// All that's written on card `number`, oldest first.

@@ -128,7 +128,7 @@ async fn a_remote_oauth_server_stays_signed_in_across_restarts() {
     assert_eq!((docs.connect, docs.connected), (McpConnect::SignIn, false));
     let before = tools(&client, "docs").await.expect_err("not signed in");
     assert!(
-        before.contains("`docs` isn't connected on this Mac: `forge mcp connect docs`"),
+        before.contains("`docs` isn't connected on this Mac: `pixelbots mcp connect docs`"),
         "{before}"
     );
 
@@ -232,7 +232,7 @@ async fn a_token_is_sent_only_where_it_was_given_for() {
     assert!(
         refused.contains(&format!(
             "`docs` was connected for `{url}`, and mcp/servers.toml now says otherwise: \
-             `forge mcp connect docs` again"
+             `pixelbots mcp connect docs` again"
         )),
         "{refused}"
     );

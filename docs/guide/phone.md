@@ -31,7 +31,7 @@ pnpm exec wrangler login
 
 Put the relay on your account. The first time, Cloudflare asks which name your account's addresses should
 have; anyone may see it, so it needn't be yours. At the end it prints the relay's address, such as
-`forge-relay.example.workers.dev`:
+`relay.example.com`:
 
 ```sh
 pnpm exec wrangler deploy
@@ -55,7 +55,7 @@ pnpm exec wrangler secret put PASSES
 | Step | What it changes | To take it back |
 |---|---|---|
 | `wrangler login` | A login of yours is kept on this Mac | `pnpm exec wrangler logout` |
-| `wrangler deploy` | A program called `forge-relay` on your account, with an address on the internet | `pnpm exec wrangler delete` |
+| `wrangler deploy` | A Worker in your Cloudflare account at the address Wrangler prints | `pnpm exec wrangler delete` |
 | `wrangler secret put PASSES` | Who may use it | The same command with another hash. A Mac with the pass before isn't let in the next time it connects |
 
 `wrangler delete` takes the relay away for good: every paired device is cut off until there's a relay again.
@@ -65,10 +65,10 @@ Your factory, your chats and your code aren't touched by any of these.
 
 **On an iPhone.** Connect the phone to your Mac. From `relay/`, run `cd ..`
 to return to the `pixelbots` folder. Create `apps/ios/Config/Local.xcconfig`
-with your own bundle ID and Apple team ID. Git ignores this file.
+with your own bundle ID and Apple team ID. If you already have this file, keep your existing settings so your paired phone keeps its identity. Git ignores this file.
 
 ```text
-FORGE_BUNDLE_ID = com.yours.forge
+PIXELBOTS_BUNDLE_ID = com.yours.pixelbots
 DEVELOPMENT_TEAM = ABCDE12345
 ```
 
@@ -77,18 +77,18 @@ Find your team in Xcode under **Settings** and **Accounts**. To build the app, r
 ```sh
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim &&
 bash apps/ios/scripts/build-phone.sh &&
-cd apps/ios && xcodegen generate && open Forge.xcodeproj
+cd apps/ios && xcodegen generate && open Pixelbots.xcodeproj
 ```
 
 In Xcode, choose your phone and press **Run**. Enable Developer Mode if prompted.
 With a free Apple Account, rebuild the app after seven days.
 
-**On another Mac.** Build the Mac app there with `bash apps/mac/scripts/build.sh`, or copy `Forge.app` to it.
+**On another Mac.** Build the Mac app there with `bash apps/mac/scripts/build.sh`, or copy `Pixelbots.app` to it.
 On its first screen choose **On another Mac**.
 
 ## 3. Pair them
 
-On the Mac that runs Forge, open **Settings**, and under **Phones and other Macs** press **Pair…**. The first time
+On the Mac that runs Pixelbots, open **Settings**, and under **Phones and other Macs** press **Pair…**. The first time
 it asks for the relay's address and for the pass.
 
 - **iPhone:** scan the code that shows.
@@ -100,35 +100,35 @@ what makes sure that nobody stands between the two.
 The same without the app, in a terminal:
 
 ```sh
-forge phone pair --relay forge-relay.example.workers.dev
+pixelbots phone pair --relay relay.example.com
 ```
 
 ## What it may do
 
 Read your projects, chats, cards and what waits for you; write; stop a run; answer. A command, a budget, and
 what starts a bot need your face or finger on that device each time. The rest is answered on the Mac that runs
-Forge: whether a card is done, a changed file that decides what bots may do, a new bot or project.
+Pixelbots: whether a card is done, a changed file that decides what bots may do, a new bot or project.
 
 To take only answers without a face or finger from there:
 
 ```sh
-forge phone answers off
+pixelbots phone answers off
 ```
 
 ## When it's lost, or goes wrong
 
 - **A phone is lost:** press **Remove…** beside it in Settings, or the command under this list. It's shut out at
   once, also while the relay can't be reached.
-- **"Your Mac isn't connected":** it's asleep or offline, or Forge doesn't run there. Runs stop while a Mac
+- **"Your Mac isn't connected":** it's asleep or offline, or Pixelbots doesn't run there. Runs stop while a Mac
   sleeps, and go on when it's awake.
 - **"That code is used up or wrong":** it was there for longer than two minutes, or was used. Make a new one.
 
 ```sh
-forge phone list
+pixelbots phone list
 ```
 
 ```sh
-forge phone remove 1
+pixelbots phone remove 1
 ```
 
 Nothing tells you yet that a bot waits while the app is closed. That needs Apple's notifications, and those a

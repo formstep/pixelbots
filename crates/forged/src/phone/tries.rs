@@ -1,4 +1,4 @@
-//! How often connecting failed by each phone's door, for `forge phone list`
+//! How often connecting failed by each phone's door, for `pixelbots phone list`
 //! and the log's limit, and by the pairing door, for that limit alone
 //! (docs/spec-relay.md §5.7 to §5.9).
 //!

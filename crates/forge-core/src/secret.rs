@@ -311,12 +311,20 @@ mod tests {
 
     #[test]
     fn a_rule_for_forges_own_commands_reaches_no_secret() {
-        let g = grants(&[("KEY", &["forge browser goto …", "npm test"])]);
+        let g = grants(&[(
+            "KEY",
+            &[
+                "forge browser goto …",
+                "pixelbots browser goto …",
+                "npm test",
+            ],
+        )]);
         let reached = |rule: &str| {
             let rule = CommandRule::parse(rule, Mode::Always, RuleSource::RunGrant).unwrap();
             g.under(&rule).count()
         };
         assert_eq!(reached("forge browser goto …"), 0);
+        assert_eq!(reached("pixelbots browser goto …"), 0);
         assert_eq!(reached("npm test"), 1);
     }
 

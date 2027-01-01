@@ -38,7 +38,7 @@ fn folder(host: &FactoryHost, named: Option<&str>) -> Result<Folder, Failure> {
     place.map_err(Failure::not_found)?.folder.ok_or_else(|| {
         Failure::not_found(format!(
             "the project `{main}` has no folder; name one with `--folder`, or give it one with \
-             `forge project change {main} --folder <name>`"
+             `pixelbots project change {main} --folder <name>`"
         ))
     })
 }
@@ -55,7 +55,7 @@ pub async fn connect(daemon: &Daemon, p: GithubConnectParams) -> Result<GithubCo
         origin.as_deref().and_then(Repo::of_remote).ok_or_else(|| {
             refused(format!(
                 "the folder `{}` has no `origin` on GitHub; name its repository: \
-                 `forge github connect owner/name`",
+                 `pixelbots github connect owner/name`",
                 folder.name
             ))
         })?

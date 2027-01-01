@@ -75,7 +75,7 @@ import Testing
             opened += 1
             return Session(link: DemoLink(), clock: .demo())
         }
-        #expect(try await labels(stage).contains("Where is your Forge?"))
+        #expect(try await labels(stage).contains("Where should Pixelbots run?"))
         #expect(opened == 0 && keeper.asked.withLock(\.isEmpty))
         #expect(defaults.string(forKey: "forge") == nil)
         try await press("On this Mac", on: stage)
@@ -137,7 +137,7 @@ import Testing
         await entry.settled()
         await entry.forget()
         #expect(entry.couldntForget && entry.paired != nil)
-        #expect(DeskForget.forgets.contains("remove it in Forge's Settings there"))
+        #expect(DeskForget.forgets.contains("remove it in Pixelbots’ Settings there"))
     }
 
     /// An ask that came from another Mac is answered there: here it says so,
@@ -156,7 +156,7 @@ import Testing
         try await Task.sleep(for: Desk.rest * 2)
         let heard = try await stage.heard()
         #expect(!heard.contains { $0.label.contains("Allow") || $0.label.contains("Deny") })
-        #expect(heard.contains { $0.label.contains("the Mac that runs Forge") }, "\(heard.map(\.label))")
+        #expect(heard.contains { $0.label.contains("the Mac that runs Pixelbots") }, "\(heard.map(\.label))")
         try stage.picture().keep("desk-ask-away")
     }
 

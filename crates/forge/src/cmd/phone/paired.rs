@@ -94,7 +94,7 @@ fn stands(connection: &PhoneConnection, now_ms: i64) -> String {
 
 fn phones(phones: &[PhoneInfo], now_ms: i64) -> String {
     if phones.is_empty() {
-        return "No phone is paired. Pair one with forge phone pair.\n".into();
+        return "No phone is paired. Pair one with pixelbots phone pair.\n".into();
     }
     let rows: Vec<[String; 3]> = phones.iter().map(|phone| row(phone, now_ms)).collect();
     let widest = |column: usize| rows.iter().map(|row| wide(&row[column])).max();
@@ -164,16 +164,16 @@ fn left(unfinished: &[PhoneUnfinished]) -> Option<String> {
     let parts = unfinished.iter().map(|what| match what {
         PhoneUnfinished::File { number, why } => format!(
             "Phone {number} is shut out, but not removed yet:\n  {}\n\
-             Forge tries again every second. If forged restarts before that works, the\n\
+             Pixelbots tries again every second. If forged restarts before that works, the\n\
              phone is let in again: remove it again then.\n",
             one_line(why)
         ),
         PhoneUnfinished::Relay { number } => format!(
             "Phone {number} is shut out, but the relay hasn't heard yet that it's gone.\n\
-             Forge tells it as soon as it can.\n"
+             Pixelbots tells it as soon as it can.\n"
         ),
         PhoneUnfinished::Keys => "This Mac's keys for its phones aren't deleted yet. No phone \
-                                  needs them.\nForge tries again every minute.\n"
+                                  needs them.\nPixelbots tries again every minute.\n"
             .into(),
     });
     let parts: Vec<String> = parts.collect();

@@ -112,10 +112,10 @@ fn what_phones_may_answer_stands_under_the_relay() {
     }
 }
 
-/// It says so again when it stood that way already: forged answers alike.
+/// It says so again when it stood that way already: the background service answers alike.
 #[tokio::test]
 async fn the_switch_is_sent_as_you_named_it_and_fails_as_forged_does() {
-    let none = "No phone is paired. Pair one with forge phone pair.";
+    let none = "No phone is paired. Pair one with pixelbots phone pair.";
     let answers_it = move |call: &Request| {
         if call.params["signed_answers"] == true {
             return ok(call, Value::Null);
@@ -152,7 +152,7 @@ fn a_switch_says_what_phones_may_answer_now() {
 
 #[test]
 fn without_a_phone_the_way_to_pair_one_is_said() {
-    let none = "No phone is paired. Pair one with forge phone pair.\n";
+    let none = "No phone is paired. Pair one with pixelbots phone pair.\n";
     let mut status = status(Vec::new());
     status.connection = PhoneConnection::Off;
     let relay = "relay    relay.example · not connected\n";
@@ -214,14 +214,14 @@ fn all_thats_left() -> Vec<PhoneUnfinished> {
 const LEFT: &str = "\
 Phone 2 is shut out, but not removed yet:
   phone.toml can't be written: Permission denied (os error 13)
-Forge tries again every second. If forged restarts before that works, the
+Pixelbots tries again every second. If forged restarts before that works, the
 phone is let in again: remove it again then.
 
 Phone 3 is shut out, but the relay hasn't heard yet that it's gone.
-Forge tells it as soon as it can.
+Pixelbots tells it as soon as it can.
 
 This Mac's keys for its phones aren't deleted yet. No phone needs them.
-Forge tries again every minute.
+Pixelbots tries again every minute.
 ";
 
 #[test]
@@ -293,7 +293,7 @@ async fn a_removal_asks_for_the_number_you_named_and_fails_as_forged_does() {
     assert_eq!(calls, [asked(2), asked(7)]);
 }
 
-/// Prints what each looks like, for whoever checks it. forged sends each of
+/// Prints what each looks like, for whoever checks it. the background service sends each of
 /// these: a phone that's shut out isn't among the phones, and keys are left
 /// only without a phone.
 #[test]

@@ -121,7 +121,7 @@ pub async fn change(daemon: &Daemon, p: ProjectChangeParams) -> Result<ProjectIn
 pub(super) fn missing(named: &str) -> Failure {
     let named = forge_core::text::shown(named);
     Failure::not_found(format!(
-        "there's no project `{named}`; `forge project list` shows which there are"
+        "there's no project `{named}`; `pixelbots project list` shows which there are"
     ))
 }
 

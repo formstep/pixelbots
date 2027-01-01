@@ -66,7 +66,7 @@ pub(super) fn new_bot_ask(ask: &NewBotAsk) -> Vec<String> {
     out
 }
 
-/// A new bot, whole: what it's called and does, what it may do, in Forge's
+/// A new bot, whole: what it's called and does, what it may do, in Pixelbots’
 /// words, and what it's told.
 fn new_bot(bot: &NewBot) -> Vec<String> {
     let mut out = vec![format!("  new bot: {} · {}", called(bot), clean(&bot.job))];
@@ -117,7 +117,7 @@ mod tests {
         }
     }
 
-    /// Nothing a bot wrote starts a row as Forge's words do.
+    /// Nothing a bot wrote starts a row as Pixelbots’ words do.
     #[test]
     fn a_plan_is_shown_whole_and_none_of_it_passes_for_forges_words() {
         let mut plan = PlanAsk {
@@ -196,7 +196,7 @@ mod tests {
         );
     }
 
-    /// What it may do is Forge's, and stands before what the lead wrote.
+    /// What it may do is Pixelbots’, and stands before what the lead wrote.
     #[test]
     fn a_new_bot_is_shown_with_what_it_may_do_and_all_its_told() {
         let mut ask = NewBotAsk {

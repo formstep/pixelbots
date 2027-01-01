@@ -23,7 +23,7 @@ struct DeskPutBack: View {
     var body: some View {
         let saved = store.shelf.snapshots
         DeskSheet(name: "Bring files back") {
-            Text("Forge saves your files before a git command throws them away.")
+            Text("Pixelbots saves your files before a git command throws them away.")
         } rows: {
             if let why = problem ?? saved.problem { FailureLine(words: flowing(why)) }
             if saved.value?.isEmpty == true { EmptyLine("Nothing was thrown away yet.") }
@@ -74,7 +74,7 @@ struct DeskAbout: View {
     var body: some View {
         let status = store.shelf.status.value
         let checks = store.shelf.checks
-        DeskSheet(name: "Forge") {
+        DeskSheet(name: "Pixelbots") {
             if let status {
                 let moment = session.moment
                 Text(verbatim: "Version \(inALine(status.version)), running since \(moment.when(status.startedAtMs))")

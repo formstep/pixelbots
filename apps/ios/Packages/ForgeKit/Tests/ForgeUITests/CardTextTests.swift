@@ -74,10 +74,10 @@ import Testing
 
     @Test(arguments: [
         (#"{"person": "kim"}"#, "someone"), (#""robot""#, "someone"),
-        (#"{"bot": "gone"}"#, "gone"), (#""forge""#, "Forge"),
+        (#"{"bot": "gone"}"#, "gone"), (#""forge""#, "Pixelbots"),
     ])
     func whoeverElseWroteItIsSaid(_ by: String, _ name: String) async throws {
-        for tainted in name == "Forge" ? [false] : [false, true] {
+        for tainted in name == "Pixelbots" ? [false] : [false, true] {
             let stage = try await stage(card(Self.asks, by: by, tainted: tainted))
             let heard = try await stage.heard()
             let who = try #require(heard.first { $0.label.hasPrefix(Self.before) })

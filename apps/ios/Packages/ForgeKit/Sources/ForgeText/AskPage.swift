@@ -253,7 +253,7 @@ extension AskPage {
     static let forge = "forge"
     static let answerThere = "Answer this on your Mac"
 
-    static func name(_ bot: String) -> String { bot == forge ? "Forge" : inALine(bot) }
+    static func name(_ bot: String) -> String { bot == forge ? "Pixelbots" : inALine(bot) }
 
     /// Forge's sentence for what's asked. A bot's own words are never in it,
     /// but for the few it says its question is about.
@@ -278,9 +278,9 @@ extension AskPage {
         case .trust(let trust):
             let path = code(trust.path)
             return switch trust.change {
-            case .known(.new): "\(path) appeared outside Forge"
-            case .known(.deleted): "\(path) was deleted outside Forge"
-            case .known(.changed), .other: "\(path) changed outside Forge"
+            case .known(.new): "\(path) appeared outside Pixelbots"
+            case .known(.deleted): "\(path) was deleted outside Pixelbots"
+            case .known(.changed), .other: "\(path) changed outside Pixelbots"
             }
         case .proposal(let proposal): return "\(inALine(proposal.bot)) proposes a rule for the team"
         case .text(let text):
@@ -333,7 +333,7 @@ extension AskPage {
             warnings.append(
                 "\(by) had read content from outside: \(starts) would count as having read it too")
         }
-        if start.project == nil { warnings.append("Forge can't read which project this is for.") }
+        if start.project == nil { warnings.append("Pixelbots can't read which project this is for.") }
         if let folder = start.folder, !folder.linked {
             warnings.append(
                 "It can't start: the folder \(inALine(folder.name)) isn't linked on your Mac.")
@@ -364,11 +364,11 @@ extension AskPage {
         box = change(trust.diff ?? [])
         if trust.stale == true {
             warnings = [
-                "It changed again since you were asked: trusting it is refused, and Forge asks "
+                "It changed again since you were asked: trusting it is refused, and Pixelbots asks "
                     + "about it as it is now."
             ]
         } else if box.isEmpty {
-            warnings = ["Forge can't show what changed: read the file before you answer."]
+            warnings = ["Pixelbots can't show what changed: read the file before you answer."]
         }
         notes = ["It decides what bots may do; the change isn't in the factory's last commit."]
     }
@@ -424,7 +424,7 @@ extension AskPage {
                 "Its command line or address is the factory's; OK it only if you know it."
             ]
             notes = [
-                "It's new, or its entry in mcp/servers.toml changed. Forge starts it for bots only "
+                "It's new, or its entry in mcp/servers.toml changed. Pixelbots starts it for bots only "
                     + "once you OK it, and then asks about its tools."
             ]
         } else {
@@ -452,11 +452,11 @@ extension Ask.Text {
             "The file changed since: accepting is refused. Reject it, and \(inALine(bot)) can "
                 + "propose again from the file as it is."
         case .brief:
-            "A file has its name now: accepting is refused, and Forge won't write over it. "
+            "A file has its name now: accepting is refused, and Pixelbots won't write over it. "
                 + "Reject it."
         case .term: "The glossary can't take its row now: accepting is refused. Reject it."
         case .decision:
-            "A decision has its name now: accepting is refused, and Forge won't make another. "
+            "A decision has its name now: accepting is refused, and Pixelbots won't make another. "
                 + "Reject it."
         }
     }

@@ -1,8 +1,8 @@
-# Forge Relay and the phone's way into Forge: specification
+# Pixelbots Relay and the phone's way into Pixelbots: specification
 
 Status: accepted, 2026-12-24. It stands under
 [ADR 42](../forge/knowledge/adr/0042-a-phone-reaches-forge-through-a-relay-that-cant-read-it.md),
-beside [docs/spec-ios.md](spec-ios.md) (the app) and [docs/spec.md](spec.md) (Forge itself; a
+beside [docs/spec-ios.md](spec-ios.md) (the app) and [docs/spec.md](spec.md) (Pixelbots itself; a
 number such as §14.2 without a link points there, one such as [§4.2](#42-the-connection) here).
 The ADR's names, methods and limits are kept. Where this file needs more than the ADR gives,
 [§14](#14-what-this-adds-to-adr-42) says so. What couldn't be confirmed on a maker's page is
@@ -18,7 +18,7 @@ and no iPhone. "Today" means the code on `main` at `9d880efa`.
 ## 1. What is built
 
 ```text
-iPhone app ──WebSocket──▶ Forge Relay ◀──WebSocket── forged on the Mac
+iPhone app ──WebSocket──▶ Pixelbots Relay ◀──WebSocket── forged on the Mac
     │       (TLS to the relay)     (TLS to the relay)        │
     └───────── TLS 1.3, both keys pinned (forge-phone) ──────┘
                  JSON-RPC, one object per line (§14.2)
@@ -30,12 +30,12 @@ the Mac's JSON-RPC protocol, cut down to a list of methods.
 
 | Part | Where | What it does |
 |---|---|---|
-| Forge Relay | `relay/` | passes bytes between a Mac and its phones; stores none; knows no key |
+| Pixelbots Relay | `relay/` | passes bytes between a Mac and its phones; stores none; knows no key |
 | The notification gateway | a route of the hosted relay, `relay/src/push.ts` | hands Apple a notification of fixed words |
 | The connection's code | `crates/forge-phone` | TLS between phone and Mac, the pairing code, the relay's frames, the bytes an answer signs. The same code at both ends |
 | Its way to Swift | `apps/ios/phone` (crate `forge-phone-swift`) | `forge-phone` exported to Swift and nothing else ([§4.3](#43-forge-phone)) |
 | forged's side | `crates/forged/src/phone.rs`, `phone/` | connects out, serves paired phones, decides what they may call |
-| New in Forge | `forge-proto`, `forged`, `forge` | `ask_you`, pictures in messages, the phone surface's version, `forge phone …`, a part of the settings page |
+| New in Pixelbots | `forge-proto`, `forged`, `forge` | `ask_you`, pictures in messages, the phone surface's version, `pixelbots phone …`, a part of the settings page |
 
 Words this file adds (for the glossary, [§13.2](#132-forgeknowledgeglossarymd)):
 
@@ -171,7 +171,7 @@ there it starts when others use the app).
 | `GET /v1/mac`, a WebSocket upgrade | forged | opens the place |
 | `GET /v1/phone`, a WebSocket upgrade | the app | comes in by a door |
 | `POST /v1/push` | forged | one notification ([§9](#9-notifications)) |
-| `GET /v1/health` | anyone | `200 {"relay":1}`, so `forge phone` can tell a relay from a mistyped address |
+| `GET /v1/health` | anyone | `200 {"relay":1}`, so `pixelbots phone` can tell a relay from a mistyped address |
 
 **Headers of the upgrade.** Hex is lowercase.
 
@@ -245,7 +245,7 @@ Mac that waits all day for a phone costs nothing. The relay sends no pings and r
 
 Two Macs that hold the same place key (a Mac restored from another's backup) would so throw each
 other out without end. forged therefore waits at least 30 seconds before connecting again after a
-4409, and says in its log and in `forge phone list` that another Mac uses this Mac's place.
+4409, and says in its log and in `pixelbots phone list` that another Mac uses this Mac's place.
 
 **Connecting again.**
 
@@ -315,7 +315,7 @@ After the upgrade, a close code with the same kind of word as its reason:
 | 4400 | `bad_frame` | text on a phone's socket, a control message that doesn't parse or is over its size, bytes without a channel, a tenth door | a bug: it logs it and connects again as after a failure |
 | 4403 | `door` | the door isn't on the Mac's list | the app stops and says so ([§3.4](#34-keepalive-reconnecting-and-two-connections-for-one-side)) |
 | 4408 | `closed` | the Mac ended this channel: the handshake failed or took too long, or it heard nothing for 60 seconds | the app connects again as after a failure |
-| 4404 | `no_mac` | no Mac holds this place open, it just left, or it hasn't said yet which doors are open | the app says the Mac can't be reached (asleep, off, or Forge isn't running) and tries again |
+| 4404 | `no_mac` | no Mac holds this place open, it just left, or it hasn't said yet which doors are open | the app says the Mac can't be reached (asleep, off, or Pixelbots isn't running) and tries again |
 | 4409 | `replaced` | a newer connection took this one's place | a phone connects again; forged waits 30 seconds first |
 | 4410 | `again` | the Mac's connection is a new one | the app connects again at once |
 | 4413 | `too_large` | a binary message over the size | a bug, as 4400 |
@@ -404,7 +404,7 @@ open.
   can come in at no place as a phone, since a door is on a list only while the Mac that owns it is
   connected. The only thing an end ever reaches through the relay is the other end of its own
   place: it's no proxy to anywhere.
-- **On the Mac** the pass is typed once, when `forge phone pair` asks for it, and kept in the
+- **On the Mac** the pass is typed once, when `pixelbots phone pair` asks for it, and kept in the
   Keychain ([§4.1](#41-keys)).
 - **Taking a pass back** is taking its hash out of `PASSES`. The Mac's next connection is refused
   with 401; one that's open stays until it next connects.
@@ -437,7 +437,7 @@ pnpm exec wrangler secret put PASSES     # asks for the value: paste the hash
 [`wrangler login`](https://developers.cloudflare.com/workers/wrangler/commands/general/),
 [`deploy` and `secret put`](https://developers.cloudflare.com/workers/wrangler/commands/workers/)
 are Cloudflare's commands; `secret put` asks for the value, or reads it from a pipe, and puts a new
-version of the Worker in place at once. The pass goes to the Mac when `forge phone pair` asks. For
+version of the Worker in place at once. The pass goes to the Mac when `pixelbots phone pair` asks. For
 notifications, once Apple's keys exist ([§9.2](#92-the-gateway)):
 
 ```sh
@@ -453,7 +453,7 @@ no secrets, go into `vars` in `wrangler.jsonc`, followed by `pnpm exec wrangler 
 That fits one person. Before others use it, it gets a domain of its own (a route in
 `wrangler.jsonc`, and `workers_dev: false`), and Macs move to it without pairing again
 ([§4.8](#48-moving-to-another-relay-address)). Because the first address is Onur's account's own,
-forged has no relay built in yet: the first `forge phone pair` is given it with `--relay`.
+forged has no relay built in yet: the first `pixelbots phone pair` is given it with `--relay`.
 
 ### 3.10 Updating it without cutting everyone off
 
@@ -533,7 +533,7 @@ from the Mac, which is why forged joins the pieces of a streaming reply before i
 The same code, two ways. Both end with an address and a pass to give your Mac.
 
 **On your own Cloudflare account:** the five commands of [§3.9](#39-deploying), in a clone of this
-repository. Leave the `APNS_` settings empty: notifications go through Forge's gateway
+repository. Leave the `APNS_` settings empty: notifications go through Pixelbots’ gateway
 ([§9.5](#95-a-relay-you-host-yourself)).
 
 **On your own machine, with [`workerd`](https://github.com/cloudflare/workerd),** the runtime
@@ -549,8 +549,8 @@ Cloudflare runs Workers on, which serves Durable Objects by itself:
 4. Put a web server that ends TLS in front of it and passes WebSockets through, such as Caddy with
    `reverse_proxy 127.0.0.1:8787`. forged and the app speak `wss` to everything but `localhost`.
    Turn off its access log, or know that it holds addresses and times.
-5. On the Mac: `forge phone pair --relay relay.example.org` the first time, or
-   `forge phone relay relay.example.org` to move ([§4.8](#48-moving-to-another-relay-address)). It
+5. On the Mac: `pixelbots phone pair --relay relay.example.org` the first time, or
+   `pixelbots phone relay relay.example.org` to move ([§4.8](#48-moving-to-another-relay-address)). It
    asks for the pass.
 
 Without the rate limit bindings, which `workerd` may not have, the relay skips the limits of
@@ -570,7 +570,7 @@ not this file.
 
 ## 4. Encryption and pairing
 
-No cipher, handshake or key agreement is Forge's own. What's used: TLS 1.3 as
+No cipher, handshake or key agreement is Pixelbots’ own. What's used: TLS 1.3 as
 [rustls](https://docs.rs/rustls/0.23.49/rustls/) does it, ECDSA signatures on P-256 (aws-lc-rs on
 the Mac, the Secure Enclave on the phone), and SHA-256. Outside TLS, SHA-256 only names things: a
 place, the pairing door, the six digits, an ask as it was shown.
@@ -588,18 +588,18 @@ SubjectPublicKeyInfo in DER (91 bytes for P-256).
 | The relay pass | forged | Keychain, account `phone/relay-pass`, with the address it was typed for, as it's sent to no other relay (and `phone/relay-pass-before` during a move, [§4.8](#48-moving-to-another-relay-address)) | typed by you | typed anew |
 | A phone's connection key, one for each Mac | the app | the Secure Enclave. It never leaves it, is in no backup, and signs only while the phone is unlocked (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`), without Face ID: the app connects only while it's in front | at pairing | when the pairing is deleted in the app |
 | A phone's answer key, one for each Mac | the app | the Secure Enclave, with `.privateKeyUsage` and `.biometryCurrentSet`: every signature needs Face ID or Touch ID, and the key is useless once a face or finger is added or removed | at pairing | with the pairing, or when the phone's biometry changes |
-| The pairing secret | forged | memory only | by `forge phone pair` | at its first use, or after 2 minutes |
+| The pairing secret | forged | memory only | by `pixelbots phone pair` | at its first use, or after 2 minutes |
 | A phone's door | forged and the app | `phone.toml` ([§5.1](#51-files-and-modules)); the app's Keychain | at pairing | when the phone is removed |
 | The paired phones' public keys | forged | `phone.toml` | at pairing | when the phone is removed |
 | The hash of the Mac's key | the app | its Keychain | read from the pairing code | with the pairing |
 | Apple's keys for notifications | the hosted relay | Cloudflare secrets ([§3.9](#39-deploying)) | by Onur, at Apple | revoked at Apple |
 | A phone's device token | forged | `phone.toml` | by `phone.push` | replaced, turned off, or Apple says it's gone |
 
-On the Mac the three secrets go through `platform::secrets::Store`, as every secret Forge holds:
-the Keychain for the installed Forge, files only you can read under `FORGE_HOME/secrets/` for a
+On the Mac the three secrets go through `platform::secrets::Store`, as every secret Pixelbots holds:
+the Keychain for the installed Pixelbots, files only you can read under `FORGE_HOME/secrets/` for a
 development daemon. Each name after `phone/` has a `-`, which no bot's secret can have, so none is
 ever a secret of a bot in a factory called `phone`. The Mac's key is a Keychain item and not a
-Secure Enclave key, since that asks for a signed app, which Forge isn't yet. `phone.toml` is in
+Secure Enclave key, since that asks for a signed app, which Pixelbots isn't yet. `phone.toml` is in
 forged's folder, which a sandboxed command can't read (`platform/sandbox.rs` gives it no access at
 all).
 
@@ -614,7 +614,7 @@ from the process's default.
 - **Raw public keys both ways** ([RFC 7250](https://www.rfc-editor.org/rfc/rfc7250)): no
   certificate, no authority, no name, no date that runs out. Each side sends its key with
   [`AlwaysResolvesServerRawPublicKeys`](https://docs.rs/rustls/0.23.49/rustls/server/struct.AlwaysResolvesServerRawPublicKeys.html)
-  or its client twin, and checks the other's with a verifier of Forge's whose
+  or its client twin, and checks the other's with a verifier of Pixelbots’ whose
   `requires_raw_public_keys()` is true. rustls's
   [`raw_key_openssl_interop`](https://github.com/rustls/rustls/tree/main/examples) example shows the
   wiring.
@@ -718,7 +718,7 @@ that's `Full` wasn't taken, in whole or in part, and the channel goes on.
 the pairing code's text, and the client only draws it. Its row in forge-rust-style's table:
 `forge-phone` may depend on rustls, aws-lc-rs, sha2, serde, serde_json and thiserror, with `link`
 also tokio, tokio-tungstenite, futures-util, tokio-rustls and rustls-platform-verifier (the last
-two are reqwest's way of speaking TLS and of asking the system's roots), and on no crate of Forge.
+two are reqwest's way of speaking TLS and of asking the system's roots), and on no crate of Pixelbots.
 
 **To Swift.** The app gets it through `apps/ios/phone`, a crate `forge-phone-swift` that holds only
 [UniFFI](https://mozilla.github.io/uniffi-rs/latest/swift/overview.html) exports and decides
@@ -815,7 +815,7 @@ of a port and a dot at the end of the name are refused too.
 
 ### 4.5 Pairing, step by step
 
-1. **You start it on the Mac:** `forge phone pair`, or `p` under Phones in the settings. The first
+1. **You start it on the Mac:** `pixelbots phone pair`, or `p` under Phones in the settings. The first
    time, forged makes the Mac's key and the place key, takes the relay's address (`--relay`) and
    asks for the pass, asks the relay's `/v1/health`, and connects. If the relay doesn't answer or
    refuses the pass, pairing stops there and says which. With 8 phones paired it stops too: "8
@@ -836,7 +836,7 @@ of a port and a dot at the end of the name are refused too.
    ```
 
 5. **forged checks the secret** in constant time. If it's wrong, used or late, the answer is
-   `FORBIDDEN`, "this pairing code is used up or wrong; make a new one with forge phone pair", and
+   `FORBIDDEN`, "this pairing code is used up or wrong; make a new one with pixelbots phone pair", and
    that pairing is over. The channel and the door close as after a `y` (below). Which of the three it
    was isn't said.
 6. **Both ends work out six digits** and show them:
@@ -871,8 +871,8 @@ of a port and a dot at the end of the name are refused too.
    back, also when forged was restarted in those 30 seconds: at its start forged waits 30 seconds
    for each of those, counted from when its door is open, and then removes it. If removing a phone
    that didn't come back fails, forged tries again, and never reports it as done before it is.
-   Only once the phone is back and saved is `forge phone pair` done:
-   `Paired as phone 1.` The Mac shows a notification, "A phone was paired with Forge (phone 1)", whoever started the pairing. It holds
+   Only once the phone is back and saved is `pixelbots phone pair` done:
+   `Paired as phone 1.` The Mac shows a notification, "A phone was paired with Pixelbots (phone 1)", whoever started the pairing. It holds
    the number and not the name, which is the phone's own words (`platform/notify.rs` shows no
    words from outside on a screen that may be locked).
 8. **`n`, or 120 seconds without an answer:** `FORBIDDEN`, "pairing was refused on the Mac" or
@@ -885,7 +885,7 @@ sentence.
 
 | `data` | Message |
 |---|---|
-| `{"why":"bad_code"}` | "this pairing code is used up or wrong; make a new one with forge phone pair" |
+| `{"why":"bad_code"}` | "this pairing code is used up or wrong; make a new one with pixelbots phone pair" |
 | `{"why":"refused"}` | "pairing was refused on the Mac". Also when the pairing was ended there in another way |
 | `{"why":"not_confirmed"}` | "nobody confirmed on the Mac in time" |
 
@@ -912,7 +912,7 @@ characters (§16.8); the digits are what you check.
 
 ### 4.6 Removing a phone
 
-`forge phone remove <number>`, or `x` on its line in the settings and then `y`:
+`pixelbots phone remove <number>`, or `x` on its line in the settings and then `y`:
 
 1. forged takes it out of `phone.toml` and writes the file. From here its keys are accepted
    nowhere.
@@ -925,7 +925,7 @@ does it get the rest of a long answer that was going out. Only what the link had
 still reach it: the message it's sending, one that waits behind it, and what the WebSocket has not
 written yet. That's 320 KiB at most, and beside it what the system keeps for a slow connection.
 
-**What can't be finished is said,** by the removal itself and then by `forge phone list` until it's
+**What can't be finished is said,** by the removal itself and then by `pixelbots phone list` until it's
 done. The phone is shut out all the same:
 
 - **The file can't be written.** The removal is refused with the reason, and forged tries again
@@ -942,7 +942,7 @@ done. The phone is shut out all the same:
 A number that isn't there is `NOT_FOUND`, "phone 7 isn't paired", and nothing changes.
 
 When the last phone is removed, forged deletes the Mac's key and the place key and closes its
-connection to the relay. A Forge with no paired phone connects to nothing. If the secret store
+connection to the relay. A Pixelbots with no paired phone connects to nothing. If the secret store
 refuses, forged tries again every minute, and when it starts again: it knows by `phone.toml`, which
 stays. Until a first phone was kept there is no such file. So the keys of a first pairing may be left
 if forged was stopped or killed before a first phone was kept, or if deleting them failed and forged
@@ -957,12 +957,12 @@ with when it was last seen.
 The Mac's key changes when every phone has been removed and one is paired again: a new key, a new
 place key, a new place. There's no command for it, because a new key means every phone pairs again
 anyway. It's what to do when the Mac or a backup of it may have been copied, and when
-`forge phone list` says another Mac uses this Mac's place
+`pixelbots phone list` says another Mac uses this Mac's place
 ([§3.4](#34-keepalive-reconnecting-and-two-connections-for-one-side)).
 
 ### 4.8 Moving to another relay address
 
-`forge phone relay <address>` moves a Mac and its phones without pairing again. It's also how the
+`pixelbots phone relay <address>` moves a Mac and its phones without pairing again. It's also how the
 hosted relay leaves its `workers.dev` address.
 
 1. forged asks for the new relay's pass, asks its `/v1/health`, and opens the same place there: the
@@ -972,7 +972,7 @@ hosted relay leaves its `workers.dev` address.
    that came in elsewhere keeps it and uses it from its next connection on. The Mac says it inside
    the TLS connection, so a relay can't send a phone anywhere.
 3. forged leaves the old relay when every paired phone has come in through the new one, or after 30
-   days. `forge phone list` names the phones that haven't moved; one that's too late pairs again.
+   days. `pixelbots phone list` names the phones that haven't moved; one that's too late pairs again.
 
 ---
 
@@ -1038,7 +1038,7 @@ push = { token = "<hex>", environment = "production" }    # absent: no notificat
 
 During a move it also has `relay_before` and `moved` ([§4.8](#48-moving-to-another-relay-address)).
 A file that doesn't read keeps forged from serving phones, and from nothing else; it says so in its
-log and in `forge phone list`.
+log and in `pixelbots phone list`.
 
 ### 5.2 The connection out
 
@@ -1074,7 +1074,7 @@ log and in `forge phone list`.
   TLS connection for every phone. An answer a phone was owed is lost with the old one: it asks
   again, events come back with `since_seq`, and a write sent twice is done once
   ([§5.5](#55-a-write-is-done-once)).
-- **While no relay answers** forged keeps trying, and `forge phone list` says since when.
+- **While no relay answers** forged keeps trying, and `pixelbots phone list` says since when.
 - **Power.** While a run waits on an ask a phone may answer and a phone is paired, forged holds
   the Mac awake with `caffeinate -s`, which holds only on mains power. Without it a notification
   would lead to a Mac that went to sleep meanwhile. On battery the Mac sleeps as before and the ask
@@ -1109,8 +1109,8 @@ refused with `FORBIDDEN`, "a phone can't be a bot's session". The answer:
 
 | The app's `phone` | `data` | Message |
 |---|---|---|
-| below `MIN_PHONE_VERSION` | `{"update":"app","phone":<forged's>,"min_phone":<forged's>}` | "this app is too old for the Forge on your Mac; update the app" |
-| above `PHONE_VERSION` | `{"update":"mac", …}` | "the Forge on your Mac is older than this app; update Forge on the Mac" |
+| below `MIN_PHONE_VERSION` | `{"update":"app","phone":<forged's>,"min_phone":<forged's>}` | "this app is too old for the Pixelbots on your Mac; update the app" |
+| above `PHONE_VERSION` | `{"update":"mac", …}` | "the Pixelbots on your Mac is older than this app; update Pixelbots on the Mac" |
 
 **Until others use the app** (I12 of its spec) nothing is promised: one person builds both sides, so
 forged serves one version, `MIN_PHONE_VERSION == PHONE_VERSION`, and refuses any other with the
@@ -1140,7 +1140,7 @@ updated separately, so:
 3. **A change that can't be added** makes `PHONE_VERSION` one more. forged goes on serving the
    earlier ones: `phone/compat.rs` rewrites what leaves forged for a phone of an older version, and
    what comes from one, and that version's fixtures are run through it.
-4. **`MIN_PHONE_VERSION` rises** no sooner than 12 months after the first Forge release that spoke
+4. **`MIN_PHONE_VERSION` rises** no sooner than 12 months after the first Pixelbots release that spoke
    the next version. `forge-proto/src/phone.rs` has the table of versions with those dates.
 5. **The app** speaks one version and reads what it doesn't know as something new (its spec). So a
    kind of ask added within a version reaches an app that can't show it, and the app says to answer
@@ -1196,7 +1196,7 @@ pause is durable, applies to every run-start path, and never discards a message 
 - `channel.post`: the text as on the Mac (100,000 characters) and up to 4 pictures
   ([§8.3](#83-on-messages)). Text that starts with `/` or `!` is text: `rpc/chat.rs` gives it
   no command meaning, and a test keeps it so for a phone. App slash commands are handled locally;
-  Forge has no shell prompt. A line that begins with `:model` isn't text: it chooses what a bot or the factory
+  Pixelbots has no shell prompt. A line that begins with `:model` isn't text: it chooses what a bot or the factory
   runs with. From a phone it's `FORBIDDEN`, "a phone can't choose a model; do that on the Mac".
 - An answer whose line would pass 6 MiB isn't sent; the phone gets `TOO_LONG` (10), "the answer is too
   long for a phone; ask for less", and asks for fewer (`channel.history`'s `limit`). Nothing else is
@@ -1245,13 +1245,13 @@ Each write carries `request_id` in its params: a UUID as 36 lowercase characters
 - Before the handler runs, forged writes `(phone, request_id, digest, started)` into
   `phone_requests` in that factory's database, where `digest` is the SHA-256 of the method and the
   remaining params. After it, the result is kept in the row. A handler that refuses the write has
-  stored nothing, and the row is removed. One that Forge fails at (`INTERNAL`) may be half done, a
+  stored nothing, and the row is removed. One that Pixelbots fails at (`INTERNAL`) may be half done, a
   stop's message kept and its runs going on, say: the row stays without a result. So whatever fails
   after a handler's first commit is `INTERNAL`, never a refusal.
 - **The same id again:** with the same digest and a kept result, the phone gets that result and
   nothing is done. While the first is still being done, the second waits for it. With another
   digest: `CONFLICT`, "this request_id was used for another request". With a row that has no
-  result, because forged stopped in between or failed at it: `CONFLICT`, "Forge stopped or failed
+  result, because forged stopped in between or failed at it: `CONFLICT`, "Pixelbots stopped or failed
   while it did this; look whether it was done before you send it again". The unknown outcome is
   shown, not guessed (§16.4).
 - Rows are kept 7 days. `phone.push` has no factory and sets one value, so sending it twice
@@ -1293,7 +1293,7 @@ paid for ([§3.12](#312-cost)), and nobody reads faster.
 | Subscriptions | one for each factory, and as far behind as a client on the Mac may be | as on the Mac's socket |
 | Silence | 60 seconds without a line | the channel is closed (4408). The app sends `session.ping` every 20 seconds while it's in front, and forged answers each at once |
 | The handshake, then the hello | 10 seconds each | the channel is closed |
-| Handshakes that fail by one phone's door | none: the door stays open, so nobody who has it can lock its phone out | each is counted, and the log has a limit for them ([§5.8](#58-whats-written-down)); from 10 in 24 hours `forge phone list` says so |
+| Handshakes that fail by one phone's door | none: the door stays open, so nobody who has it can lock its phone out | each is counted, and the log has a limit for them ([§5.8](#58-whats-written-down)); from 10 in 24 hours `pixelbots phone list` says so |
 
 **What counts as failed** is a channel by a paired phone's door that ends before the key is proven:
 a wrong key, broken TLS, 10 seconds passed, the other end left, or a newer connection took its
@@ -1319,8 +1319,8 @@ that breaks once its key is proven has a line each time: nobody else can prove i
 
 **A phone's acts are told from the Mac's** where one may want to know later. The events of a
 phone's write (`message.posted`, `run.cancelled`, `approval.resolved`) carry
-`"via": {"phone": <number>}` in their data; without it, it was done on the Mac, or by Forge: what
-Forge says to it, or the runs that end with the one you stopped, have none. A message on a card
+`"via": {"phone": <number>}` in their data; without it, it was done on the Mac, or by Pixelbots: what
+Pixelbots says to it, or the runs that end with the one you stopped, have none. A message on a card
 answers "not done" to an open ask whether that card is, from a phone as from the Mac (§8.4), and
 that answer has `via` too. The log on the
 factory page ends such a line with `· from iPhone 15`. An approval's row keeps `via` too, with the
@@ -1330,18 +1330,18 @@ from your phone is yours.
 ### 5.9 The CLI
 
 ```text
-forge phone pair [--relay <address>]     pair a phone (§4.5)
-forge phone list                         the relay, the switch, the paired phones
-forge phone remove <number>              remove one (§4.6)
-forge phone relay <address>              move to another relay (§4.8)
-forge phone answers <on|off>             the switch of §6.1
+pixelbots phone pair [--relay <address>]     pair a phone (§4.5)
+pixelbots phone list                         the relay, the switch, the paired phones
+pixelbots phone remove <number>              remove one (§4.6)
+pixelbots phone relay <address>              move to another relay (§4.8)
+pixelbots phone answers <on|off>             the switch of §6.1
 ```
 
 The last two aren't in ADR 42 ([§14](#14-what-this-adds-to-adr-42)).
 
 ```text
-$ forge phone pair
-Scan this with the Forge app, or paste the line under it. Good for 2 minutes.
+$ pixelbots phone pair
+Scan this with the Pixelbots app, or paste the line under it. Good for 2 minutes.
 
   <the QR code>
 
@@ -1351,28 +1351,28 @@ Waiting for a phone…
 iPhone 15 asks to be paired. Does it show 483 921? [y/N] y
 Paired as phone 1.
 
-$ forge phone list
+$ pixelbots phone list
 relay    forge-relay.example.workers.dev · connected
 answers  on · phones may answer permission, budget, run start and gate asks
 
   1  iPhone 15   paired dec 24   here now
   2  iPad        paired jan 2    seen jan 3 18:02
 
-$ forge phone remove 2
+$ pixelbots phone remove 2
 Removed phone 2 (iPad).
 
-$ forge phone answers off
+$ pixelbots phone answers off
 Phones can't answer permission, budget, run start and gate asks.
 They can still answer mentions and questions.
 
-$ forge phone answers on
+$ pixelbots phone answers on
 Phones may answer permission, budget, run start and gate asks, after Face ID.
 ```
 
 `answers` is the switch of [§6.1](#61-what-it-may-answer); off, its line is `off · phones can't answer
 permission, budget, run start and gate asks`. The command says the same when it was so already. It's kept
 when the last phone goes. Before a first phone was paired there's nothing to switch: the list has no such
-line, and the command is refused with "No phone is paired. Pair one with forge phone pair." A phone that's
+line, and the command is refused with "No phone is paired. Pair one with pixelbots phone pair." A phone that's
 connected is told of a change in its next hello, and forged goes by it at once.
 
 `seen` is when a phone last came in. While the relay doesn't answer its line says since when, and
@@ -1383,7 +1383,7 @@ handshakes by one phone's door in 24 hours it says how many and when the last wa
 phone came in. These are forgotten when forged restarts.
 
 ```text
-$ forge phone list
+$ pixelbots phone list
 relay    forge-relay.example.workers.dev · connected
 answers  on · phones may answer permission, budget, run start and gate asks
 
@@ -1400,7 +1400,7 @@ Each phone gets its notifications there with the step that builds them.
 
 When its output isn't a terminal, `pair` prints the code's line alone and reads the `y` from its
 input, which is how the tests and the fake phone use it. With no relay kept and no `--relay`, it
-says "no relay yet; name one with forge phone pair --relay <address>". The client draws the QR code with the
+says "no relay yet; name one with pixelbots phone pair --relay <address>". The client draws the QR code with the
 `qrcode` crate from the text forged gives it.
 
 **The QR code is drawn only if the whole page fits,** as one whose top is out of view can't be
@@ -1411,8 +1411,8 @@ stands alone, with the size that would do: the window's columns, or the QR code'
 and the rows the page needs at that width. A terminal that doesn't say its size gets no such line.
 
 ```text
-$ forge phone pair
-Paste this in the Forge app. Good for 2 minutes.
+$ pixelbots phone pair
+Paste this in the Pixelbots app. Good for 2 minutes.
 
 FORGE1:AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGA…
 
@@ -1443,15 +1443,15 @@ is over". Starting again takes no id: it ends the one before
 ([§4.5](#45-pairing-step-by-step)).
 
 They're refused on a phone's channel (not on its list) and on a bot's session, which may call only
-`tool.list` and `tool.call` (`server.rs`). A bot's command can't run `forge phone …` either: a line
-that names `forge` is refused unless it's `forge browser …` (`forge_core::browser::is_forge`).
+`tool.list` and `tool.call` (`server.rs`). A bot's command can't run `pixelbots phone …` either: a line
+that names `forge` is refused unless it's `pixelbots browser …` (`forge_core::browser::is_forge`).
 `phone.push` is the other way round: a phone's own, refused on the Mac's socket.
 
 ### 5.10 The Mac app
 
 The Mac app's Settings has **Phones and other Macs**, with pairing, removal and the switch for
 answers from paired devices ([spec-mac.md](spec-mac.md) §8). These acts are yours alone: no bot
-may do them or ask another bot to do them. `forge phone` keeps the command-line equivalents.
+may do them or ask another bot to do them. `pixelbots phone` keeps the command-line equivalents.
 
 Pairing shows the code and its expiry, then the requesting device's name and six digits for you
 to compare (§4.5). The pass is entered hidden if it isn't kept already. Settings never shows
@@ -1483,7 +1483,7 @@ Refused for both signed rows: `words` with an answer, `FORBIDDEN`, "a phone's an
 why on the Mac". The bot would read them, and they aren't in what the phone signs.
 
 **The switch** is `signed_answers` in `phone.toml`, on unless you turn it off with
-`forge phone answers off` or in the settings. Off, both signed rows are answered like the Mac-only row:
+`pixelbots phone answers off` or in the settings. Off, both signed rows are answered like the Mac-only row:
 `FORBIDDEN`, "this Mac takes that answer on the Mac only". The hello tells the app
 ([§5.3](#53-hello-and-versions)), so it shows those asks without the buttons.
 
@@ -1617,7 +1617,7 @@ its tools stay `ANSWER_ONLY`. `Tool::ALL` grows from 21 to 24, with the two tool
   `ApprovalInfo`, `said`: `{"choice":2}` or `{"text":"…"}`.
 - **The run waits** as for any ask: its state is `waiting`, with a new reason `you`
   (`WaitReason::You`); `question` stays the reason for another bot's answer. The tool's call is
-  held as a permission ask's is (`Settled::Asked`), and Forge's notice in the run's channel says
+  held as a permission ask's is (`Settled::Asked`), and Pixelbots’ notice in the run's channel says
   that the bot asks, and later that you answered, as for other asks.
 - **Its states** are an approval's: `pending`, then `approved` when you answer, or `expired` when
   the run stops first. There's no `deny`: not answering is cancelling the run, or saying so in
@@ -1640,13 +1640,13 @@ choices) and `text` (your words, at most 4,000 characters). It gives `{}`.
 | Both, or neither | invalid: "answer with a choice or with words, not both" |
 | A choice the question doesn't have | invalid: "question 812 has no choice 5" |
 | Not a question | invalid: "approval 812 isn't a question; resolve it" |
-| `approval.resolve` on a question, from anyone | invalid: "approval 812 is a question; answer it with forge approval answer 812" |
+| `approval.resolve` on a question, from anyone | invalid: "approval 812 is a question; answer it with pixelbots approval answer 812" |
 | Already answered, or its run stopped | `CONFLICT`: "question 812 is already answered" |
 | No such ask | `NOT_FOUND` |
 
 It's the same from the Mac and from a phone, which needs no Face ID for it: your answer is words
 to a bot, as a message is. On the Mac it's the card's keys, or
-`forge approval answer <id> --choice 2`, or `forge approval answer <id> "your words"`.
+`pixelbots approval answer <id> --choice 2`, or `pixelbots approval answer <id> "your words"`.
 
 **What the bot is told,** as the result of its `ask_you`: for a choice, `They picked: B, in each
 row's menu`; for words, `They answered:` and your words fenced as `ask_bot`'s answers are
@@ -1659,7 +1659,7 @@ Each is an error the bot is told, and a test:
 | When | The bot is told |
 |---|---|
 | `about` over 60 characters, `question` over 2,000, a choice empty or over 80, more than 4, or two alike | which limit |
-| A secret Forge knows in any of them | what `ask_bot` says of one |
+| A secret Pixelbots knows in any of them | what `ask_bot` says of one |
 | It asks while a question of this run waits | "you already asked; wait for the answer" |
 | Its eleventh question in a run | "you've asked 10 questions in this run; decide yourself, or finish and say what's open" |
 
@@ -1696,7 +1696,7 @@ its message. `y` and `n` do nothing on a question. Without a card the `holds` li
 
 ### 8.1 Where they're kept, and how long
 
-Nothing in Forge stores a file of bytes today: §14.4 names `blobs/`, but no code writes there, and
+Nothing in Pixelbots stores a file of bytes today: §14.4 names `blobs/`, but no code writes there, and
 `artifacts.blob_ref` is unused. Pictures get a folder of their own:
 
 ```text
@@ -1713,7 +1713,7 @@ on, and when it was made and deleted. The code is `crates/forged/src/pictures.rs
 - A picture no message names within 24 hours of its `image.put` is deleted.
 - A picture on a message is kept 180 days, as long as events are (§15). Then its files go, and the
   message still says that a picture was there (`gone`).
-- The folder is in Forge's data, which no sandboxed command can read. The daily backups of the
+- The folder is in Pixelbots’ data, which no sandboxed command can read. The daily backups of the
   database don't hold pictures.
 
 ### 8.2 `image.put` and `image.get`
@@ -1798,8 +1798,8 @@ its kind says.
 
 **What a session can read.** A run's Claude Code session has its own tools off, runs in an empty
 folder, and gets its first message as one string of text (`runs/claude.rs`). The only way a picture
-reaches the model is as the result of one of Forge's tools, which `bridge.rs` already passes on as
-an image (`read_file` on an image file does that today). A sandboxed command can't open Forge's
+reaches the model is as the result of one of Pixelbots’ tools, which `bridge.rs` already passes on as
+an image (`read_file` on an image file does that today). A sandboxed command can't open Pixelbots’
 data folder, and a picture has an id, not a path a bot is given. So a picture you send reaches a
 bot through a tool, by its id.
 
@@ -1827,7 +1827,7 @@ bot through a tool, by its id.
 ```json
 {
   "name": "show_picture",
-  "description": "Post a picture in this run's channel, such as a screenshot you took with forge browser. Give the path of a PNG or JPEG file in your workspace, and a line that says what it shows.",
+  "description": "Post a picture in this run's channel, such as a screenshot you took with pixelbots browser. Give the path of a PNG or JPEG file in your workspace, and a line that says what it shows.",
   "inputSchema": { "type": "object", "additionalProperties": false, "required": ["path"],
     "properties": {
       "path": { "type": "string", "description": "A PNG or JPEG file in your workspace." },
@@ -1845,7 +1845,7 @@ bot through a tool, by its id.
   already (`forge_core::browser`), so a screenshot of an outside page is `external`, and so is
   anything else a run posts after it read something from outside.
 - Refused, each with a test: a path outside the workspace or one the bot may not read; a file
-  that's no PNG or JPEG; `text` over 2,000 characters or with a secret Forge knows; the
+  that's no PNG or JPEG; `text` over 2,000 characters or with a secret Pixelbots knows; the
   twenty-first picture of a run ("a run posts at most 20 pictures").
 
 Not in this version: saving a picture you sent as a file in a bot's workspace, and a picture of
@@ -1876,7 +1876,7 @@ Fixed words and a number, and nothing else, since Apple carries and can read it:
 | `answered` | A bot answered you |
 
 `n` is a random 64-bit number, new for each notification, written in decimal. It names the
-notification and nothing in Forge: forged's log has it beside the phone's number and the kind, so a
+notification and nothing in Pixelbots: forged's log has it beside the phone's number and the kind, so a
 notification that shouldn't have come can be traced, and the app drops one that Apple delivers
 twice. There's no title, so iOS shows the app's name. Which Mac, bot, factory or ask it's about
 isn't in it; the app connects and looks.
@@ -1924,8 +1924,8 @@ environment (`APNS_KEY`, `APNS_KEY_ID`, `APNS_SANDBOX_KEY`, `APNS_SANDBOX_KEY_ID
 goes into both. [docs/ios-setup.md](ios-setup.md) speaks of one key and needs the line of
 [§13.4](#134-docsios-setupmd).
 
-**Who may call it:** whoever has a device token of the Forge app. It asks for no pass, since a Mac
-on a relay someone hosts has none for Forge's. That's safe enough because the words are the
+**Who may call it:** whoever has a device token of the Pixelbots app. It asks for no pass, since a Mac
+on a relay someone hosts has none for Pixelbots’. That's safe enough because the words are the
 gateway's own, Apple refuses a token that isn't this app's, and both limits hold. The gateway keeps
 nothing: no token, no count beyond the rate limit's minute, no log.
 
@@ -1979,13 +1979,13 @@ or when iOS gives it another.
 
 ### 9.5 A relay you host yourself
 
-forged always sends to Forge's gateway, never to its own relay's, unless that is Forge's. The
+forged always sends to Pixelbots’ gateway, never to its own relay's, unless that is Pixelbots’. The
 gateway's address is built into forged once the hosted relay has its domain
 ([§3.9](#39-deploying)); until then it's the Mac's relay address. `gateway` in `phone.toml` names
 another, and `gateway = ""` sends nothing. A relay you host needs no key from Apple and couldn't
 use one: a key signs only for its own team's apps.
 
-What Forge's gateway learns from such a Mac: its IP address, the phone's device token, the time
+What Pixelbots’ gateway learns from such a Mac: its IP address, the phone's device token, the time
 and the kind.
 
 ### 9.6 A stolen token
@@ -2007,15 +2007,15 @@ read anything, or reach the Mac.
 | **Someone on the network** between an end and Cloudflare | See that a device talks to Cloudflare, when and how much. Cut it | See the pass, the place or a door: the outer TLS. If that were broken (a root certificate put on the device), they'd be where the relay's operator is, no further |
 | **Someone who photographs the QR code,** or reads the pasted code | Within its 2 minutes, and before your phone: ask to be paired. The Mac then shows their phone's name and digits, and your phone is told the code is used up. **If you press `y` without comparing the digits, their phone is paired.** After that, or after the 2 minutes: knock at the relay with the place id and be refused at the door | Pair without your `y`. Take the Mac's side of the place: that needs the place key, which isn't in the code. Read anything |
 | **A stolen phone, locked** | See the two sentences on its lock screen | Use the app, or take the keys out: they're in the Secure Enclave and bound to the device |
-| **A stolen phone, unlocked** and past the app's own lock | Read all a phone may read. Write to your bots as you, and they then do what they may when you ask. Answer mentions and questions, cancel runs | Answer a permission, a budget, a run's start or a gate: each needs your face for its signature, and a face they add kills the key. Keep a rule, edit a command, change a bot, a permission or a secret, pair another phone. **`forge phone remove` ends it at once,** with or without the relay |
-| **A bot's command, sandboxed** | Reach the network, so knock at the relay like any stranger | Read `phone.toml`, the pictures or the Keychain, or reach forged's socket: Seatbelt (`platform/sandbox.rs` and its tests). Run `forge phone …`: such a line is refused. See the pairing code: the client draws it on your terminal |
-| **A bot's command, not sandboxed** (interactive runs, §16.9) | It runs as you. It can speak to forged's socket as a client does: start a pairing, read the code, confirm it, and so pair a phone of its maker's. It can read `phone.toml`, and what it gets out of the Keychain lets it stand in for the Mac | **Nothing stops it,** as nothing on this Mac is kept from such a command. What shows it: the Mac's notification at every pairing, and the phone in `forge phone list` and the settings |
+| **A stolen phone, unlocked** and past the app's own lock | Read all a phone may read. Write to your bots as you, and they then do what they may when you ask. Answer mentions and questions, cancel runs | Answer a permission, a budget, a run's start or a gate: each needs your face for its signature, and a face they add kills the key. Keep a rule, edit a command, change a bot, a permission or a secret, pair another phone. **`pixelbots phone remove` ends it at once,** with or without the relay |
+| **A bot's command, sandboxed** | Reach the network, so knock at the relay like any stranger | Read `phone.toml`, the pictures or the Keychain, or reach forged's socket: Seatbelt (`platform/sandbox.rs` and its tests). Run `pixelbots phone …`: such a line is refused. See the pairing code: the client draws it on your terminal |
+| **A bot's command, not sandboxed** (interactive runs, §16.9) | It runs as you. It can speak to forged's socket as a client does: start a pairing, read the code, confirm it, and so pair a phone of its maker's. It can read `phone.toml`, and what it gets out of the Keychain lets it stand in for the Mac | **Nothing stops it,** as nothing on this Mac is kept from such a command. What shows it: the Mac's notification at every pairing, and the phone in `pixelbots phone list` and the settings |
 | **A bot itself** | Ask (`ask_you`, a permission) and post a picture, in its own words inside the app, marked when its run is tainted. Tell you to say yes | Put words on the lock screen: those are fixed. Make a phone answer, or change what was signed: the signature is over the ask as shown |
-| **Another person's phone** | With the app and no pairing: nothing, it knows no place. Paired with another Mac on the same relay: nothing here, its place is another object. One you removed: nothing, its door is closed and its key accepted nowhere. One that has a copied door without the key: fail the handshake as often as it likes, and interrupt your phone each time, as the newer connection wins. `forge phone list` says so from 10 times in 24 hours. With more than 600 a minute that fail by a wrong key or broken TLS, which takes over 20 addresses, it has forged tell the relay `close` so often that the relay cuts the Mac off for a minute, and with it every phone | Get a line read by forged |
+| **Another person's phone** | With the app and no pairing: nothing, it knows no place. Paired with another Mac on the same relay: nothing here, its place is another object. One you removed: nothing, its door is closed and its key accepted nowhere. One that has a copied door without the key: fail the handshake as often as it likes, and interrupt your phone each time, as the newer connection wins. `pixelbots phone list` says so from 10 times in 24 hours. With more than 600 a minute that fail by a wrong key or broken TLS, which takes over 20 addresses, it has forged tell the relay `close` so often that the relay cuts the Mac off for a minute, and with it every phone | Get a line read by forged |
 | **Someone with the relay pass** | Open places of their own on that relay until the pass is taken back | Touch your place, which needs your place key |
-| **Someone with a copy of the Mac** (a backup with its Keychain) | Be the Mac: take its place, and your phone would trust them | Nothing stops it. What shows it: both Macs throw each other out and `forge phone list` says so. Remove every phone and pair again ([§4.7](#47-changing-the-macs-key)) |
+| **Someone with a copy of the Mac** (a backup with its Keychain) | Be the Mac: take its place, and your phone would trust them | Nothing stops it. What shows it: both Macs throw each other out and `pixelbots phone list` says so. Remove every phone and pair again ([§4.7](#47-changing-the-macs-key)) |
 | **A flood** | At the relay: each unknown place wakes an object for milliseconds; 30 requests a minute for each address are let through. Many addresses can use up the free plan's 100,000 requests a day, and then the relay answers nobody until midnight UTC. At the gateway: guess tokens, which Apple refuses | Reach a Mac: that needs an open door. Make one phone ring more than 6 times a minute |
-| **Apple** | See each notification: the device token, the app, the time, one of two sentences, a random number | See anything of Forge's |
+| **Apple** | See each notification: the device token, the app, the time, one of two sentences, a random number | See anything of Pixelbots’ |
 
 **What isn't protected, in one place:**
 
@@ -2047,7 +2047,7 @@ and none is ever removed or weakened.
 | `forge-phone`, the pairing code | every refusal of [§4.4](#44-the-pairing-code) |
 | forged, pairing | a wrong secret; a second try; one after 120 seconds; `n`; any line but the hello on the pairing door; a paired phone's door with the pairing's key; a `y` after the pairing's channel closed; `y`, `n`, waiting and cancelling with the id of a pairing that isn't the open one, while another phone asks; another relay while a phone is paired; an `open` by the pairing door after the first hello, also while its answer is on the way (it gets `close`, and no `Channel` is made); the pairing door after a new connection to the relay, once a hello was read; a door closed before the refusal arrived, for a wrong secret, `n` and 120 seconds (the phone reads each one's words); a phone that doesn't come back by its own door within 30 seconds (it's removed again), also when forged was restarted meanwhile, and when removing it fails at first; a ninth phone |
 | forged, a phone's channel (R3) | a handshake that isn't done 10 seconds after `open`, by a phone's door and by the pairing door: the channel is dropped and the relay told `close`; a hello that doesn't come within 10 seconds more; a channel that's `Full` ([§5.2](#52-the-connection-out)); more than 256 messages that wait to be read; an answer, or a next line, for a phone that was removed meanwhile; a channel whose number the relay gives out again |
-| forged, the list | every method not on it (the walk of [§5.4](#54-what-a-phone-may-call)); a line before the hello; a hello with a `session`; a version too old and too new, each with its `update`; `phone.pair.start`, `phone.status`, `phone.remove` and `phone.set` on a phone's channel and on a bot's session; `phone.push` on the Mac's socket; `forge phone pair`, `forge phone list`, `forge phone remove 1` and `forge phone answers on` and `off` as a bot's command line |
+| forged, the list | every method not on it (the walk of [§5.4](#54-what-a-phone-may-call)); a line before the hello; a hello with a `session`; a version too old and too new, each with its `update`; `phone.pair.start`, `phone.status`, `phone.remove` and `phone.set` on a phone's channel and on a bot's session; `phone.push` on the Mac's socket; `pixelbots phone pair`, `pixelbots phone list`, `pixelbots phone remove 1` and `pixelbots phone answers on` and `off` as a bot's command line |
 | forged, writes | no `request_id`; one that's no UUID; one used again with other params; one whose first try forged didn't finish, or failed at after it had stored something; the 61st write in a minute; the 17th open request |
 | forged, a removed phone | its next line; its next connection; the rest of an answer that's going out, but for what the link has taken already ([§4.6](#46-removing-a-phone)), and its events; all of it also while the file can't be written, and as forged stops; a write it had begun is finished and not answered |
 | forged, answers | every kind against every answer of [§6.1](#61-what-it-may-answer); an edited command; `words` with a signed answer; the switch off; `:model` in `channel.post`; `approval.resolve` of a phone that isn't a write with a `request_id`; the six checks of [§6.2](#62-the-signature): a phone with no answer key, one that isn't paired, one that's removed, also while the file can't be written, no `signed`, an ask already answered, an ask that isn't sent whole (a cut diff, a write without one), a changed ask, the Mac's key not at hand, a signature by another key, one for another ask, factory, Mac, answer or `request_id`, the same line twice |
@@ -2146,16 +2146,16 @@ built as one. R2 to R4 need neither the app nor Xcode: the fake phone stands in.
 |---|---|---|
 | **R1** | The relay alone: `relay/` with the wire, the pass, doors, limits and refusals; `cases.json`; `forge_testkit::relay` | `pnpm test` and `relay_cases` pass the same cases, and two test sockets pass bytes through `pnpm exec wrangler dev` on this Mac. `scripts/check.sh` has its `relay` step. Nothing is deployed |
 | **R2** | `forge-phone`: keys, the two TLS ends, `Channel`, the pairing code, `link`, `forge-fake-phone`; `apps/ios/phone` with its exports | A fake phone and a test Mac end exchange lines through `forge_testkit::relay`, every TLS and pairing-code refusal has its test, and `scripts/check.sh` has its `phone package` step |
-| **R3** | Pairing and reading: `phone.toml`, the keys (the phone's answer key is taken and kept from here on), the connection out, hello and versions, the list with its reads, events, `forge phone pair`, `list`, `remove` | In a throwaway forged with the fake `claude`, `forge phone pair` prints a code, `forge-fake-phone pair <code>` is paired after `y`, `forge-fake-phone call channel.history …` prints a chat, and `forge phone remove 1` cuts it off |
+| **R3** | Pairing and reading: `phone.toml`, the keys (the phone's answer key is taken and kept from here on), the connection out, hello and versions, the list with its reads, events, `pixelbots phone pair`, `list`, `remove` | In a throwaway forged with the fake `claude`, `pixelbots phone pair` prints a code, `forge-fake-phone pair <code>` is paired after `y`, `forge-fake-phone call channel.history …` prints a chat, and `pixelbots phone remove 1` cuts it off |
 | **R4** | The hosted relay, deployed by Onur ([§3.9](#39-deploying)) | R3's steps work through the deployed relay from another network, `live_relay_cases` passes, and the dashboard shows no log |
 | **R10** with I6 | The Swift package, with the app's spec: built for a device and the simulator, its tests on the vectors | A Swift test pairs with a throwaway forged and reads a chat, and Onur's phone shows their real factory, read only. The first step that needs Xcode |
 | **R5** with I7 | Writes: `request_id`, `channel.post` (a card's comments too), `run.cancel`, `via`, and `approval.resolve` for a mention. Every other kind is "answer this on the Mac" until R9 | The fake phone posts `@developer hi` and prints the reply as it streams; a post sent twice is one message; a permission ask can't be answered from it |
-| **R9** with I9 | Signed answers: `shown`, the bytes and their check, the switch and `forge phone answers` | The fake phone answers a permission ask with `once`, each of the six checks refuses in its test, and `forge phone answers off` turns the answers off |
-| **R6** | `ask_you`, `question.answer`, the card, `forge approval answer` | A scripted bot asks; Waiting shows the card of the mockup; it's answered once from the Mac app and once from the fake phone, and the bot gets the answer |
+| **R9** with I9 | Signed answers: `shown`, the bytes and their check, the switch and `pixelbots phone answers` | The fake phone answers a permission ask with `once`, each of the six checks refuses in its test, and `pixelbots phone answers off` turns the answers off |
+| **R6** | `ask_you`, `question.answer`, the card, `pixelbots approval answer` | A scripted bot asks; Waiting shows the card of the mockup; it's answered once from the Mac app and once from the fake phone, and the bot gets the answer |
 | **R11** with I11 | Notifications: the gateway, `phone.push`, `phone/push.rs` | With a fake gateway, each rule of [§9.3](#93-when-one-is-sent) has its test; with Apple's keys in the hosted relay and the app on an iPhone, "A bot needs you" arrives. The first step that needs the Apple Developer Program |
 | **R8** with I8 | Pictures: the store, the child, `image.put` and `image.get`, `pictures` on messages, `view_picture`, `show_picture` | The fake phone sends a PNG and the bot's `view_picture` gets it; a bot's screenshot reaches the fake phone, labelled `external` |
 | **R7** | The Mac app's Phones and other Macs settings and pairing sheet; also the CLI | A device is paired and removed, and the switch is turned, from the Mac app |
-| **R12** | For others: hosting your own (`selfhost/`, the README, `live_relay_cases` against `workerd`); moving to another relay (`forge phone relay`, [§4.8](#48-moving-to-another-relay-address)); `phone/compat.rs` and the 12 months ([§5.3](#53-hello-and-versions)), which are promised from I12 on | The steps of [§3.13](#313-hosting-your-own), followed on another machine, end in a paired phone, and a phone is moved to a second relay without pairing again |
+| **R12** | For others: hosting your own (`selfhost/`, the README, `live_relay_cases` against `workerd`); moving to another relay (`pixelbots phone relay`, [§4.8](#48-moving-to-another-relay-address)); `phone/compat.rs` and the 12 months ([§5.3](#53-hello-and-versions)), which are promised from I12 on | The steps of [§3.13](#313-hosting-your-own), followed on another machine, end in a paired phone, and a phone is moved to a second relay without pairing again |
 
 **Until R12 a Mac that changes its relay pairs its phones again:** remove them, then pair with
 `--relay`. That includes the hosted relay's leaving its `workers.dev` address, if it comes earlier.
@@ -2169,12 +2169,12 @@ Listed for when this is built. None is made now.
 ### 13.1 docs/spec.md
 
 - **§2, "In v1.0"**, after "`forged` under launchd with Mac app and CLI clients;": "a paired iPhone
-  that reaches forged through Forge Relay ([docs/spec-relay.md](spec-relay.md));". **"Known limit
+  that reaches forged through Pixelbots Relay ([docs/spec-relay.md](spec-relay.md));". **"Known limit
   of v1"** gets: "A phone reaches forged only while the Mac is awake and the relay is up."
 - **§3** gets two rows:
   `| **Paired phone** | An iPhone you paired with this Mac by a code on its screen. It may call a list of methods and nothing else. |`
   and
-  `| **Forge Relay** | The service Mac and phone each connect out to. It passes their bytes and can't read them. |`
+  `| **Pixelbots Relay** | The service Mac and phone each connect out to. It passes their bytes and can't read them. |`
 - **§5.5** gets a point: "**Asking you:** a bot may ask you a question during a run (`ask_you`):
   what it's about, the question, up to four choices. It goes to Waiting and the run waits until you
   answer, with a choice or in your own words, on the Mac or on a paired phone. At most 10 in a run,
@@ -2183,21 +2183,21 @@ Listed for when this is built. None is made now.
   `proposed → queued → running ⇄ waiting (permission · gate · budget · provider · you)`.
 - **§8.4** gets: "A paired phone may answer a permission, a budget, a run's start and a gate with
   `once` or `deny`, signed after Face ID; never an answer that keeps a rule, never an edited
-  command. `forge phone answers off` makes this Mac take those answers on the Mac only."
+  command. `pixelbots phone answers off` makes this Mac take those answers on the Mac only."
 - **§14.1** gets a point: "**Phones:** while a phone is paired, forged holds one connection out to
-  Forge Relay and serves paired phones over it ([docs/spec-relay.md](spec-relay.md)). It listens
+  Pixelbots Relay and serves paired phones over it ([docs/spec-relay.md](spec-relay.md)). It listens
   on nothing new." **Power** gets: "It also holds the Mac awake, on mains power only
   (`caffeinate -s`), while a run waits on an ask a paired phone may answer." (Neither `caffeinate`
   is in the code today.)
 - **§14.2** gets, after the first paragraph: "A paired phone speaks the same protocol over TLS
-  through Forge Relay, with a line of at most 6 MiB, a version of its own (`PHONE_VERSION`) and a
+  through Pixelbots Relay, with a line of at most 6 MiB, a version of its own (`PHONE_VERSION`) and a
   list of methods; everything else is refused ([docs/spec-relay.md](spec-relay.md) §5)." The table
   gets three rows:
   `| phone | status, pair.start, pair.wait, pair.confirm, pair.cancel, remove, set (yours, on the Mac's socket only); push (a phone's own) |`,
   `| image | put, get |` and `| question | answer |`.
 - **§14.3**: "Nine crates, not sixteen:", and a row
-  `| forge-phone | the connection between a phone and a Mac: TLS 1.3 with both keys pinned, the pairing code, the relay's frames, the bytes an answer signs; the same code in the app | rustls; nothing in Forge |`.
-  forged's row gets "the phones' side (the connection out to Forge Relay, what a phone may call),
+  `| forge-phone | the connection between a phone and a Mac: TLS 1.3 with both keys pinned, the pairing code, the relay's frames, the bytes an answer signs; the same code in the app | rustls; nothing in Pixelbots |`.
+  forged's row gets "the phones' side (the connection out to Pixelbots Relay, what a phone may call),
   pictures" and `ask_you` among the tools. The dependencies get tokio-tungstenite, image, qrcode,
   and rustls and aws-lc-rs named directly.
 - **§14.4**, the tree gets `phone.toml` ("the relay, the paired phones and their public keys")
@@ -2208,11 +2208,11 @@ Listed for when this is built. None is made now.
   and `phone_requests(phone, request_id, digest, result_json, created_at, PK(phone, request_id))`.
 - **§16.1** gets: "A picture has a label too: `you` when you sent it, `bot` from a clean run,
   `external` from a tainted one. A run that views an `external` picture is tainted."
-- **§16.2** gets: "Redaction works on text. Forge can't take a secret out of a picture."
+- **§16.2** gets: "Redaction works on text. Pixelbots can't take a secret out of a picture."
 - **§16.7** becomes "**The local socket, and the way in for a phone.** forged listens only on a
   Unix socket in your user's Application Support folder, permissions `0600`. Each client connection
   is checked against your user ID. No TCP listener in v1. A paired phone doesn't come in through a
-  listener: forged connects out to Forge Relay and serves over that connection the phones whose
+  listener: forged connects out to Pixelbots Relay and serves over that connection the phones whose
   keys it holds, inside TLS 1.3 that the relay can't read, limited to a list of methods
   ([docs/spec-relay.md](spec-relay.md))."
 - **§16.9** gets three risks: "**Whoever runs the relay, and Cloudflare, see who connects, when
@@ -2232,12 +2232,12 @@ Listed for when this is built. None is made now.
 
 | Term | Meaning | In code |
 |---|---|---|
-| Forge Relay | The service a Mac and its phones each connect out to. It passes their bytes, stores none and can't read them. Anyone may host one. | `relay/` |
+| Pixelbots Relay | The service a Mac and its phones each connect out to. It passes their bytes, stores none and can't read them. Anyone may host one. | `relay/` |
 | Place | Where one Mac is reached on a relay. Its id comes from a key only the Mac has. | `forge_phone::relay`, `relay/src/place.ts` |
 | Door | 16 random bytes that let one paired phone in at a place. The Mac tells the relay which are open. | `phone.toml` `door` |
 | Relay pass | The string that lets a Mac open a place on a relay. | Keychain `phone/relay-pass`, the relay's `PASSES` |
 | Paired phone | An iPhone whose two keys this Mac holds, after you confirmed it on the Mac. | `phone.toml`, `forged::phone` |
-| Pairing code | The text in the QR code `forge phone pair` shows: the place, the Mac's key's hash, a secret for one try, the relay's address. | `forge_phone::pairing` |
+| Pairing code | The text in the QR code `pixelbots phone pair` shows: the place, the Mac's key's hash, a secret for one try, the relay's address. | `forge_phone::pairing` |
 | Phone surface | The methods, events and shapes a paired phone gets, with a version of its own. | `forge_proto::phone`, `forged::phone::calls` |
 | Signed answer | A phone's `once` or `deny` to a permission, budget, run start or gate, signed after Face ID over the ask as shown. | `forged::phone::answers`, `forge_phone::answer` |
 | Question (to you) | An ask a bot makes with `ask_you`: what it's about, the question, up to four choices. You answer with a choice or in words. | `Ask::Question`, `question.answer` |
@@ -2252,7 +2252,7 @@ Listed for when this is built. None is made now.
   `apps/ios/phone`, `forged/src/phone.rs`, `phone/`)".
 - **AGENTS.md, Layout** gets `forge-phone/    the connection between a paired phone and the Mac`
   under `crates/`, and at the top level
-  `relay/            Forge Relay: a Cloudflare Worker (TypeScript), also run on workerd` and
+  `relay/            Pixelbots Relay: a Cloudflare Worker (TypeScript), also run on workerd` and
   `apps/ios/         the iPhone app; apps/ios/phone is forge-phone for Swift`. `scripts/check.sh`'s
   line gets "the relay's tests".
 - **AGENTS.md, Commands** gets:
@@ -2273,9 +2273,9 @@ Listed for when this is built. None is made now.
   ```
 
 - **forge-rust-style,** the table of who may depend on what, gets
-  `| forge-phone | rustls, aws-lc-rs, sha2, serde, serde_json, thiserror; with link: tokio, tokio-tungstenite, futures-util, tokio-rustls, rustls-platform-verifier. No crate of Forge; without link no clock and no I/O |`,
+  `| forge-phone | rustls, aws-lc-rs, sha2, serde, serde_json, thiserror; with link: tokio, tokio-tungstenite, futures-util, tokio-rustls, rustls-platform-verifier. No crate of Pixelbots; without link no clock and no I/O |`,
   `forged`'s "everything above" then includes it. `forge`'s row stays as it is: it draws the QR
-  code from the text forged gives it, with `qrcode`, which is no crate of Forge.
+  code from the text forged gives it, with `qrcode`, which is no crate of Pixelbots.
   The rule on `unsafe` gets: "`apps/ios/phone` is outside the workspace because UniFFI writes
   `unsafe`; nobody writes any there by hand."
 - **New dependencies,** each with its sentence in the commit that adds it, and each to pass
@@ -2306,8 +2306,8 @@ Listed for when this is built. None is made now.
 None goes against a name, a method or a limit of the ADR. Each adds what the ADR left open, and
 the app's spec has to know all of them. The ADR says the ones that change its own words.
 
-1. **Two more commands on the Mac:** `forge phone relay <address>` and
-   `forge phone answers <on|off>`, and `--relay` on `forge phone pair`. The ADR names `pair`, `list`
+1. **Two more commands on the Mac:** `pixelbots phone relay <address>` and
+   `pixelbots phone answers <on|off>`, and `--relay` on `pixelbots phone pair`. The ADR names `pair`, `list`
    and `remove`; moving relays and the switch it asks for need a way in.
 2. **The Swift package is built from `apps/ios/phone`** (crate `forge-phone-swift`), a wrapper
    around `crates/forge-phone`, because UniFFI's code is `unsafe` and the workspace forbids that.
@@ -2393,4 +2393,4 @@ Onur said yes to each on 2026-12-24 (ADR 42, "Settled").
 4. **Pictures are kept 180 days,** as long as events.
 5. **The app's Rust may depend on UniFFI,** whose license is MPL-2.0, for `apps/ios/phone` alone
    ([§13.3](#133-agentsmd-never_paths-and-the-rules)). It asks that UniFFI's own files stay open,
-   which they are, and nothing of Forge's code.
+   which they are, and nothing of Pixelbots’ code.

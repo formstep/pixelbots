@@ -81,7 +81,7 @@ impl Agent {
                 told,
                 "\n\nYou have no tools of the MCP server `{id}` in this run: Forge couldn't list \
                  them, or the person hasn't OK'd them. They aren't commands either. If the work \
-                 needs them, say so in your answer, and that `forge mcp test {id}` tells the \
+                 needs them, say so in your answer, and that `pixelbots mcp test {id}` tells the \
                  person why."
             );
         }
@@ -149,7 +149,7 @@ impl Agent {
                 tracing::warn!(run = self.run.number, error = %e, "an MCP server wasn't listed");
                 format!(
                     "`{}` can't be called: the MCP server `{}` can't be reached now \
-                         (`forge mcp test {}` says why).",
+                         (`pixelbots mcp test {}` says why).",
                     call.target(),
                     call.server.id,
                     call.server.id

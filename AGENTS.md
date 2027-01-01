@@ -1,8 +1,8 @@
 # Working on Pixelbots
 
 Pixelbots is the app; a factory is the software factory as a whole; each bot is a pixelbot.
-Use those words in new prose ([glossary](forge/knowledge/GLOSSARY.md)). Commands, crates,
-files and `FORGE_*` keep their names until card #300; rename none before it.
+Use those words in new prose ([glossary](forge/knowledge/GLOSSARY.md)). Use `pixelbots` for public commands and `Pixelbots.app` for the app.
+Keep internal crate names, file paths, app IDs and `FORGE_*` settings compatible until card #300.
 [docs/spec.md](docs/spec.md) decides behavior. Start with [HANDOFF](docs/HANDOFF.md) for
 operational precautions and [PROGRESS](docs/PROGRESS.md) for remaining work.
 
@@ -57,7 +57,7 @@ Keep these implementation invariants:
 
 Always isolate development with `FORGE_HOME`, `FORGE_NO_LAUNCHD=1` and a fake provider
 (`FORGE_CLAUDE=$PWD/target/debug/forge-fake-claude` after `cargo build --bins`). Never read or
-change Onur's real data, login item or Keychain entries, or run `forge secret` against that daemon.
+change Onur's real data, login item or Keychain entries, or run `pixelbots secret` against that daemon.
 A development home stores its own secrets in files, not the Keychain. Stop the development
 daemons you started, and only those.
 
@@ -68,8 +68,8 @@ Live tests are opt-in (`FORGE_LIVE_CLAUDE=1 cargo test -- --ignored live_`). Nev
 or open a personal browser; browser tests use headless Chrome with throwaway profiles.
 Never commit Onur's email, credentials or account details from authentication commands.
 
-The dogfood lives in ignored `.dogfood/` (ADR 66): `forge dogfood` starts it,
-`forge dogfood install` builds it, and `forge dogfood <command>` runs a command there.
+The dogfood lives in ignored `.dogfood/` (ADR 66): `pixelbots dogfood` starts it,
+`pixelbots dogfood install` builds it, and `pixelbots dogfood <command>` runs a command there.
 Never run `git clean -x` in this clone: it would delete the factory's data.
 Keep each checkout's build cache separate. Never purge backups as build-cache cleanup.
 Development builds omit debuginfo; set `CARGO_PROFILE_DEV_DEBUG=true` when debugging.

@@ -266,7 +266,7 @@ async fn a_step_s_bot_is_held_to_the_rules_of_automated_runs() {
     let notice = notice.expect("told in time").expect("a notification");
     assert_eq!(
         notice.body,
-        "one #1 waits for your answer. Open Forge to see what it is."
+        "one #1 waits for your answer. Open Pixelbots to see what it is."
     );
     let refused = harness::resolve(&client, asked, GrantScope::Mac, None).await;
     let why = refused.expect_err("not on this Mac");

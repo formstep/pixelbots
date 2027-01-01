@@ -208,7 +208,7 @@ async fn an_answer_that_cant_be_taken_leaves_the_question_open() {
         let refused = refusal(&run.client, method::QUESTION_ANSWER, params).await;
         assert_eq!(refused, (code::INVALID_PARAMS, why.to_string()));
     }
-    let why = format!("approval {id} is a question; answer it with forge approval answer {id}");
+    let why = format!("approval {id} is a question; answer it with pixelbots approval answer {id}");
     for answer in ["once", "run", "mac", "team", "deny"] {
         for words in [Value::Null, json!("white")] {
             let params = json!({ "id": id, "answer": answer, "words": words });

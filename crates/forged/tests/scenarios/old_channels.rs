@@ -29,20 +29,20 @@ instructions = "What's `down`, and why: $HOME & \"co\"."
 name = "open"
 "#;
 
-/// The commands in `why`, each between backquotes from `forge project`.
+/// The commands in `why`, each between backquotes from `pixelbots project`.
 fn printed(why: &str) -> Vec<String> {
-    let each = why.split("`forge project ").skip(1);
+    let each = why.split("`pixelbots project ").skip(1);
     let ends = ["` and ", "`, then "];
     each.map(|rest| {
         let end = ends.iter().filter_map(|end| rest.find(end)).min();
-        format!("forge project {}", &rest[..end.expect("it ends")])
+        format!("pixelbots project {}", &rest[..end.expect("it ends")])
     })
     .collect()
 }
 
 /// The words `line` gives `forge`, read by a shell as you'd paste it.
 fn as_a_shell_reads(line: &str) -> Vec<String> {
-    let script = format!("forge() {{ printf '%s\\0' \"$@\"; }}\n{line}");
+    let script = format!("pixelbots() {{ printf '%s\\0' \"$@\"; }}\n{line}");
     let ran = std::process::Command::new("/bin/sh")
         .args(["-c", &script])
         .output()
@@ -114,7 +114,7 @@ async fn an_old_channels_toml_is_refused_and_its_commands_make_the_same() {
     // Said again, it's changed and not made twice.
     let again = printed(&load_refused(&client).await);
     assert!(
-        again[0].starts_with("forge project change incidents "),
+        again[0].starts_with("pixelbots project change incidents "),
         "{again:?}"
     );
     assert_eq!(again[1], lines[1]);

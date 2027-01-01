@@ -293,7 +293,7 @@ fn goes_on(workflow: &WorkflowRun, runs: &[Run]) -> String {
         format!(", with {}", theirs(runs))
     };
     format!(
-        "The workflow `{}` goes on{with}: `forge workflow cancel {}` stops it.",
+        "The workflow `{}` goes on{with}: `pixelbots workflow cancel {}` stops it.",
         workflow.workflow, workflow.number
     )
 }
@@ -537,7 +537,7 @@ mod tests {
             let of = going(&host, "all", whom).await;
             of.stop(&daemon, &host).await.expect("stopped");
         }
-        let on = "The workflow `two` goes on: `forge workflow cancel 1` stops it.";
+        let on = "The workflow `two` goes on: `pixelbots workflow cancel 1` stops it.";
         assert_eq!(
             said(&host, "all").await,
             [

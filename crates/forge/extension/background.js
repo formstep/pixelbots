@@ -1,10 +1,10 @@
 /**
- * Asks Forge what to do next, one thing at a time. A page to read is opened in
+ * Asks Pixelbots what to do next, one thing at a time. A page to read is opened in
  * a tab of its own behind the others; its words are read and it's closed. A
  * step is taken in a tab that stays open (`tabs.js`): only on the sites you
  * switched on does one click or type (`act.js`).
  *
- * Forge is reached through `forged reader`, which Chrome starts (native
+ * Pixelbots is reached through `forged reader`, which Chrome starts (native
  * messaging): there's no open port, and no page can talk to this extension.
  */
 import { readPage } from './page.js'
@@ -12,7 +12,7 @@ import { forgetSwitches, sites, switchedOn } from './sites.js'
 import { closeAll, closeIdle, closeTabs, keepToSites, LOAD_MS, steeredTabs, tabToRead, takeStep } from './tabs.js'
 
 const HOST = 'local.forge.reader'
-/** How long a page may take in all; Forge waits ten seconds more. */
+/** How long a page may take in all; Pixelbots waits ten seconds more. */
 const READ_MS = 50_000
 /** How many pages may lead to one another by themselves, as one that says "One moment" does. */
 const MOST_PAGES = 4
@@ -23,7 +23,7 @@ const NO_PAGE = 'There’s no page to read: it’s a file, it’s empty, or it g
 const MOST = 300_000
 
 let forge = null
-/** Why Forge isn't there, while it isn't. */
+/** Why Pixelbots isn't there, while it isn't. */
 let trouble = null
 /**
  * The page being read: its tab, what its site answered last, how many pages
@@ -42,10 +42,10 @@ function connect() {
   forge = port
   port.onMessage.addListener((message) => hear(port, message))
   port.onDisconnect.addListener(() => {
-    trouble ??= chrome.runtime.lastError?.message ?? 'Forge stopped.'
+    trouble ??= chrome.runtime.lastError?.message ?? 'Pixelbots stopped.'
     forge = null
   })
-  // Forge knows of no tab yet.
+  // Pixelbots knows of no tab yet.
   void closeAll().finally(() => ask(port))
 }
 
@@ -62,7 +62,7 @@ async function hear(port, { error, page, step, close = [] }) {
   }
   const outcome = page === null ? await stepped(step) : await read(page.url, page.settle ?? null)
   await ask(port, { id, outcome })
-  // Forge went meanwhile, and may be back.
+  // Pixelbots went meanwhile, and may be back.
   if (forge === null) connect()
 }
 
@@ -73,7 +73,7 @@ async function ask(port, done) {
   if (forge === port) port.postMessage(message)
 }
 
-/** This Chrome profile's name to Forge, made up once. */
+/** This Chrome profile's name to Pixelbots, made up once. */
 async function profile() {
   const kept = await chrome.storage.local.get('profile')
   if (kept.profile !== undefined) return kept.profile
@@ -118,7 +118,7 @@ async function stepped(step) {
   }
 }
 
-/** The page at `url`, or why there's none. Whatever happens, it's said: Forge waits for it. */
+/** The page at `url`, or why there's none. Whatever happens, it's said: Pixelbots waits for it. */
 async function read(url, settle) {
   const into = watched()
   try {

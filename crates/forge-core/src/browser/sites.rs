@@ -1,4 +1,4 @@
-//! The sites you listed in the Forge extension, and the ones among them where you
+//! The sites you listed in the Pixelbots extension, and the ones among them where you
 //! let bots click and type (ADR 43). It's you who keeps both, in Chrome.
 
 use super::PageUrl;

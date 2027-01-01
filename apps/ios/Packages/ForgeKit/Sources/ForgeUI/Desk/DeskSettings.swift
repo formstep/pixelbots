@@ -102,7 +102,7 @@ struct DeskSettings: View {
     /// The Mac that runs this Forge, where it's another one.
     @ViewBuilder
     private func away(_ entry: Entry, _ paired: Entry.Paired) -> some View {
-        SectionLabel(name: "The Mac that runs Forge")
+        SectionLabel(name: "The Mac that runs Pixelbots")
         if entry.couldntForget { FailureLine(words: DeskForget.failed) }
         SettingsRow(
             symbol: .mac, name: "\(inALine(paired.mac))",

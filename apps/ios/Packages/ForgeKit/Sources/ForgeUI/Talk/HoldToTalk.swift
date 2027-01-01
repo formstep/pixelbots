@@ -57,7 +57,7 @@ struct NotHeard: View {
 
     private var words: String {
         switch problem {
-        case .microphone: "Forge can't hear you. Allow the microphone in Settings."
+        case .microphone: "Pixelbots can't hear you. Allow the microphone in Settings."
         case .language: "Your language can't be turned into text here yet."
         case .short: "Hold the button while you talk."
         case .unheard: "That wasn't heard. Hold the button and try again."

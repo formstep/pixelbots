@@ -40,7 +40,7 @@ impl Agent {
     /// The one of whoever runs this forge.
     pub fn of_this_mac() -> anyhow::Result<Self> {
         if !cfg!(target_os = "macos") {
-            bail!("launchd is only on macOS; start forged with `forge daemon start`");
+            bail!("launchd is only on macOS; start forged with `pixelbots daemon start`");
         }
         let home = std::env::var_os("HOME").context("HOME isn't set")?;
         Ok(Self {
@@ -53,12 +53,12 @@ impl Agent {
 
     /// Have forged running: installed if it isn't a login item yet, or if
     /// the forged its plist names is gone, and loaded again if launchd let
-    /// go of it (`forge daemon stop`).
+    /// go of it (`pixelbots daemon stop`).
     pub fn start(&self) -> anyhow::Result<()> {
         let Ok(plist) = std::fs::read_to_string(&self.plist) else {
             self.install()?;
             eprintln!(
-                "forge: installed forged as a login item ({}); `forge daemon uninstall` removes it",
+                "pixelbots: installed forged as a login item ({}); `pixelbots daemon uninstall` removes it",
                 self.plist.display()
             );
             return Ok(());
@@ -66,7 +66,7 @@ impl Agent {
         if program(&plist).is_some_and(|forged| !forged.exists()) {
             self.install()?;
             eprintln!(
-                "forge: the login item's forged was gone; it starts the one beside forge now"
+                "pixelbots: the login item's forged was gone; it starts the one beside forge now"
             );
             return Ok(());
         }

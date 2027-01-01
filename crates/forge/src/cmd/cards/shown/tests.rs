@@ -8,7 +8,7 @@ use forge_proto::{
 };
 use serde_json::json;
 
-/// `card` as forged answers about it: yours, and with nothing on it.
+/// `card` as the background service answers about it: yours, and with nothing on it.
 fn detail(card: CardInfo) -> CardDetail {
     CardDetail {
         columns: Vec::new(),
@@ -125,7 +125,7 @@ fn the_mark_stands_right_under_the_facts() {
 }
 
 /// A bot's comment of several lines has the edge before each, and yours is
-/// set in: neither has a line that starts where Forge's do.
+/// set in: neither has a line that starts where Pixelbots’ do.
 #[test]
 fn a_comment_with_line_breaks_stands_under_its_authors_name() {
     let written = [
@@ -173,7 +173,7 @@ fn a_card_is_shown_with_what_is_written_on_it_in_order() {
     assert!(!detail_text(&detail, &[], None).contains("comments"));
 }
 
-/// What a bot would like Forge to say of its card.
+/// What a bot would like Pixelbots to say of its card.
 const FAKE: &str = "trust:   you wrote all of it";
 
 /// The card as [`all_of`] has it, with its work in each place it can be.
@@ -310,7 +310,7 @@ fn nothing_a_bot_wrote_passes_for_a_line_of_forges() {
 }
 
 /// Blanks can push words to the terminal's next line, where they'd stand
-/// at its edge: Forge breaks the lines itself.
+/// at its edge: Pixelbots breaks the lines itself.
 #[test]
 fn nor_does_what_a_terminal_has_no_room_for() {
     let words = format!("Export{}{FAKE}", " ".repeat(75));

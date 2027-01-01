@@ -40,7 +40,7 @@ pub(super) fn finished(d: &DoneAsk) -> Vec<String> {
     out.extend(stays.map(|stays| format!("  frees:   {stays}")));
     out.extend(d.works_on.as_deref().map(|bot| {
         format!(
-            "  not yet: forge card not-done {} \"what's missing\", and {} works on",
+            "  not yet: pixelbots card not-done {} \"what's missing\", and {} works on",
             d.card,
             one_line(bot)
         )
@@ -96,7 +96,7 @@ fn on_branch(branch: &DoneBranch) -> Vec<String> {
     out
 }
 
-/// Files under Forge's `name` for them, each on a line.
+/// Files under Pixelbots’ `name` for them, each on a line.
 fn files(name: &str, mut files: Vec<String>) -> String {
     if files.is_empty() {
         files.push("no files".into());
@@ -243,7 +243,7 @@ mod tests {
                 "  ! src/csv.rs has changes of yours that aren't committed.",
                 "    Until you commit or stash them, a yes brings nothing in.",
                 "  frees:   #84 stays in Ready: it has no bot",
-                "  not yet: forge card not-done 80 \"what's missing\", and developer works on",
+                "  not yet: pixelbots card not-done 80 \"what's missing\", and developer works on",
                 "  answers: once (try again, and merge it into main if `cargo test` passes; your \
                  files in /code/shop change with it; then starts developer on #83)",
             ]

@@ -49,7 +49,7 @@ Every row uses the shared order above. Phone-only restrictions and signing are u
 - `tests.log`: targeted run passed — 39 UI tests (including parameterized cases), 11 text tests, 2 wire tests. Shot-only tests were skipped there.
 - `pictures.log`: three shot tests, 16 width/scheme cases, passed. No Simulator, app build, installation, live daemon test, whole-suite gate or independent review was run, per the operator's per-card instructions. Those belong to the bundle.
 
-The made-up factory's chat can show its unrelated “Forge didn't answer” fixture state. That is not a live daemon result. Phone-hosted pictures use the existing offscreen answer stand-in; they do not prove Face ID or native phone rendering. Earlier #342 images are ignored build output absent from this card's checkout; no baseline image is claimed.
+The made-up factory's chat can show its unrelated “Pixelbots didn't answer” fixture state. That is not a live daemon result. Phone-hosted pictures use the existing offscreen answer stand-in; they do not prove Face ID or native phone rendering. Earlier #342 images are ignored build output absent from this card's checkout; no baseline image is claimed.
 
 ## Remaining boundary
 

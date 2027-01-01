@@ -131,7 +131,7 @@ public final class DemoLink: DeskLink {
         if let run = its(factory, \.runs).first(where: { $0.isActive && $0.bot == id }) {
             throw conflict(
                 "`\(id)` can't be deleted yet: its run #\(run.number) (\(run.status)) isn't over: let it end first, "
-                    + "or end it with `forge run cancel \(run.number)`", .run)
+                    + "or end it with `pixelbots run cancel \(run.number)`", .run)
         }
         let list = try Wire.decode([ProjectInfo].self, from: projects(Method.projectList, in: factory))
         let cards = cards(of: factory).filter { card in
@@ -170,7 +170,7 @@ public final class DemoLink: DeskLink {
         }) {
             throw conflict(
                 "`\(name)` can't be deleted yet: run #\(run.number) (\(run.status)) still works in it: let it end "
-                    + "first, or end it with `forge run cancel \(run.number)`", .run)
+                    + "first, or end it with `pixelbots run cancel \(run.number)`", .run)
         }
         if !isAsked {
             deleted.withLock { _ = $0[factory, default: []].insert(name) }

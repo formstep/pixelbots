@@ -257,7 +257,7 @@ async fn a_workflows_step_goes_on_and_the_line_says_how_to_stop_it() {
     assert_eq!(get(&client, n).await.status, WorkflowStatus::Running);
     assert_eq!(approvals(&client).await.len(), 1, "it still asks");
     let line = format!(
-        "The workflow `two` goes on, with lead's #1: `forge workflow cancel {n}` stops it."
+        "The workflow `two` goes on, with lead's #1: `pixelbots workflow cancel {n}` stops it."
     );
     assert_eq!(
         forge_said(&client, MAIN).await[before..],

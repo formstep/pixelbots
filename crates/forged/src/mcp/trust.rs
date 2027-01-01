@@ -100,7 +100,7 @@ pub fn list_okd(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>, server: McpServer
 }
 
 /// Say that `server`'s tools couldn't be listed, in Forge's words alone:
-/// `forge mcp test` shows you the server's own.
+/// `pixelbots mcp test` shows you the server's own.
 async fn tell_unlisted(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -109,7 +109,7 @@ async fn tell_unlisted(
     let id = &server.id;
     let text = format!(
         "Forge couldn't list the tools of the MCP server `{id}`, so bots have none of them. \
-         `forge mcp test {id}` says why, and asks you about them once it works."
+         `pixelbots mcp test {id}` says why, and asks you about them once it works."
     );
     let notice_id = daemon.ids.new_uuid().to_string();
     let chat = host.main_chat();

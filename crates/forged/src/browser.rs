@@ -1,5 +1,5 @@
-//! `forge browser` (spec §11, ADR 7): a headless Chrome of each run's own,
-//! which its bot drives with `forge browser …` commands that forged runs
+//! `pixelbots browser` (spec §11, ADR 7): a headless Chrome of each run's own,
+//! which its bot drives with `pixelbots browser …` commands that forged runs
 //! itself.
 //!
 //! A run's first `goto` starts its browser, with a throwaway profile in the
@@ -44,7 +44,7 @@ const LEEWAY: Duration = Duration::from_secs(1);
 const MAX_CONSOLE: usize = 200;
 /// What a command that acts on the page is told when there's none.
 const NO_PAGE: &str = "There's no page open in this run's browser (it starts empty, and again \
-                       after Forge restarts): open one with `forge browser goto <address>`.";
+                       after Pixelbots restarts): open one with `pixelbots browser goto <address>`.";
 
 /// What the browsers need from the daemon's settings.
 #[derive(Debug, Clone, Default)]
@@ -149,7 +149,7 @@ impl Browsers {
                 outside: done.outside,
                 ..Done::said(
                     false,
-                    format!("{why} `forge browser goto` an address to start again."),
+                    format!("{why} `pixelbots browser goto` an address to start again."),
                 )
             };
         }
@@ -247,7 +247,7 @@ impl Browser {
     ) -> Result<Self, String> {
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let chrome = chrome::find(cfg.chrome.as_deref(), home.as_deref()).ok_or(
-            "no Chrome was found. Install Google Chrome; `forge doctor` says which one Forge uses.",
+            "no Chrome was found. Install Google Chrome; `pixelbots doctor` says which one Forge uses.",
         )?;
         let profile = profile.to_path_buf();
         let fresh = profile.clone();
@@ -394,7 +394,7 @@ impl Browser {
             let _ = write!(
                 done.text,
                 "\nForge kept the page from reaching {}: this run has read untrusted content, \
-                 so its browser reaches only localhost. `forge browser goto` an address to be \
+                 so its browser reaches only localhost. `pixelbots browser goto` an address to be \
                  asked about opening it.",
                 hosts.join(", ")
             );

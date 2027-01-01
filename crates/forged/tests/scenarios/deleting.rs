@@ -93,7 +93,7 @@ async fn a_deleted_project_is_gone_and_its_folder_and_branches_arent() {
     let zoo = json!({ "name": "zoo" });
     let (code, why) = refusal(&client, method::PROJECT_DELETE, zoo.clone()).await;
     assert_eq!(code, code::CONFLICT);
-    assert!(why.contains("waits for your answer: give it first; `forge approval show"));
+    assert!(why.contains("waits for your answer: give it first; `pixelbots approval show"));
     moved(&client, card, "backlog").await;
 
     let backups = d.factory_data().join("backups");
@@ -204,7 +204,7 @@ async fn a_project_whose_card_has_work_that_cant_be_committed_isnt_deleted() {
             refused.message,
             format!(
                 "`zoo` can't be deleted yet: card #{card} has work that can't be committed, and \
-                 it would be lost: `forge card show {card}` says why and where it is; commit it \
+                 it would be lost: `pixelbots card show {card}` says why and where it is; commit it \
                  there first, or remove that folder"
             )
         );
@@ -261,7 +261,7 @@ async fn a_project_that_something_works_in_isnt_deleted_nor_is_the_main_one() {
     refused(
         "zoo",
         "`zoo` can't be deleted yet: run #1 (waiting) still works in it: let it end first, or \
-         end it with `forge run cancel 1`",
+         end it with `pixelbots run cancel 1`",
         json!({ "in_the_way": "run", "number": 1 }),
     )
     .await;

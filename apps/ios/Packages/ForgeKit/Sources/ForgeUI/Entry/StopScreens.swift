@@ -71,7 +71,7 @@ struct StopScreen: View {
         "This phone couldn't delete its keys. Try again, and restart the phone if that doesn't help."
 
     static let forgets =
-        "This phone's keys for it are deleted. If your Mac still lists this phone, remove it in Forge's Settings there."
+        "This phone's keys for it are deleted. If your Mac still lists this phone, remove it in Pixelbots’ Settings there."
 
     /// Why the last try didn't even reach the Mac.
     private var reach: String? {
@@ -98,7 +98,7 @@ struct UpdateScreen<Foot: View>: View {
                 .frame(height: Fixed.aloneSymbol)
                 .foregroundStyle(Paint.muted)
                 .accessibilityHidden(true)
-            AloneTitle(side == .app ? "Update Forge on this phone" : "Update Forge on your Mac")
+            AloneTitle(side == .app ? "Update Pixelbots on this phone" : "Update Pixelbots on your Mac")
             AloneWords(flowing(words))
         } foot: {
             foot

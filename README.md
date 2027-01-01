@@ -22,10 +22,10 @@ Run these commands in Terminal.
 git clone https://github.com/formstep/pixelbots.git &&
 cd pixelbots &&
 bash apps/mac/scripts/build.sh &&
-open apps/mac/build/Forge.app
+open apps/mac/build/Pixelbots.app
 ```
 
-When **Forge.app** opens, choose **Just look around** to explore Pixelbots
+When **Pixelbots.app** opens, choose **Just look around** to explore Pixelbots
 without signing in.
 
 [Use your own project](docs/guide/installing.md#install) with Claude Code or the Codex CLI.

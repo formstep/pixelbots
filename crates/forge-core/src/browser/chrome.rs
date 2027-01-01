@@ -1,5 +1,5 @@
-//! `forge browser chrome …` (ADR 43): what a bot does in a tab of its own in
-//! your Chrome, through the Forge extension. The commands are spelled as for the
+//! `pixelbots browser chrome …` (ADR 43): what a bot does in a tab of its own in
+//! your Chrome, through the Pixelbots extension. The commands are spelled as for the
 //! run's own browser; fewer are there, as you're signed in.
 
 use super::{BrowserError, PageUrl, Step};
@@ -13,7 +13,7 @@ pub enum ChromeCommand {
 }
 
 impl ChromeCommand {
-    /// The command in `words`, the ones after `forge browser chrome`.
+    /// The command in `words`, the ones after `pixelbots browser chrome`.
     pub fn parse(words: &[String]) -> Result<Self, BrowserError> {
         let usage = |command: &str, wants| BrowserError::Usage {
             command: command.into(),
@@ -103,7 +103,7 @@ mod tests {
             ("goto https://me:pw@example.com/", "a name or password"),
             ("goto file:///etc/passwd", "isn't a web address"),
             ("goto chrome://settings", "isn't a web address"),
-            ("goto", "`forge browser chrome goto` takes one address"),
+            ("goto", "`pixelbots browser chrome goto` takes one address"),
             ("goto https://a.test/ https://b.test/", "takes one address"),
             ("snapshot now", "chrome snapshot` takes nothing more"),
             ("close now", "takes nothing more"),

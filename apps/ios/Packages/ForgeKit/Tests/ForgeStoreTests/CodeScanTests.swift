@@ -6,8 +6,8 @@ import Testing
 /// What comes of the codes the camera sees, by a clock of the test's own
 /// (docs/spec-ios.md §5.1).
 @Suite struct CodeScanTests {
-    private static let wrong = "That isn't a Forge pairing code."
-    private static let newer = "This code is from a newer Forge. Update the app."
+    private static let wrong = "That isn't a Pixelbots pairing code."
+    private static let newer = "This code is from a newer version of Pixelbots. Update the app."
     private static let other = "https://example.com"
 
     private let began = ContinuousClock.now

@@ -28,15 +28,15 @@ database snapshot. Never purge existing backups to free build space.
 The operator installs reviewed work in the dogfood by itself, after the whole check passed on that
 commit (Onur, 2026-12-29). Onur's own Pixelbots is installed only when Onur asks. Before replacing
 a dogfood build, back up its home:
-database migrations are one-way. `forge dogfood install` builds the selected work;
+database migrations are one-way. `pixelbots dogfood install` builds the selected work;
 `.dogfood/bin/commit` records the running commit. Do not infer it from a branch name.
-The dogfood has no login item; `forge dogfood` starts it after a restart.
+The dogfood has no login item; `pixelbots dogfood` starts it after a restart.
 When replacing a running binary manually, write a new file and move it over the old one;
 overwriting it with `cp` can cause macOS to kill the next launch.
 
 Use the [guide's model commands](guide/bots.md) for local per-bot selection; changes apply at
 start or resume and never start work. A provider usage limit pauses runs for automatic recovery;
-`forge run resume` refuses a run still waiting for that limit.
+`pixelbots run resume` refuses a run still waiting for that limit.
 
 Provenance is irreversible. Reading untrusted material marks the run and its outputs;
 a marked caller cannot use `ask_bot`. Marked memories are offered by number until read.

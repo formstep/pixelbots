@@ -16,7 +16,7 @@ pub enum FolderCommand {
     /// List the folders linked on this Mac, and the projects in each.
     List,
     /// Say where a folder is on this Mac, or that it has moved. A project
-    /// works in it once you name it: `forge project change <project>
+    /// works in it once you name it: `pixelbots project change <project>
     /// --folder <name>`.
     Link {
         /// A short name for the folder, like `shop`.
@@ -72,7 +72,9 @@ pub async fn folder(
                 .call(method::FOLDER_LIST, FactoryParams { factory })
                 .await?;
             if folders.is_empty() {
-                println!("no folder linked yet; link one with `forge folder link <name> <path>`");
+                println!(
+                    "no folder linked yet; link one with `pixelbots folder link <name> <path>`"
+                );
             }
             for f in &folders {
                 println!("{}", line(f));

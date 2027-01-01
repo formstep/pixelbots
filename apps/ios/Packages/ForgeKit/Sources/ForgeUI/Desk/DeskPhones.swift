@@ -51,7 +51,7 @@ struct DeskPhones: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("It's shut out at once. To follow this Forge again, it has to be paired again.")
+            Text("It's shut out at once. To follow this Pixelbots again, it has to be paired again.")
         }
         .sheet(isPresented: isPairing, onDismiss: { store.retry([.phones]) }) {
             if let door {
@@ -96,7 +96,7 @@ struct DeskDoor: View {
         switch door.stage {
         case .needsRelay:
             AloneTitle("Which relay does it come by?")
-            AloneWords("Your Forge Relay carries what's said between the two. It can't read any of it.")
+            AloneWords("Your Pixelbots Relay carries what's said between the two. It can't read any of it.")
             DeskField(text: $relay, hint: "relay.example.com", isCode: true)
             secret
         case .needsPass(let relay, let why):
@@ -107,7 +107,7 @@ struct DeskDoor: View {
             AloneTitle("Opening the way in")
             ProgressView().controlSize(.small).accessibilityHidden(true)
         case .shows(let code):
-            AloneTitle("Scan this with Forge on your phone")
+            AloneTitle("Scan this with Pixelbots on your phone")
             CodePicture(code: code)
             AloneWords("For another Mac, copy the code and paste it there. It's good for two minutes.")
         case .asks(let asks):
@@ -120,7 +120,7 @@ struct DeskDoor: View {
         case .paired(let asks):
             AloneSymbol(.done)
             AloneTitle("It's in")
-            AloneWords("\(inALine(asks.name)) follows this Forge from now on.")
+            AloneWords("\(inALine(asks.name)) follows this Pixelbots from now on.")
         case .refused:
             AloneTitle("It wasn't let in")
             AloneWords("If it was yours, try once more.")
@@ -233,12 +233,12 @@ enum PhoneWords {
             switch what.what {
             case .known(.file):
                 said.append(
-                    "Phone \(what.number ?? 0) is shut out, but Forge can't write that down yet. If Forge restarts before it can, remove it again."
+                    "Phone \(what.number ?? 0) is shut out, but Pixelbots can't write that down yet. If Pixelbots restarts before it can, remove it again."
                 )
             case .known(.relay):
                 said.append("The relay hasn't heard yet that phone \(what.number ?? 0) is removed. It's shut out all the same.")
             case .known(.keys):
-                said.append("No phone needs this Mac's keys any more, and they aren't deleted yet. Forge tries again.")
+                said.append("No phone needs this Mac's keys any more, and they aren't deleted yet. Pixelbots tries again.")
             case .other(let word): said.append("A removal isn't finished: \(inALine(word)).")
             }
         }

@@ -111,7 +111,10 @@ async fn a_finished_card_asks_with_the_last_words_the_edits_and_what_a_yes_start
 
     let notice = noticed(&mut d).await;
     assert_eq!(notice.title, "developer is asking you");
-    assert_eq!(notice.body, "#1 is finished: done? Open Forge to answer.");
+    assert_eq!(
+        notice.body,
+        "#1 is finished: done? Open Pixelbots to answer."
+    );
 }
 
 /// What it says may be what a page told it to say, so the ask says so.
@@ -231,7 +234,7 @@ async fn a_workflow_that_has_gone_through_asks_and_one_you_stopped_doesnt() {
     let notice = noticed(&mut d).await;
     assert_eq!(
         notice.body,
-        "#1 has gone through feature: done? Open Forge to answer."
+        "#1 has gone through feature: done? Open Pixelbots to answer."
     );
 
     // Your no has the workflow go through again.
@@ -337,7 +340,7 @@ async fn a_yes_to_what_has_changed_since_does_nothing_and_asks_anew() {
     assert_refused(
         &refused,
         code::CONFLICT,
-        &format!("forge approval show {}", anew.id),
+        &format!("pixelbots approval show {}", anew.id),
     );
     let now = whether(&anew);
     assert_eq!(now.changed, Some(DoneChanged::Starts));
@@ -378,7 +381,7 @@ async fn your_no_is_words_that_its_bot_works_on_with() {
     ready(&client, &first).await;
     let asked = next_done(&client, &mut notes).await;
 
-    let how = "forge card not-done 1";
+    let how = "pixelbots card not-done 1";
     let none = resolve(&client, asked.id, GrantScope::Deny, None).await;
     assert_refused(&none.expect_err("no words"), code::INVALID_PARAMS, how);
     let blank = not_done(&client, asked.id, " \n ").await;

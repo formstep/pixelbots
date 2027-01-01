@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Install Forge on this Mac from this checkout, or upgrade it: build it, put
+# Install Pixelbots on this Mac from this checkout, or upgrade it: build it, put
 # `forge` and `forged` in a folder of their own, and restart forged on the
 # new build. Not from target/: `cargo clean` or a build under way there would
 # take the login item's program from under it.
 #
 #   scripts/install.sh          install this checkout's build, or upgrade to it
+#   scripts/install.sh --files  list the command, service and backup paths
 #   scripts/install.sh --back   go back to the build before it (again: forward)
 #
 #   FORGE_BIN       the folder they go in (default ~/.local/bin)
@@ -15,16 +16,60 @@
 #
 # docs/guide/installing.md says what an upgrade does to your data and how to
 # go back. forged runs with FORGE_HOME and without launchd if they're set, as
-# everywhere, which is how to try this apart from the Forge you use.
+# everywhere, which is how to try this apart from the Pixelbots installation you use.
 set -euo pipefail
 
 bin="${FORGE_BIN:-$HOME/.local/bin}"
+[[ "$bin" == /* ]] || bin="$PWD/$bin"
 programs=(forge forged)
 
 say() { echo "install.sh: $*"; }
 die() {
   say "$*" >&2
   exit 1
+}
+
+files() {
+  printf '%s\n' "$bin/pixelbots" "$bin/forge" "$bin/forged" "$bin/forge.previous" "$bin/forged.previous"
+}
+
+# Check for collisions without executing a program we don't recognize.
+# These strings are in both tools, including builds before the public rename.
+preflight() {
+  local p suffix path
+  if [[ -L "$bin/pixelbots" ]]; then
+    [[ "$(readlink "$bin/pixelbots")" == forge ]] || die "$bin/pixelbots points elsewhere"
+  elif [[ -e "$bin/pixelbots" ]]; then
+    die "$bin/pixelbots already exists"
+  fi
+  for suffix in "" .previous; do
+    for p in "${programs[@]}"; do
+      path="$bin/$p$suffix"
+      if [[ -e "$path" || -L "$path" ]]; then
+        [[ ! -L "$path" && -f "$path" && -x "$path" ]] &&
+          LC_ALL=C grep -aFq FORGE_NO_LAUNCHD "$path" &&
+          LC_ALL=C grep -aFq forged.sock "$path" || die "unrecognized file at $path"
+      fi
+    done
+    if [[ -e "$bin/forge$suffix" || -e "$bin/forged$suffix" ]]; then
+      have "$suffix" || die "incomplete installation in $bin"
+    fi
+  done
+  for p in "${programs[@]}"; do
+    for suffix in .built .previous.new .undone .undone.new; do
+      path="$bin/$p$suffix"
+      [[ ! -e "$path" && ! -L "$path" ]] || die "$path already exists"
+    done
+  done
+}
+
+# Old services don't recognize the public command in bot permission checks.
+# Withdraw the link before switching builds, even if startup then fails.
+withdraw() {
+  if [[ -L "$bin/pixelbots" ]]; then
+    [[ "$(readlink "$bin/pixelbots")" == forge ]] || die "$bin/pixelbots points elsewhere"
+    unlink "$bin/pixelbots"
+  fi
 }
 
 # Put file $1 at $2 in one step: a copy onto a program that runs would have
@@ -56,11 +101,17 @@ have() {
 
 # Start forged from the pair that's in place, and say what runs.
 start() {
-  "$bin/forge" daemon start && "$bin/forge" status
+  "$bin/forge" daemon start && "$bin/forge" status || return 1
+  local version
+  version="$("$bin/forge" --version)" || return 1
+  if [[ "$version" == "pixelbots "* ]]; then
+    ln -s forge "$bin/pixelbots"
+  fi
 }
 
 back() {
   have "" && have .previous || die "there's no build to go back to in $bin"
+  withdraw
   # By the forge that's there: an older one may not wait until it has ended.
   "$bin/forge" daemon stop
   local p
@@ -89,6 +140,7 @@ install() {
       codesign --force --sign "$FORGE_SIGN_AS" --identifier "local.forge.$p" "$bin/$p.built"
     fi
   done
+  withdraw
   if have "" && same "$bin/forge" "$bin/forge.built" && same "$bin/forged" "$bin/forged.built"; then
     rm -f "$bin/forge.built" "$bin/forged.built"
     say "this build is installed already"
@@ -115,7 +167,8 @@ install() {
 }
 
 case "${1:-}" in
-  "") install ;;
-  --back) back ;;
-  *) die "usage: scripts/install.sh [--back]" ;;
+  "") preflight; install ;;
+  --files) files ;;
+  --back) preflight; back ;;
+  *) die "usage: scripts/install.sh [--files|--back]" ;;
 esac

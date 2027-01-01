@@ -266,7 +266,7 @@ fn ask(
         ),
     };
     let id = approval.id;
-    let text = format!("{what}: `forge approval show {id}` shows the change.");
+    let text = format!("{what}: `pixelbots approval show {id}` shows the change.");
     let about = Notice::Asks { id, what };
     post_approval_notice(tx, notice_id, chat, &text, None, "factory", &about)
 }

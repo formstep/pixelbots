@@ -143,7 +143,7 @@ async fn a_server_you_okd_whose_program_isnt_found_is_told_to_you_and_the_bot() 
         .expect("OK'd");
 
     let told = "Forge couldn't list the tools of the MCP server `github`, so bots have none of \
-                them. `forge mcp test github` says why, and asks you about them once it works.";
+                them. `pixelbots mcp test github` says why, and asks you about them once it works.";
     eventually("you're told", async || {
         history(&client, MAIN)
             .await
@@ -203,7 +203,7 @@ async fn what_a_server_that_cant_start_says_isnt_passed_to_a_clean_run() {
         said,
         [
             "`github.echo` can't be called: the MCP server `github` can't be reached now \
-          (`forge mcp test github` says why)."
+          (`pixelbots mcp test github` says why)."
         ]
     );
     assert!(!run.run.tainted);

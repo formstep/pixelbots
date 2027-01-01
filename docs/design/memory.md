@@ -34,7 +34,7 @@ A bot's `memory`, read-only. The groups, the last one and the missing score are 
 ────────────────────────────────────────────────────────────────────────────────
  ❯ Write to developer in the factory's chat · @ another bot
 ────────────────────────────────────────────────────────────────────────────────
-   ↑/↓ memory   ⏎ open #84   tab write   esc back               ● Forge is on
+   ↑/↓ memory   ⏎ open #84   tab write   esc back               ● Pixelbots is on
 ```
 60×20, one that's gone lit
 ```
@@ -65,13 +65,13 @@ A bot's `memory`, read-only. The groups, the last one and the missing score are 
   `newest first` goes.
 - **Under the list,** at every width: the text where its row cut it, what `!` means, then why the bot believes it,
   then its tags and when it was last used.
-- **Why:** `learned on #84` is Forge's and what follows the colon is the bot's. Without a card it's `learned in shop's
+- **Why:** `learned on #84` is Pixelbots’ and what follows the colon is the bot's. Without a card it's `learned in shop's
   chat`. A memory from before reasons were kept has only the card, if its run had one.
 - **`⏎` or a click on the number** opens that card. Without one the footer doesn't name the key.
 - **`yours`** stands at the right of what Onur once wrote or edited. On a gone row it moves under the list.
 - **Gone rows** are `muted`, and lit like any row. Under one stand what took its place, why it went and its project.
   One that lost its score says `dropped: not needed for a while`, one that made room `dropped: made room`, and one
-  kept by an earlier bot with this one's id `dropped: an earlier bot's`, in Forge's words.
+  kept by an earlier bot with this one's id `dropped: an earlier bot's`, in Pixelbots’ words.
 - **A marked one** keeps its `!` and the explanation under it, also once it's gone.
 - **What goes:** the keys that write, edit, delete and sort by least used.
 - **Empty:** `developer saves what it learns as it works.` Loading and a failed read stay as they are.
@@ -100,7 +100,7 @@ found something, or something failed and it found out why.
 > **Whose it is.** A memory is of the project its run was in, and goes when that project is deleted. A general one is
 > for every project. A bot saves a general one only in a run that your own typed message started and that has read
 > nothing from outside. Otherwise one becomes general by itself: when the bot has said that two memories, each from
-> another project, say the same, neither is marked, and their scores average 0.8 or more. One from before Forge kept
+> another project, say the same, neither is marked, and their scores average 0.8 or more. One from before Pixelbots kept
 > the project says `project not known`, until it holds in a run, which makes it that project's.
 >
 > **What a run is given:** up to 8 of its project, then up to 4 general ones, at most 6,000 characters, of which 1,500
@@ -108,7 +108,7 @@ found something, or something failed and it found out why.
 > highest scores of the rest. They're fenced as data, each with its number and its project. A marked one is told by
 > its number alone. With `find_memories` a bot looks up any of its own.
 >
-> **Why.** Each memory has a line from the bot on what it was learned from. Forge adds the run and its card. One that
+> **Why.** Each memory has a line from the bot on what it was learned from. Pixelbots adds the run and its card. One that
 > replaces another is a new memory with a link to the old. What was replaced or dropped can be read for 30 days, with
 > why, and is then deleted.
 >
@@ -138,7 +138,7 @@ The first point becomes two, and the rest stays:
 ### Elsewhere
 
 These change with the card that builds each: §3 (Memory, Knowledge), §5.2, §15.2 (the 500, and the 30 days), §16.1
-(a marked memory by its number), §17.1 (`forge memory list`), §17.2 (`memory` on a bot's page), Appendix A, the
+(a marked memory by its number), §17.1 (`pixelbots memory list`), §17.2 (`memory` on a bot's page), Appendix A, the
 glossary's Memory, and the guide's `bots.md`.
 
 ## Building it

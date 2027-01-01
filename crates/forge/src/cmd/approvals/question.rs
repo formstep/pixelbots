@@ -54,7 +54,7 @@ const SECRET: &str = "don't answer it with a secret";
 
 /// The commands that answer question `id`.
 pub(super) fn answers_line(id: u64, q: &QuestionAsk) -> String {
-    let command = format!("forge approval answer {id}");
+    let command = format!("pixelbots approval answer {id}");
     let choice = match q.choices.len() {
         0 => String::new(),
         1 => format!("{command} --choice 1 · "),
@@ -102,21 +102,21 @@ mod tests {
                 "           don't answer it with a secret",
                 "  choice 1: black",
                 "  choice 2: white you said: choice 1",
-                "  answers: forge approval answer 812 --choice 1 (to 2) · \
-                 forge approval answer 812 \"your words\"",
+                "  answers: pixelbots approval answer 812 --choice 1 (to 2) · \
+                 pixelbots approval answer 812 \"your words\"",
             ]
         );
         let last = |choices| show(&question(choices, false)).pop();
         assert_eq!(
             last(&["black"]).as_deref(),
             Some(
-                "  answers: forge approval answer 812 --choice 1 · \
-                 forge approval answer 812 \"your words\""
+                "  answers: pixelbots approval answer 812 --choice 1 · \
+                 pixelbots approval answer 812 \"your words\""
             )
         );
         assert_eq!(
             last(&[]).as_deref(),
-            Some("  answers: forge approval answer 812 \"your words\"")
+            Some("  answers: pixelbots approval answer 812 \"your words\"")
         );
     }
 
@@ -131,7 +131,7 @@ mod tests {
         <Line as clap::Parser>::try_parse_from(line).map(|line| line.command)
     }
 
-    /// forged's answers for the question of run #1, which goes on once it's
+    /// the background service's answers for the question of run #1, which goes on once it's
     /// answered.
     fn forged(call: &Request) -> String {
         match call.method.as_str() {

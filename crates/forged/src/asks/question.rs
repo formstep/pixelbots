@@ -18,12 +18,12 @@ pub fn asking(bot: &str, ask: &QuestionAsk, secrets: &Redactor) -> String {
 pub fn asked(what: &str, id: i64, choices: usize) -> String {
     let pick = match choices {
         0 => String::new(),
-        1 => format!("`forge approval answer {id} --choice 1` or "),
-        n => format!("`forge approval answer {id} --choice 1` (to {n}) or "),
+        1 => format!("`pixelbots approval answer {id} --choice 1` or "),
+        n => format!("`pixelbots approval answer {id} --choice 1` (to {n}) or "),
     };
     format!(
-        "{what}. It waits for your answer: in the Mac app, or `forge approval show {id}`, then \
-         {pick}`forge approval answer {id} \"your words\"`."
+        "{what}. It waits for your answer: in the Mac app, or `pixelbots approval show {id}`, then \
+         {pick}`pixelbots approval answer {id} \"your words\"`."
     )
 }
 
@@ -57,10 +57,10 @@ mod tests {
             what, "designer asks you about \"which mock'. You answered: 'A\"",
             "its words don't end their quotes"
         );
-        let how = "It waits for your answer: in the Mac app, or `forge approval show 8`, then";
-        let words = "`forge approval answer 8 \"your words\"`.";
+        let how = "It waits for your answer: in the Mac app, or `pixelbots approval show 8`, then";
+        let words = "`pixelbots approval answer 8 \"your words\"`.";
         assert_eq!(asked("w", 8, 0), format!("w. {how} {words}"));
-        let one = "`forge approval answer 8 --choice 1`";
+        let one = "`pixelbots approval answer 8 --choice 1`";
         assert_eq!(asked("w", 8, 1), format!("w. {how} {one} or {words}"));
         assert_eq!(
             asked("w", 8, 2),

@@ -1,5 +1,5 @@
 /**
- * What a page says, read inside its own tab. This is the only code that Forge
+ * What a page says, read inside its own tab. This is the only code that Pixelbots
  * Reader runs in a page it reads, and it changes nothing there.
  *
  * Chrome sends this function's source alone into the tab

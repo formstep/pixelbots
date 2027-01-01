@@ -30,13 +30,13 @@ import Testing
     /// The other Mac is named once in each, and its app has the code.
     @Test func aFailedPairingSaysWhereTheNextCodeIs() {
         let there = " Get a new code there."
-        let onIt = "et a new code on the Mac that runs Forge."
+        let onIt = "et a new code on the Mac that runs Pixelbots."
         let says: [(PairingEnd, String)] = [
             (.badCode, "That code is used up or wrong. G" + onIt),
-            (.ranOut, "The code ran out, or the Mac that runs Forge went away." + there),
+            (.ranOut, "The code ran out, or the Mac that runs Pixelbots went away." + there),
             (.tooMany, "The relay had too many tries. Wait a minute, then g" + onIt),
-            (.noAnswer, "The Mac that runs Forge didn't answer." + there),
-            (.unreadable, "This app can't read what the Mac that runs Forge answered." + there),
+            (.noAnswer, "The Mac that runs Pixelbots didn't answer." + there),
+            (.unreadable, "This app can't read what the Mac that runs Pixelbots answered." + there),
             (.notKept, "This Mac couldn't save the pairing. G" + onIt),
             (.left, "Pairing stopped because this Mac went to sleep. G" + onIt),
         ]
@@ -51,10 +51,10 @@ import Testing
 
     @Test func aForgeOnThisMacSaysHowItStarts() throws {
         let reach = try #require(Reach(.macAway, at: .now, stoodAt: nil))
-        #expect(reach.head(on: .here) == "Forge isn't running")
+        #expect(reach.head(on: .here) == "Pixelbots isn't running")
         #expect(reach.words(in: .current, on: .here) == "Run forge in a terminal to start it.")
         #expect(reach.words(in: .current, on: .here, canStart: true).isEmpty)
-        #expect(reach.head(on: .away) == "The Mac that runs Forge isn't connected")
+        #expect(reach.head(on: .away) == "The Mac that runs Pixelbots isn't connected")
     }
 
     /// What forged or a bot wrote is never changed.
@@ -63,6 +63,6 @@ import Testing
         #expect(Device.away.said(failure: words) == words)
         #expect(
             Device.away.said(failure: "Your Mac didn't answer.")
-                == "The Mac that runs Forge didn't answer.")
+                == "The Mac that runs Pixelbots didn't answer.")
     }
 }

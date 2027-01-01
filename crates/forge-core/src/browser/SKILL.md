@@ -1,12 +1,12 @@
 ---
 name: browser
-description: Drive a headless browser with `forge browser` to check a page works and looks right, read what it shows, and take screenshots you can see.
+description: Drive a headless browser with `pixelbots browser` to check a page works and looks right, read what it shows, and take screenshots you can see.
 ---
 
 # The browser
 
-You have a browser of your own: `forge browser`, run with your command tool. Run each
-`forge browser` command alone on its line, with no pipe, redirect, `&&` or `;`: anything
+You have a browser of your own: `pixelbots browser`, run with your command tool. Run each
+`pixelbots browser` command alone on its line, with no pipe, redirect, `&&` or `;`: anything
 else is refused.
 
 Your first `goto` starts the browser. It keeps its page between your commands, until your run
@@ -16,17 +16,17 @@ ends. It has a profile of its own, empty at the start: none of anyone's cookies 
 
 | Command | What it does |
 | --- | --- |
-| `forge browser goto <url>` | Open a page (`http` or `https`). |
-| `forge browser snapshot` | The page as text: its headings, text and controls, each control with a ref like `@e3`. |
-| `forge browser click @e3` | Click an element from the last snapshot. |
-| `forge browser fill @e1 <text>` | Type into a text field (replacing what's there), or choose an option in a select. |
-| `forge browser press <key>` | Press a key: `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, or one character. |
-| `forge browser viewport <width>x<height>` | Size the page, like `375x812` for a phone or `1280x800` for a laptop. |
-| `forge browser screenshot <path>` | Save a PNG of what's in view to a file in the workspace, like `shots/home.png`. A relative path starts in the folder the command runs in (its `cwd`). |
-| `forge browser console` | What the page logged since you last asked, its errors, and dialogs Forge dismissed. |
-| `forge browser eval <javascript>` | Run JavaScript in the page and get its value. It usually asks first. |
-| `forge browser read <url> [<url> …]` | Read up to 10 `https` pages in a Chrome that belongs to the person you work for. See below. |
-| `forge browser chrome <command>` | `goto`, `snapshot`, `click`, `fill`, `press` or `close` in a tab of that Chrome. See below. |
+| `pixelbots browser goto <url>` | Open a page (`http` or `https`). |
+| `pixelbots browser snapshot` | The page as text: its headings, text and controls, each control with a ref like `@e3`. |
+| `pixelbots browser click @e3` | Click an element from the last snapshot. |
+| `pixelbots browser fill @e1 <text>` | Type into a text field (replacing what's there), or choose an option in a select. |
+| `pixelbots browser press <key>` | Press a key: `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, or one character. |
+| `pixelbots browser viewport <width>x<height>` | Size the page, like `375x812` for a phone or `1280x800` for a laptop. |
+| `pixelbots browser screenshot <path>` | Save a PNG of what's in view to a file in the workspace, like `shots/home.png`. A relative path starts in the folder the command runs in (its `cwd`). |
+| `pixelbots browser console` | What the page logged since you last asked, its errors, and dialogs Pixelbots dismissed. |
+| `pixelbots browser eval <javascript>` | Run JavaScript in the page and get its value. It usually asks first. |
+| `pixelbots browser read <url> [<url> …]` | Read up to 10 `https` pages in a Chrome that belongs to the person you work for. See below. |
+| `pixelbots browser chrome <command>` | `goto`, `snapshot`, `click`, `fill`, `press` or `close` in a tab of that Chrome. See below. |
 
 ## How to work
 
@@ -40,16 +40,16 @@ ends. It has a profile of its own, empty at the start: none of anyone's cookies 
 
 ## Pages your own browser can't show
 
-Some sites show an empty browser nothing. `forge browser read` has their pages read in a Chrome
+Some sites show an empty browser nothing. `pixelbots browser read` has their pages read in a Chrome
 that's set up for bots, and gives you each page's words, with links as `[words](address)`. It
 reads only the sites the person listed there, and it doesn't click or type.
 
 Name every address you need in one command: once you've read a page, the next `read` asks first.
 Pages of one site are opened some seconds apart, so ten take a minute or two. When a site turns
-the reader away, leave it: Forge says when it may be tried again.
+the reader away, leave it: Pixelbots says when it may be tried again.
 
 To use a site there, not only read it, give the same commands with `chrome` in front:
-`forge browser chrome goto <url>`, then `forge browser chrome snapshot`, and `click`, `fill` or
+`pixelbots browser chrome goto <url>`, then `pixelbots browser chrome snapshot`, and `click`, `fill` or
 `press`. They have a tab of their own, apart from your own browser's page, with refs of its own.
 It stays open until your run ends, or ten minutes after your last command.
 
@@ -67,7 +67,7 @@ It stays open until your run ends, or ten minutes after your last command.
 ## What the browser may reach
 
 Your project's own pages are on `localhost` (or `127.0.0.1`). A page from anywhere else is
-content Forge can't trust: once you've read one, the run is tainted, and from then on the
+content Pixelbots can't trust: once you've read one, the run is tainted, and from then on the
 browser reaches only `localhost`, and opening another outside page asks first. A page that
 loads anything from outside (a font, a script, an image) counts too. Downloads are refused,
 and dialogs (`alert`, `confirm`) are dismissed and shown in `console`.

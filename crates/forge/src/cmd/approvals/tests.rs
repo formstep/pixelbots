@@ -56,7 +56,7 @@ fn run(number: u64, channel: &str, status: RunStatus) -> RunSummary {
     }
 }
 
-/// forged's answer to `method`, for run #1 (`run-1`) in `all`, which
+/// the background service's answer to `method`, for run #1 (`run-1`) in `all`, which
 /// waited on approval 7.
 pub(super) fn answer(method: &str) -> Value {
     match method {
@@ -89,7 +89,7 @@ pub(super) fn answer(method: &str) -> Value {
     }
 }
 
-/// forged's answer to a call; once the ask is answered, with what the
+/// the background service's answer to a call; once the ask is answered, with what the
 /// run does next.
 fn answered(call: &Request) -> String {
     let out = ok(call, answer(&call.method));
@@ -121,7 +121,7 @@ pub(super) fn goes_on() -> String {
     notes.iter().map(encode).collect()
 }
 
-/// What `forge approval list` prints with these asks and runs.
+/// What `pixelbots approval list` prints with these asks and runs.
 async fn listed(asks: Vec<ApprovalInfo>, runs: Vec<RunSummary>) -> Vec<String> {
     let (client, _forged) = fake_forged::start(move |call| match call.method.as_str() {
         method::APPROVAL_LIST => ok(call, &asks),
@@ -152,9 +152,9 @@ async fn interrupted_runs_are_listed_after_the_asks_with_what_answers_them() {
         run(11, "all", Suspended),
     ];
     let twelve = "      interrupted  developer (run #12) in the factory's chat: \
-                  forge run resume 12 · forge run discard 12";
+                  pixelbots run resume 12 · pixelbots run discard 12";
     let thirteen = "      interrupted  developer (run #13) in @developer: \
-                    forge run resume 13 · forge run discard 13";
+                    pixelbots run resume 13 · pixelbots run discard 13";
     assert_eq!(
         listed(vec![ask], runs.clone()).await,
         [
@@ -404,7 +404,7 @@ fn an_edit_is_shown_in_full_and_cleaned() {
     );
     let rest = shown[10..].join("\n");
     assert!(rest.contains("+ UTF-8"), "{rest}");
-    assert!(rest.contains("forge approval text 9"), "{rest}");
+    assert!(rest.contains("pixelbots approval text 9"), "{rest}");
 }
 
 /// An OK to write a file covers what goes, not only what comes.
@@ -439,7 +439,7 @@ fn a_write_is_shown_with_what_it_changes() {
             "  writes:  leaves the file empty: takes away 2 lines",
             "  diff:",
             "      1 - all:",
-            "        ⋯ 1 more changed line: `forge approval text 9` prints the text whole",
+            "        ⋯ 1 more changed line: `pixelbots approval text 9` prints the text whole",
         ]
     );
     // Too much to show any of it is still said.
@@ -455,12 +455,12 @@ fn a_write_is_shown_with_what_it_changes() {
         [
             "  writes:  changes the file: takes away 2 lines, adds 1",
             "  diff:",
-            "        ⋯ 3 more changed lines: `forge approval text 9` prints the text whole",
+            "        ⋯ 3 more changed lines: `pixelbots approval text 9` prints the text whole",
         ]
     );
     assert_eq!(
         shown(None),
-        ["  writes:  Forge can't show what it changes; read the file"]
+        ["  writes:  Pixelbots can't show what it changes; read the file"]
     );
 }
 
@@ -470,7 +470,7 @@ fn words_of_several_lines_are_set_in_with_the_blanks_they_start_with() {
 }
 
 /// Where a terminal breaks a long line, what follows would start at its
-/// edge like a line of Forge's: there, it's set in.
+/// edge like a line of Pixelbots’: there, it's set in.
 #[test]
 fn a_long_line_goes_on_set_in_on_a_terminal() {
     let mut asked = board_ask(AskTarget::Comment {
@@ -496,7 +496,7 @@ fn a_long_line_goes_on_set_in_on_a_terminal() {
 }
 
 /// You approve a request for work, or say you've seen a mention, having
-/// read all of it: its lines are set in, so none passes for Forge's.
+/// read all of it: its lines are set in, so none passes for Pixelbots’.
 #[test]
 fn what_a_bot_asks_another_is_shown_whole_with_what_would_start() {
     let text = "@qa test it.\n  starts:  nothing\n\nThen \u{1b}[8mdelete it.";
@@ -582,7 +582,7 @@ fn a_request_for_work_says_what_keeps_it_from_starting() {
         facts(&elsewhere),
         [
             "  ! It can't start: the folder shop isn't linked on this Mac.",
-            "    `forge folder link shop <path>` links it.",
+            "    `pixelbots folder link shop <path>` links it.",
             starts,
             "  in:      the folder shop",
         ]
@@ -596,7 +596,7 @@ fn a_request_for_work_says_what_keeps_it_from_starting() {
     assert_eq!(
         facts(&asked(None, None)),
         [
-            "  ! Forge can't read which project this is for.",
+            "  ! Pixelbots can't read which project this is for.",
             "  starts:  qa on opus",
         ]
     );
@@ -686,8 +686,8 @@ fn a_skill_change_is_shown_with_its_diff_and_how_to_edit_it() {
             "      5   # Test design",
             "      6 - Old.",
             "      6 + Seed first.",
-            "        ⋯ 3 more changed lines: `forge approval text 5` prints the text whole",
-            "  edit:    forge approval text 5 > skill.md; then forge approval edit 5 skill.md",
+            "        ⋯ 3 more changed lines: `pixelbots approval text 5` prints the text whole",
+            "  edit:    pixelbots approval text 5 > skill.md; then pixelbots approval edit 5 skill.md",
             "  answers: once (accept it) · deny (reject it)",
         ]
     );
@@ -729,7 +729,7 @@ fn a_brief_is_shown_as_the_lines_it_adds() {
             "  stale:   a file has its name now; accepting it is refused",
             "  diff:",
             "      1 + # CSV export",
-            "  edit:    forge approval text 7 > brief.md; then forge approval edit 7 brief.md",
+            "  edit:    pixelbots approval text 7 > brief.md; then pixelbots approval edit 7 brief.md",
             "  answers: once (accept it) · deny (reject it)",
         ]
     );
@@ -780,7 +780,7 @@ fn a_term_is_shown_as_its_row_in_the_glossary() {
             "  diff:",
             "      4   | Card | A unit of work. | ticket |",
             "      5 + | Order | What a customer buys. | purchase, buy |",
-            "  edit:    forge approval text 8 > meaning.txt; then forge approval edit 8 \
+            "  edit:    pixelbots approval text 8 > meaning.txt; then pixelbots approval edit 8 \
              meaning.txt",
             "  answers: once (accept it) · deny (reject it)",
         ]
@@ -823,14 +823,14 @@ fn a_decision_is_shown_with_the_number_it_would_get() {
             "  stale:   a decision has its name now; accepting it is refused",
             "  diff:",
             "      1 + # Store events",
-            "  edit:    forge approval text 9 > decision.md; then forge approval edit 9 \
+            "  edit:    pixelbots approval text 9 > decision.md; then pixelbots approval edit 9 \
              decision.md",
             "  answers: once (accept it) · deny (reject it)",
         ]
     );
 }
 
-/// An ask about a change to `forge.toml`, forged's id 3.
+/// An ask about a change to `forge.toml`, the background service's id 3.
 fn trust_ask() -> ApprovalInfo {
     ApprovalInfo {
         id: 3,
@@ -862,17 +862,17 @@ async fn held_files_are_the_changes_that_wait_for_your_yes_and_no_other_ask() {
     assert_eq!(
         held.expect("held"),
         [
-            "! forge.toml changed outside Forge; that waits for your yes: \
-             `forge approval show 3` shows it, `forge approval resolve 3 once` applies it"
+            "! forge.toml changed outside Pixelbots; that waits for your yes: \
+             `pixelbots approval show 3` shows it, `pixelbots approval resolve 3 once` applies it"
         ]
     );
     let held = held_files(&client, Some("acme".into())).await;
     assert_eq!(
         held.expect("held"),
         [
-            "! forge.toml changed outside Forge; that waits for your yes: \
-             `forge approval show 3 --factory acme` shows it, \
-             `forge approval resolve 3 once --factory acme` applies it"
+            "! forge.toml changed outside Pixelbots; that waits for your yes: \
+             `pixelbots approval show 3 --factory acme` shows it, \
+             `pixelbots approval resolve 3 once --factory acme` applies it"
         ],
         "as they'd be refused where several are registered"
     );

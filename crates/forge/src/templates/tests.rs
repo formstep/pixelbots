@@ -4,7 +4,7 @@ use forge_proto::{TemplateBot, TemplateFile, TemplateMcp};
 fn preview() -> TemplatePreview {
     TemplatePreview {
         name: "retro".into(),
-        author: "Forge".into(),
+        author: "Pixelbots".into(),
         version: "1.0.0".into(),
         description: "Retros.".into(),
         url: "https://example.com/t.git".into(),
@@ -46,7 +46,7 @@ fn text(lines: &[Line]) -> String {
 fn a_preview_says_everything_installing_writes() {
     let all = text(&shown(&preview()));
     for said in [
-        "Template retro 1.0.0, by Forge",
+        "Template retro 1.0.0, by Pixelbots",
         "from https://example.com/t.git, folder retro, commit aaaa",
         "retro-bot (Retro bot)",
         "    read = \"always\"",

@@ -8,7 +8,7 @@ What's kept and deleted when is tested on the Mac, with a made-up Keychain
 made by the Secure Enclave, found again and never given away; two keys with one tag; the pairing's
 item for this phone alone and only while it's unlocked; a clean start after a new install.
 
-They run in an app with an id of its own, so the Forge app's keys are out of their reach. Each
+They run in an app with an id of its own, so the Pixelbots app's keys are out of their reach. Each
 test empties this app's Keychain before and after itself. They never run on a Mac's Keychain:
 `EnclaveVault` is built for iOS alone.
 

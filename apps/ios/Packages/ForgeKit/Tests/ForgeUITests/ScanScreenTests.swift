@@ -12,8 +12,8 @@ import Testing
 @Suite(.serialized, .timeLimit(.minutes(5))) struct ScanScreens {
     private static let point = "Point the camera at the code on your Mac."
     private static let refused =
-        "Forge may not use the camera. Paste the code, or allow the camera in Settings."
-    private static let missing = "Forge can't use the camera."
+        "Pixelbots may not use the camera. Paste the code, or allow the camera in Settings."
+    private static let missing = "Pixelbots can't use the camera."
     private static let paste = "Paste the code instead"
 
     private let none = Session(link: DemoLink(), clock: .demo())
@@ -133,7 +133,7 @@ import Testing
     }
 
     @Test func aWrongCodeIsSaidInTheSentencesPlace() async throws {
-        let words = "That isn't a Forge pairing code."
+        let words = "That isn't a Pixelbots pairing code."
         let heard = try await draw("pair-scan-wrong", .on, problem: words)
         #expect(heard.map(\.label) == ["Camera", words, Self.paste])
         // Without a picture there's no code in view.

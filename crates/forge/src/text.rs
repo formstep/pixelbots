@@ -7,7 +7,7 @@
 /// What the chat outside the projects is called, where the lead answers.
 pub const LEADS_CHAT: &str = "the factory's chat";
 
-/// Where something is written, by the one name Forge has for it, cleaned.
+/// Where something is written, by the one name Pixelbots has for it, cleaned.
 ///
 /// A project's chat is `shop's chat`, a card `#61`, the factory's chat
 /// [`LEADS_CHAT`], and the one a bot had before `@developer`.
@@ -108,9 +108,9 @@ fn blank(c: char) -> bool {
     c.is_whitespace() || c == '\u{2800}'
 }
 
-/// `text` with one space for each run of blanks, for a sentence of Forge's
+/// `text` with one space for each run of blanks, for a sentence of Pixelbots’
 /// that quotes a name: no run of spaces in it can push what follows to a
-/// line of its own, as if Forge said it.
+/// line of its own, as if Pixelbots said it.
 pub fn closed_up(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -144,7 +144,7 @@ impl Out {
 }
 
 /// Text from outside as printed: cleaned for a terminal, as it is for a
-/// file or a pipe (`forge approval text 7 > SKILL.md` keeps every byte).
+/// file or a pipe (`pixelbots approval text 7 > SKILL.md` keeps every byte).
 pub fn printed(s: &str, out: Out) -> std::borrow::Cow<'_, str> {
     match out {
         Out::Terminal => clean(s).into(),

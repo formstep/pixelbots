@@ -359,7 +359,7 @@ pub fn host(daemon: &Daemon, factory: Option<&str>) -> Result<Arc<FactoryHost>, 
     match hosts.len() {
         1 => Ok(hosts.remove(0)),
         0 => Err(Failure::not_found(
-            "no factory is registered; run `forge factory init <folder>` or `forge factory register <folder>`",
+            "no factory is registered; run `pixelbots factory init <folder>` or `pixelbots factory register <folder>`",
         )),
         _ => Err(Failure::invalid(
             "several factories are registered; say which with --factory",

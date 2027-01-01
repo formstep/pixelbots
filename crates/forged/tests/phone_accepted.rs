@@ -106,7 +106,7 @@ impl Studio {
         }
     }
 
-    /// `forge phone pair` on the Mac and the phone that has its code: what
+    /// `pixelbots phone pair` on the Mac and the phone that has its code: what
     /// both say once you compared the digits and pressed `y`.
     async fn pairs(&self) -> (String, String) {
         let relay = self.relay.named().to_string();

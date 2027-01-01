@@ -265,7 +265,7 @@ fn a_reply_without_a_number_ends_its_runs_stream() {
     assert_eq!(on_screen(&p), "developer › Hello\ndeveloper › Next\n");
 }
 
-/// What `forge say` and `forge watch` print for notifications as they
+/// What `pixelbots say` and `pixelbots watch` print for notifications as they
 /// come: stored messages, pieces, and a run that stops writing.
 #[test]
 fn notifications_print_what_they_carry() {
@@ -351,7 +351,7 @@ fn a_piece_that_comes_after_its_run_stopped_shows_nothing() {
     }
 }
 
-/// A pipe closed on the other end (`forge watch | head`): every write
+/// A pipe closed on the other end (`pixelbots watch | head`): every write
 /// says so, for the command to end.
 #[test]
 fn a_closed_pipe_is_an_error_for_the_command() {

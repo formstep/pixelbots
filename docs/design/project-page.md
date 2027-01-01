@@ -1,10 +1,10 @@
-# A project as one page: a new layout for Forge's terminal app and iPhone app
+# A project as one page: a new layout for Pixelbots’ terminal app and iPhone app
 
 Status: option R accepted (Onur, 2026-12-25), with the study's own answers to its open questions.
 Nothing here is built.
 [ADR 54](../../forge/knowledge/adr/0054-a-project-is-one-page.md) says it in short.
 
-A design study of 2026-12-25, made outside Forge at Onur's request. Its pictures as text are in
+A design study of 2026-12-25, made outside Pixelbots at Onur's request. Its pictures as text are in
 [project-page/](project-page/); `python3 screens.py <folder>` there draws them as HTML, and `ios/` has
 the phone's pages. Where a sentence rests on the code it says "verified"; the rest is judgment.
 
@@ -15,8 +15,8 @@ Onur's words: "when you select a project in the chat, there is no connection wit
 **The connection exists. It just can't be seen.** Verified in the newest code
 (`…/worktrees/card-127/crates/forge/src/tui/`, uncommitted work on top of commit `fdf64049`). The
 link itself is already committed there (`git show fdf64049:…/messages.rs`, line 369). It is in
-neither `main` (`494f245d`) nor the installed Forge (`fcabcbc2`), which have no board for each
-project at all: this is about the Forge the bots are building, the one in Onur's pictures.
+neither `main` (`494f245d`) nor the installed Pixelbots (`fcabcbc2`), which have no board for each
+project at all: this is about the Pixelbots the bots are building, the one in Onur's pictures.
 
 - Picking a project in the chat's sidebar already turns the board to that project:
   `messages.rs:362-378` (`open` sets `picked` and calls `board.show`), with the rule in
@@ -123,7 +123,7 @@ Its picture: `python3 screens.py <folder>` draws it.
 
 1. **It answers the complaint at its cause.** The project stops being a hidden setting and becomes
    the page you are on. Cards and chat are two halves of that page at every size, 80×24 included.
-2. **It is the board Forge really has.** Bots keep the board; a person mostly reads it. A list by
+2. **It is the board Pixelbots really has.** Bots keep the board; a person mostly reads it. A list by
    column shows every card whole at 80 columns, where today's columns show three of five and cut
    the rest. The columns stay one key away for the wide view.
 3. **It settles Travis.** A row in a list headed `projects` makes him look like a project. With
@@ -185,7 +185,7 @@ Pictures: [project-page/ios/](project-page/ios/).
 - **Say it once:** kept, with two choices to note. The sidebar's `3 left` and `its bots … on #83`
   go, because the cards say both. A project's chat no longer has the notice `◆ designer asks you
   on #62` while that ask waits: the card beside it carries the `◆`, and opening the card shows the
-  ask. Forge's lines in the chat (`✓ #58 done`, with what the bot said) stay: they say when
+  ask. Pixelbots’ lines in the chat (`✓ #58 done`, with what the bot said) stay: they say when
   something happened and what came of it, which the list of cards doesn't. On the phone the notice
   stays in the chat, as the cards aren't on that screen. Empty columns keep their name and `0`, as
   on the board today.
@@ -197,7 +197,7 @@ Pictures: [project-page/ios/](project-page/ios/).
 
 ## 6. What would have to be built, in order
 
-Each step leaves a Forge that works.
+Each step leaves a Pixelbots that works.
 
 1. **Travis's tab** (terminal). `✹ Travis` becomes the first tab in the header and his row leaves
    the sidebar; his chat takes the whole page. Small.

@@ -2,7 +2,7 @@
 // and which way a card goes, as crates/forge-proto/src/methods.rs, git.rs,
 // board.rs and workflows.rs have them. Only the Mac app asks for these.
 
-/// One line of `forge doctor`.
+/// One line of `pixelbots doctor`.
 public struct Check: Decodable, Hashable, Sendable {
     public enum Status: String, Sendable, CaseIterable {
         case ok, warn, fail

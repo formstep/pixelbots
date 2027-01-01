@@ -321,7 +321,11 @@ async fn a_projects_files_and_usage_are_its_own() {
         let (code, why) = refusal(&client, method, params.clone()).await;
         assert_eq!(code, code::NOT_FOUND, "{method}: {why}");
         let no_project = params["project"] == "nope";
-        assert_eq!(why.contains("`forge project list`"), no_project, "{why}");
+        assert_eq!(
+            why.contains("`pixelbots project list`"),
+            no_project,
+            "{why}"
+        );
     }
 }
 

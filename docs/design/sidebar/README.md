@@ -1,6 +1,6 @@
 # The terminal with a sidebar, pixel faces, and the iPhone's tabs
 
-Drawn on 2026-12-26 with Onur, outside Forge, on a canvas only Onur can open:
+Drawn on 2026-12-26 with Onur, outside Pixelbots, on a canvas only Onur can open:
 https://claude.ai/artifact/3Et4MEaiDmkJRJphbnnhuV
 
 **Accepted by Onur on 2026-12-26**, as they stand. What's under "Older decisions this reopens" is

@@ -64,7 +64,7 @@ pub async fn unlink(daemon: &Daemon, p: FolderUnlinkParams) -> Result<FolderInfo
             all => format!("the projects {} work", all.join(", ")),
         };
         return Err(Failure::conflict(format!(
-            "{work} in the folder `{name}`; give each another first, as with `forge project \
+            "{work} in the folder `{name}`; give each another first, as with `pixelbots project \
              change {project} --folder <name>`, or `--folder none`",
         )));
     }
@@ -160,7 +160,7 @@ pub(super) fn checked(daemon: &Daemon, factory: &Path, new: &NewFolder) -> Resul
     Ok(Folder { name, path })
 }
 
-/// What `forge project change --folder` takes a project's folder away with.
+/// What `pixelbots project change --folder` takes a project's folder away with.
 const NONE: &str = "none";
 
 /// The folder `name`, which a project may name.
@@ -169,7 +169,7 @@ pub(super) fn linked(host: &FactoryHost, name: &str) -> Result<Folder, Failure> 
     folder.ok_or_else(|| {
         let name = forge_core::text::shown(name);
         Failure::not_found(format!(
-            "no folder `{name}` is linked on this Mac; link it with `forge folder link {name} \
+            "no folder `{name}` is linked on this Mac; link it with `pixelbots folder link {name} \
              <path>`"
         ))
     })
@@ -237,7 +237,7 @@ pub(super) async fn still_open(
         Ok(going.iter().find(|r| here(&r.project)).map(|r| {
             let (n, status) = (r.number, r.status);
             let work = format!("run #{n} ({status})");
-            said(work, &r.project, format!("forge run cancel {n}"))
+            said(work, &r.project, format!("pixelbots run cancel {n}"))
         }))
     };
     host.store.read(open).await

@@ -158,7 +158,7 @@ impl FactoryHost {
                     let next = if run.status == RunStatus::Queued {
                         "It only read, so it goes on by itself.".to_string()
                     } else {
-                        format!("Press r to resume it (or `forge run resume {n}`).")
+                        format!("Press r to resume it (or `pixelbots run resume {n}`).")
                     };
                     let text = format!(
                         "run #{n} ({}) was interrupted when forged stopped. {next}",

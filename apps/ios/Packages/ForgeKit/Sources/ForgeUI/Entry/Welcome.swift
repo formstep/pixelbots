@@ -17,7 +17,7 @@ struct Welcome: View {
                 .type(.title1)
                 .foregroundStyle(Paint.text)
                 .accessibilityAddTraits(.isHeader)
-            AloneWords("On your Mac, open Settings in Forge and press Pair. Then scan the code it shows.")
+            AloneWords("On your Mac, open Settings in Pixelbots and press Pair. Then scan the code it shows.")
         } foot: {
             EntryFailure(ended)
             WideButton("Scan the code", .main, symbol: .scan, act: scan)

@@ -236,7 +236,7 @@ async fn a_change_a_phone_isnt_shown_whole_is_answered_at_the_mac() {
     d.stop().await;
 }
 
-/// `forge phone answers off` and `on`: the hello says which, and forged goes
+/// `pixelbots phone answers off` and `on`: the hello says which, and forged goes
 /// by it whatever the phone believes.
 #[tokio::test(flavor = "multi_thread")]
 async fn signed_answers_are_turned_off_and_on_at_the_mac() {
@@ -255,7 +255,7 @@ async fn signed_answers_are_turned_off_and_on_at_the_mac() {
     assert_eq!(unpaired.code, code::CONFLICT);
     assert_eq!(
         unpaired.message,
-        "No phone is paired. Pair one with forge phone pair."
+        "No phone is paired. Pair one with pixelbots phone pair."
     );
 
     let (_relay, phone, mut connected) = connected(&d).await;
@@ -379,7 +379,8 @@ async fn a_phone_answers_a_bots_question_by_a_choice_and_by_words() {
         assert_eq!(ask.get("shown"), None);
         // A yes says nothing to a question.
         let yes = sends(&mut connected, signs(&phone, &ask, Answer::Once)).await;
-        let how = format!("approval {id} is a question; answer it with forge approval answer {id}");
+        let how =
+            format!("approval {id} is a question; answer it with pixelbots approval answer {id}");
         assert_eq!(refusal(yes), (code::INVALID_PARAMS, how));
 
         let mut params = given;

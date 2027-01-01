@@ -127,7 +127,7 @@ pub fn cut(text: &str, most: usize) -> Vec<&str> {
 /// columns in.
 ///
 /// A terminal would go on at its edge. Set in, what a bot wrote never
-/// starts a line, so none of it passes for a line of Forge's. A tab is four
+/// starts a line, so none of it passes for a line of Pixelbots’. A tab is four
 /// spaces: how far it goes depends on the terminal.
 pub fn hung(lines: &str, most: usize, indent: usize) -> String {
     // A terminal too narrow for the indent gets one character a line.

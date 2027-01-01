@@ -201,7 +201,7 @@ impl Starting {
         if in_branch && place.folder.is_none() {
             return refused(format!(
                 "`{id}` works in a branch, and the project `{}` has no folder; give it one with \
-                 `forge project change {0} --folder <name>`",
+                 `pixelbots project change {0} --folder <name>`",
                 begin.project
             ));
         }

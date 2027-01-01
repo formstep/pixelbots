@@ -1,4 +1,4 @@
-//! `daemon.*`: status, restart and the `forge doctor` checks.
+//! `daemon.*`: status, restart and the `pixelbots doctor` checks.
 
 use super::Reply;
 use crate::daemon::Daemon;
@@ -138,7 +138,7 @@ fn launchd(var: impl Fn(&str) -> Option<OsString>) -> Check {
         ),
         _ if cfg!(target_os = "macos") => warn(
             "launchd",
-            "forged wasn't started by launchd, so it won't restart by itself; `forge daemon install` sets that up",
+            "forged wasn't started by launchd, so it won't restart by itself; `pixelbots daemon install` sets that up",
         ),
         _ => ok("launchd", "not on macOS; start forged yourself"),
     }
@@ -162,7 +162,7 @@ fn warn(name: &str, detail: impl Into<String>) -> Check {
     }
 }
 
-/// A check that failed: `forge doctor` exits non-zero.
+/// A check that failed: `pixelbots doctor` exits non-zero.
 fn fail(name: &str, detail: impl Into<String>) -> Check {
     Check {
         name: name.into(),
@@ -199,7 +199,7 @@ mod tests {
             for set in [&[][..], &[terminal]] {
                 let (status, detail) = said(set);
                 assert_eq!(status, CheckStatus::Warn, "{detail}");
-                assert!(detail.contains("`forge daemon install`"), "{detail}");
+                assert!(detail.contains("`pixelbots daemon install`"), "{detail}");
             }
         }
     }

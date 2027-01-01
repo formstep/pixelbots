@@ -175,7 +175,7 @@ pub(super) struct Begun {
 /// Why no pairing was started.
 #[derive(Debug, thiserror::Error)]
 pub(super) enum WontStart {
-    #[error("no relay yet; name one with forge phone pair --relay <address>")]
+    #[error("no relay yet; name one with pixelbots phone pair --relay <address>")]
     NoRelay,
     #[error(transparent)]
     NoRoom(#[from] Refused),

@@ -18,7 +18,7 @@ import Testing
         let stage = try await Stage(
             DeskFirst(session: none).environment(\.chooseForge, Handed {}), of: none, Self.window)
         let heard = try await stage.heard().map(\.label)
-        for words in ["Make it", "Choose…", "Change…", "Another Forge"] { #expect(heard.contains(words)) }
+        for words in ["Make it", "Choose…", "Change…", "Another Mac"] { #expect(heard.contains(words)) }
         #expect(heard.contains { $0.contains("~/factories/my-factory") })
         try stage.picture().keep("desk-first")
     }
@@ -28,13 +28,13 @@ import Testing
             DeskAsleep(session: none).environment(\.startForge) { "forged didn't come up" }, of: none,
             Self.window)
         try stage.picture().keep("desk-asleep")
-        try #require(try await stage.heard().first { $0.label == "Start Forge" }).press()
+        try #require(try await stage.heard().first { $0.label == "Start Pixelbots" }).press()
         try await stage.settle()
         #expect(try await stage.heard().contains { $0.label.contains("forged didn't come up") })
         // Without a forged of its own it says how else.
         let bare = try await Stage(DeskAsleep(session: none), of: none, Self.window)
-        #expect(try await bare.heard().contains { $0.label.contains("in a terminal") })
-        #expect(try await !bare.heard().contains { $0.label == "Start Forge" })
+        #expect(try await bare.heard().contains { $0.label.contains("pixelbots daemon start") })
+        #expect(try await !bare.heard().contains { $0.label == "Start Pixelbots" })
     }
 
     /// Everything it would write is there, and only once you've seen its end

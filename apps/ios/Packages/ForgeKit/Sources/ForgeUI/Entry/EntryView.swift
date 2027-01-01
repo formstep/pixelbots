@@ -154,7 +154,7 @@ struct EntryScreen: View {
         case .closed:
             Alone {
                 AloneSymbol(.locked)
-                AloneTitle("Forge can't open its keys")
+                AloneTitle("Pixelbots can't open its keys")
                 AloneWords(
                     "iOS didn't let it read them on this phone. Try again, and restart the phone if that doesn't help."
                 )
@@ -164,7 +164,7 @@ struct EntryScreen: View {
         case .unreadable:
             Alone {
                 AloneSymbol(.failed)
-                AloneTitle("Forge can't read this phone's pairing")
+                AloneTitle("Pixelbots can't read this phone's pairing")
                 AloneWords(
                     "A newer version of the app may have written it. Update the app, or pair again. Nothing was deleted."
                 )

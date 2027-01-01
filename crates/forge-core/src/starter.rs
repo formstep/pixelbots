@@ -2,7 +2,7 @@
 //!
 //! The bots Forge ships, as files in the §13.2 layout, built into Forge. A
 //! new factory has the lead of them, which proposes others as they're needed
-//! (ADR 51); `forge factory init --bots` makes more at once. Each is written
+//! (ADR 51); `pixelbots factory init --bots` makes more at once. Each is written
 //! to the factory's own `bots/<id>/`, and is yours to change from then on.
 
 /// Every file of the starter, by its path in the template.

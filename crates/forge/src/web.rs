@@ -3,7 +3,7 @@
 
 use std::process::{Command, Stdio};
 
-/// Whether `page` is a web address: the only kind Forge opens, so a page
+/// Whether `page` is a web address: the only kind Pixelbots opens, so a page
 /// can't name a file, a script or one of `open`'s own options.
 pub fn is_web_page(page: &str) -> bool {
     page.starts_with("https://") || page.starts_with("http://")

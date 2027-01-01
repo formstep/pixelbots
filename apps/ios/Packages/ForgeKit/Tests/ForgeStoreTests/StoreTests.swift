@@ -131,7 +131,7 @@ import Testing
         #expect(world.session.reach?.head == "Your Mac isn't connected")
         #expect(
             world.session.reach?.words(in: calendar)
-                == "It may be asleep or off, or Forge isn't running. This is how things stood at 10:44."
+                == "It may be asleep or off, or Pixelbots isn't running. This is how things stood at 10:44."
         )
         world.link.lose(.tooMany)
         try await world.until { world.session.reach?.kind == .tooMany }

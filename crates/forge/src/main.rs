@@ -17,7 +17,9 @@ use cmd::chrome_extension::ChromeExtensionCommand;
 #[derive(Parser)]
 #[command(
     version,
-    about = "A team of AI bots that builds, tests, reviews and repairs software"
+    name = "pixelbots",
+    bin_name = "pixelbots",
+    about = "Manage a team of AI bots and their projects on your Mac"
 )]
 struct Cli {
     /// Which factory, when more than one is registered.
@@ -80,7 +82,7 @@ enum Command {
     /// Look at or act on one run.
     #[command(subcommand)]
     Run(cmd::runs::RunCommand),
-    /// The board's cards: make, change, move and find them; `forge say
+    /// The board's cards: make, change, move and find them; `pixelbots say
     /// --card` writes on one.
     #[command(subcommand)]
     Card(cmd::cards::CardCommand),
@@ -116,7 +118,7 @@ enum Command {
     /// The factory's MCP servers: whether each runs, and its tools.
     #[command(subcommand)]
     Mcp(cmd::mcp::McpCommand),
-    /// Forge's own Chrome extension, which reads pages for bots on the
+    /// Pixelbots’ own Chrome extension, which reads pages for bots on the
     /// sites you let it, and clicks and types on the ones you switch on.
     // `reader` was its name before 2026-12-24: servers of factories still use it.
     #[command(subcommand, alias = "reader")]
@@ -124,7 +126,7 @@ enum Command {
     /// Connect a folder to its repository on GitHub (spec §9).
     #[command(subcommand)]
     Github(cmd::github::GithubCommand),
-    /// Your phones: pair one with this Mac through your Forge Relay, see
+    /// Your phones: pair one with this Mac through your Pixelbots Relay, see
     /// those that are, say what they may answer, and remove one.
     #[command(subcommand)]
     Phone(cmd::phone::PhoneCommand),
@@ -142,7 +144,7 @@ enum Command {
     /// Start, stop and install the daemon.
     #[command(subcommand)]
     Daemon(cmd::admin::DaemonCommand),
-    /// In a clone of Forge: the Forge that develops it, apart from yours.
+    /// In a clone of Pixelbots: the Pixelbots that develops it, apart from yours.
     /// Alone it makes that one the first time, and says how to open it.
     Dogfood(cmd::dogfood::Dogfood),
 }
@@ -155,7 +157,7 @@ fn main() -> std::process::ExitCode {
     {
         Ok(rt) => rt,
         Err(e) => {
-            eprintln!("forge: can't start: {e}");
+            eprintln!("pixelbots: can't start: {e}");
             return std::process::ExitCode::FAILURE;
         }
     };
@@ -177,10 +179,10 @@ fn card_number(typed: &str) -> Result<u64, String> {
     forge::text::number(typed).ok_or_else(|| "write a card's number, like 80".into())
 }
 
-/// What a command that failed says. forged's errors can carry what an MCP
+/// What a command that failed says. the background service's errors can carry what an MCP
 /// server or a bot wrote: they're cleaned of terminal escapes (spec §16.8).
 fn failed(e: &anyhow::Error) -> String {
-    forge::text::clean(&format!("forge: {e:#}"))
+    forge::text::clean(&format!("pixelbots: {e:#}"))
 }
 
 async fn run(cli: Cli) -> anyhow::Result<()> {
@@ -240,9 +242,28 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn help_uses_the_public_name_even_for_the_compatibility_binary() {
+        use clap::Parser;
+        for name in ["pixelbots", "forge"] {
+            let help = super::Cli::try_parse_from([name, "--help"])
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(help.contains("Usage: pixelbots"), "{help}");
+            assert!(
+                !help.contains("Forge ") && !help.contains("`forge "),
+                "{help}"
+            );
+        }
+    }
+
+    #[test]
     fn a_failure_is_said_without_escapes() {
         let e = anyhow::anyhow!("github doesn't work: \u{1b}[2J\u{1b}]0;pwned\u{7}it crashed");
-        assert_eq!(super::failed(&e), "forge: github doesn't work: it crashed");
+        assert_eq!(
+            super::failed(&e),
+            "pixelbots: github doesn't work: it crashed"
+        );
     }
 
     #[test]
@@ -250,22 +271,22 @@ mod tests {
         use super::{Cli, Command};
         use clap::Parser;
         let read = |line: &str| Cli::try_parse_from(line.split(' '));
-        for line in ["forge say --card 80 hi", "forge say --card #80 hi"] {
+        for line in ["pixelbots say --card 80 hi", "pixelbots say --card #80 hi"] {
             let said = read(line).expect(line).command;
             assert!(matches!(said, Some(Command::Say { card: Some(80), .. })));
         }
         for how in ["-c", "--in", "--channel"] {
-            let said = read(&format!("forge say {how} shop hi")).expect(how);
+            let said = read(&format!("pixelbots say {how} shop hi")).expect(how);
             let Some(Command::Say { chat, .. }) = said.command else {
                 panic!("not said: {how}");
             };
             assert_eq!(chat, "shop", "{how}");
         }
         for line in [
-            "forge say --card 80 -c all hi",
-            "forge say --card 80x hi",
-            "forge say --card 80",
-            "forge card comment 80 hi",
+            "pixelbots say --card 80 -c all hi",
+            "pixelbots say --card 80x hi",
+            "pixelbots say --card 80",
+            "pixelbots card comment 80 hi",
         ] {
             assert!(read(line).is_err(), "{line}");
         }
@@ -290,11 +311,11 @@ mod tests {
         }
     }
 
-    /// Every `forge …` command a `sh` block of the user guide shows is one
+    /// Every `pixelbots …` command a `sh` block of the user guide shows is one
     /// this program has, with options it knows: clap parses its words, and
     /// nothing runs (docs/guide).
     #[test]
-    fn every_forge_command_in_the_guide_parses() {
+    fn every_pixelbots_command_in_the_guide_parses() {
         use super::Cli;
         use clap::Parser;
         use clap::error::ErrorKind;
@@ -305,7 +326,13 @@ mod tests {
             }
             for (n, line) in block.text.lines().enumerate() {
                 for words in commands(line) {
-                    if words.first().map(String::as_str) != Some("forge") {
+                    assert_ne!(
+                        words.first().map(String::as_str),
+                        Some("forge"),
+                        "old command in {}",
+                        block.page
+                    );
+                    if words.first().map(String::as_str) != Some("pixelbots") {
                         continue;
                     }
                     seen += 1;
@@ -313,12 +340,15 @@ mod tests {
                         && !matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion)
                     {
                         let at = format!("docs/guide/{}:{}", block.page, block.line + n + 1);
-                        panic!("{at}: `{}` isn't a command forge takes:\n{e}", line.trim());
+                        panic!(
+                            "{at}: `{}` isn't a command pixelbots takes:\n{e}",
+                            line.trim()
+                        );
                     }
                 }
             }
         }
-        assert!(seen > 0, "the guide's forge commands weren't found");
+        assert!(seen > 0, "the guide's pixelbots commands weren't found");
     }
 
     /// The commands of a shell line, each as its words: split at `|`, `&&`,
@@ -374,13 +404,13 @@ mod tests {
 
     #[test]
     fn a_shell_line_is_read_as_its_commands() {
-        let line = r#"FORGE_NO_LAUNCHD=1 forge say -c all "@qa run it" && op read x | forge secret set K   # a comment"#;
+        let line = r#"FORGE_NO_LAUNCHD=1 pixelbots say -c all "@qa run it" && op read x | pixelbots secret set K   # a comment"#;
         assert_eq!(
             commands(line),
             [
-                vec!["forge", "say", "-c", "all", "@qa run it"],
+                vec!["pixelbots", "say", "-c", "all", "@qa run it"],
                 vec!["op", "read", "x"],
-                vec!["forge", "secret", "set", "K"],
+                vec!["pixelbots", "secret", "set", "K"],
             ]
         );
         assert_eq!(commands("# only a comment"), Vec::<Vec<String>>::new());

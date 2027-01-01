@@ -34,7 +34,7 @@ public final class AppLock {
         isWanted = defaults.object(forKey: Self.key) as? Bool ?? true
     }
 
-    /// "Face ID to open Forge", in Settings.
+    /// "Face ID to open Pixelbots", in Settings.
     public var isOn: Bool {
         get { isWanted && canLock }
         set {

@@ -1,4 +1,4 @@
-//! What you have a folder's copies bring along (`forge folder change shop
+//! What you have a folder's copies bring along (`pixelbots folder change shop
 //! --bring node_modules,.env`): files that Git ignores, which a copy lacks,
 //! cloned into it.
 //!

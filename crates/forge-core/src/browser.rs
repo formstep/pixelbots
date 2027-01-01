@@ -1,8 +1,8 @@
-//! `forge browser` (spec §11, ADRs 7 and 37): the commands a bot browses
+//! `pixelbots browser` (spec §11, ADRs 7 and 37): the commands a bot browses
 //! with, read from the words of its command line, and which pages are the
 //! project's own.
 //!
-//! A bot's line that runs `forge browser …` runs nothing else: forged runs
+//! A bot's line that runs `pixelbots browser …` runs nothing else: forged runs
 //! it itself, never a program found on `PATH`. A page is the project's own
 //! when its host is `localhost` or a loopback address; any other page is
 //! external content (spec §16.1). The test here is only the first one:
@@ -37,7 +37,7 @@ pub const VIEWPORT: std::ops::RangeInclusive<u32> = 100..=4096;
 /// The most pages one `read` names.
 pub const MAX_READ: usize = 10;
 
-/// What a `forge browser` line asks for.
+/// What a `pixelbots browser` line asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BrowserLine {
     /// Something in the run's own browser.
@@ -50,7 +50,7 @@ pub enum BrowserLine {
 }
 
 impl BrowserLine {
-    /// What `words`, the ones after `forge browser`, ask for.
+    /// What `words`, the ones after `pixelbots browser`, ask for.
     pub fn parse(words: &[String]) -> Result<Self, BrowserError> {
         match words {
             [read, urls @ ..] if read == "read" => pages_to_read(urls).map(Self::Read),
@@ -112,25 +112,25 @@ pub enum BrowserCommand {
     Eval(String),
 }
 
-/// Why words aren't a `forge browser` command.
+/// Why words aren't a `pixelbots browser` command.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BrowserError {
     #[error(
-        "`forge browser` needs a command: goto, snapshot, click, fill, press, viewport, \
+        "`pixelbots browser` needs a command: goto, snapshot, click, fill, press, viewport, \
          screenshot, console, eval, read or chrome"
     )]
     Missing,
     #[error(
-        "`forge browser {0}` isn't a command; they are goto, snapshot, click, fill, press, \
+        "`pixelbots browser {0}` isn't a command; they are goto, snapshot, click, fill, press, \
          viewport, screenshot, console, eval, read and chrome"
     )]
     Unknown(String),
     #[error(
-        "`forge browser chrome {0}` isn't a command; they are goto, snapshot, click, fill, press \
+        "`pixelbots browser chrome {0}` isn't a command; they are goto, snapshot, click, fill, press \
          and close"
     )]
     NotInChrome(String),
-    #[error("`forge browser {command}` takes {wants}")]
+    #[error("`pixelbots browser {command}` takes {wants}")]
     Usage {
         command: String,
         wants: &'static str,
@@ -171,12 +171,12 @@ pub enum UrlError {
     Port(String),
     #[error("`{0}`'s host has a character no host has")]
     Host(String),
-    #[error("`{0}` isn't an `https` address, and the Forge extension opens no other")]
+    #[error("`{0}` isn't an `https` address, and the Pixelbots extension opens no other")]
     NotHttps(String),
 }
 
 impl BrowserCommand {
-    /// The command in `words`, the ones after `forge browser`.
+    /// The command in `words`, the ones after `pixelbots browser`.
     pub fn parse(words: &[String]) -> Result<Self, BrowserError> {
         let (command, rest) = words.split_first().ok_or(BrowserError::Missing)?;
         if let Some(step) = Step::parse("", command, rest) {
@@ -223,23 +223,29 @@ impl BrowserCommand {
     }
 }
 
-/// Whether `argv` runs Forge's own programs, `forge` or `forged`.
+/// The public CLI and its original installed name. An exact match is
+/// required for a built-in command, even on a case-insensitive disk.
+pub(crate) fn is_cli(name: &str) -> bool {
+    matches!(name, "pixelbots" | "forge")
+}
+
+/// Whether `argv` runs our CLI, its compatibility name or the service.
 ///
 /// By any path, in any case (a Mac's disk doesn't tell `FORGE` from
-/// `forge`). A bot may run only `forge browser …`, which forged runs
+/// `forge`). A bot may run only `pixelbots browser …`, which forged runs
 /// itself.
 pub fn is_forge(argv: &[String]) -> bool {
     argv.first().is_some_and(|program| {
         let name = program.rsplit('/').next().unwrap_or(program);
-        name.eq_ignore_ascii_case("forge") || name.eq_ignore_ascii_case("forged")
+        is_cli(&name.to_ascii_lowercase()) || name.eq_ignore_ascii_case("forged")
     })
 }
 
-/// The words after `forge browser`, if `argv` is that command, spelled so:
+/// The words after `pixelbots browser`, if `argv` is that command, spelled so:
 /// `forge`, not a path to it.
 pub fn browser_words(argv: &[String]) -> Option<&[String]> {
     match argv {
-        [forge, browser, rest @ ..] if forge == "forge" && browser == "browser" => Some(rest),
+        [forge, browser, rest @ ..] if is_cli(forge) && browser == "browser" => Some(rest),
         _ => None,
     }
 }
@@ -389,7 +395,7 @@ impl PageUrl {
         })
     }
 
-    /// An address the Forge extension may be given: an `https` one.
+    /// An address the Pixelbots extension may be given: an `https` one.
     pub fn parse_https(text: &str) -> Result<Self, UrlError> {
         let url = Self::parse(text)?;
         let scheme = text.get(..8).unwrap_or_default();
@@ -543,7 +549,7 @@ mod tests {
         for refused in ["read", &many(MAX_READ + 1)] {
             assert_eq!(
                 read(refused).unwrap_err().to_string(),
-                "`forge browser read` takes one to 10 addresses"
+                "`pixelbots browser read` takes one to 10 addresses"
             );
         }
         assert_eq!(
@@ -645,6 +651,18 @@ mod tests {
     #[test]
     fn only_forge_browser_spelled_so_is_the_browser() {
         let argv = |line: &str| words(line);
+        for line in [
+            "pixelbots",
+            "/opt/bin/PIXELBOTS",
+            "./Pixelbots",
+            "pixelbots approval resolve 1 once",
+        ] {
+            assert!(is_forge(&argv(line)), "{line}");
+            assert!(browser_words(&argv(line)).is_none());
+        }
+        assert!(browser_words(&argv("pixelbots browser snapshot")).is_some());
+        assert!(browser_words(&argv("/usr/bin/pixelbots browser snapshot")).is_none());
+        assert!(browser_words(&argv("Pixelbots browser snapshot")).is_none());
         assert!(browser_words(&argv("forge browser snapshot")).is_some());
         assert!(browser_words(&argv("/usr/local/bin/forge browser snapshot")).is_none());
         assert!(browser_words(&argv("forge say hi")).is_none());

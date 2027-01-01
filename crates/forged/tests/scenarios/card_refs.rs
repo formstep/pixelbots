@@ -517,7 +517,7 @@ async fn a_card_its_bot_cant_work_now_is_only_read_and_forge_says_why() {
         (
             &elsewhere,
             "the project `shop` works in the folder `shop`, which isn't linked on this Mac; link \
-             it with `forge folder link shop <path>`"
+             it with `pixelbots folder link shop <path>`"
                 .to_string(),
         ),
     ] {

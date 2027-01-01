@@ -1,7 +1,7 @@
 import ForgeWire
 
 // What each ask takes for an answer in the Mac app, as
-// crates/forge/src/asks.rs has it for `forge approval`. A phone's are
+// crates/forge/src/asks.rs has it for `pixelbots approval`. A phone's are
 // `AskPage.Answers`, which are fewer.
 
 /// The answers to an ask, each in a few words. What isn't there can't be
@@ -67,7 +67,7 @@ public struct Answering: Hashable, Sendable {
             // No answer covers what isn't shown.
             under = [
                 "This version of the app can't show all of it. Update the app, or answer it with "
-                    + "forge approval show \(info.id) in a terminal."
+                    + "pixelbots approval show \(info.id) in a terminal."
             ]
             return
         }

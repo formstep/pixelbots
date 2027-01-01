@@ -15,7 +15,7 @@ use std::collections::HashSet;
 use std::io::{self, Write};
 use tokio::sync::mpsc::UnboundedReceiver;
 
-/// Whether forged stayed until there was nothing more to print.
+/// Whether the background service stayed until there was nothing more to print.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Forged {
     Stayed,
@@ -67,7 +67,7 @@ pub async fn follow(
     gone(printed(replies(printer, notes, [id]).await)?)
 }
 
-/// What `say` and `follow` saw of forged, as their result.
+/// What `say` and `follow` saw of the background service, as their result.
 fn gone(forged: Option<Forged>) -> anyhow::Result<()> {
     match forged {
         Some(Forged::Left) => anyhow::bail!("forged went away"),
@@ -78,7 +78,7 @@ fn gone(forged: Option<Forged>) -> anyhow::Result<()> {
 /// A subscription's notifications.
 pub type Notes = UnboundedReceiver<Notification>;
 
-/// Print what `runs` say until each ends or waits for you, or forged goes
+/// Print what `runs` say until each ends or waits for you, or the background service goes
 /// away; the last line ends either way.
 async fn replies(
     printer: &mut Printer<impl Write>,
@@ -96,7 +96,7 @@ async fn replies(
             && let Some(run) = following.seen(&e)
         {
             printer.note(&format!(
-                "forge: {MAY_GO_ON} forge run resume {run} · forge run cancel {run}"
+                "pixelbots: {MAY_GO_ON} pixelbots run resume {run} · pixelbots run cancel {run}"
             ))?;
         }
     }
@@ -105,7 +105,7 @@ async fn replies(
 }
 
 /// The runs `say` follows, by id, until each ends or the notice of what it
-/// asks you comes. forged writes a run's wait for you and that notice in
+/// asks you comes. the background service writes a run's wait for you and that notice in
 /// one transaction, the notice last, so the notice is the run's last word
 /// until you answer; a wait for something else (a provider) isn't. Whether a
 /// run may go on after your limit is asked with no notice: its wait says it.
@@ -164,7 +164,7 @@ pub async fn watch(
     Ok(())
 }
 
-/// Print `heading`, then every notification until forged goes away; the
+/// Print `heading`, then every notification until the background service goes away; the
 /// last line ends then.
 async fn everything(
     printer: &mut Printer<impl Write>,
@@ -195,29 +195,29 @@ fn printed<T>(result: io::Result<T>) -> anyhow::Result<Option<T>> {
 fn report(result: &PostResult, place: &str, printer: &mut Printer<impl Write>) -> io::Result<()> {
     if result.message.channel != place {
         let to = forge::text::place(&result.message.channel);
-        printer.note(&format!("forge: sent to {to}"))?;
+        printer.note(&format!("pixelbots: sent to {to}"))?;
     }
     // Only on a card is `@all` nobody's name.
     let (all, unknown): (Vec<&String>, Vec<&String>) =
         result.unknown_mentions.iter().partition(|m| *m == "all");
     if !unknown.is_empty() {
         let names: Vec<String> = unknown.iter().map(|m| format!("@{m}")).collect();
-        printer.note(&format!("forge: no bot called {}", names.join(", ")))?;
+        printer.note(&format!("pixelbots: no bot called {}", names.join(", ")))?;
     }
     if !all.is_empty() {
-        printer.note("forge: @all asks nobody on a card")?;
+        printer.note("pixelbots: @all asks nobody on a card")?;
     }
     if let Some(note) = &result.note {
-        printer.note(&format!("forge: {note}"))?;
+        printer.note(&format!("pixelbots: {note}"))?;
     } else if result.runs.is_empty() {
-        printer.note("forge: nobody was asked; mention a bot with @")?;
+        printer.note("pixelbots: nobody was asked; mention a bot with @")?;
     }
     Ok(())
 }
 
 /// A run that won't write more while `say` waits: it's over, or it stopped
-/// with forged. Not [`forge::cards::ended`], which a run that stopped with
-/// forged isn't: it goes on when forged starts.
+/// with the background service. Not [`forge::cards::ended`], which a run that stopped with
+/// the background service isn't: it goes on when the background service starts.
 fn stops_writing(status: RunStatus) -> bool {
     matches!(
         status,
@@ -254,7 +254,7 @@ mod tests {
     use serde_json::json;
     use tokio::sync::mpsc;
 
-    /// forged sends `notes`, then goes away.
+    /// the background service sends `notes`, then goes away.
     fn going_away(notes: Vec<Notification>) -> UnboundedReceiver<Notification> {
         let (tx, rx) = mpsc::unbounded_channel();
         for n in notes {
@@ -284,7 +284,7 @@ mod tests {
         )
     }
 
-    /// forged's notice that run #1 asks to run `pwd`.
+    /// the background service's notice that run #1 asks to run `pwd`.
     fn ask() -> Notification {
         let notice = MessageInfo {
             author: "forge".into(),
@@ -301,7 +301,7 @@ mod tests {
         )
     }
 
-    /// What `say` prints from `notes`, and whether forged stayed until
+    /// What `say` prints from `notes`, and whether the background service stayed until
     /// there was nothing more to print.
     async fn said(notes: Vec<Notification>) -> (String, Forged) {
         let mut out = Vec::new();
@@ -315,7 +315,7 @@ mod tests {
         (String::from_utf8(out).expect("text"), forged)
     }
 
-    /// forged stores a run's wait and its notice together, the notice
+    /// the background service stores a run's wait and its notice together, the notice
     /// second: `say` stops once the notice is printed.
     #[tokio::test]
     async fn say_prints_what_a_run_asks_before_it_stops() {
@@ -342,8 +342,8 @@ mod tests {
     #[tokio::test]
     async fn say_stops_at_a_run_that_may_go_on_and_says_how_to_let_it() {
         let waits = || run("waiting", Some("go_on"));
-        let asks = "forge: Claude's limit has reset: may it go on? \
-                    forge run resume 1 · forge run cancel 1\n";
+        let asks = "pixelbots: Claude's limit has reset: may it go on? \
+                    pixelbots run resume 1 · pixelbots run cancel 1\n";
         let notes = vec![run("waiting", Some("provider")), waits(), waits()];
         assert_eq!(said(notes).await, (asks.into(), Forged::Stayed));
     }
@@ -367,15 +367,15 @@ mod tests {
         };
         assert_eq!(
             told("all", "#80", Some("workflow `build` works on #80")),
-            "forge: sent to #80\nforge: workflow `build` works on #80\n"
+            "pixelbots: sent to #80\npixelbots: workflow `build` works on #80\n"
         );
         assert_eq!(
             told("all", "all", None),
-            "forge: nobody was asked; mention a bot with @\n"
+            "pixelbots: nobody was asked; mention a bot with @\n"
         );
         assert_eq!(
             told("@lead", "all", Some("read")),
-            "forge: sent to the factory's chat\nforge: read\n"
+            "pixelbots: sent to the factory's chat\npixelbots: read\n"
         );
     }
 

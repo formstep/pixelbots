@@ -228,7 +228,7 @@ async fn a_restart_loses_no_message_and_starts_none_twice() {
 enum Cut {
     /// By your message on the card.
     Stopped,
-    /// As `forge run cancel` does it.
+    /// As `pixelbots run cancel` does it.
     Cancelled,
     Failed,
     Interrupted,

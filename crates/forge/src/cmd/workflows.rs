@@ -160,7 +160,7 @@ fn run_line(r: &WorkflowRunInfo, now_ms: i64) -> String {
     text
 }
 
-/// A workflow run and its attempts, as `forge workflow show` prints it.
+/// A workflow run and its attempts, as `pixelbots workflow show` prints it.
 fn shown(r: &WorkflowRunInfo, now_ms: i64) -> String {
     let mut text = format!(
         "workflow run #{} · {} v{} · {}",
@@ -214,7 +214,7 @@ mod tests {
     use forge_proto::{AttemptStatus, WorkflowStatus};
     use serde_json::json;
 
-    /// The project `forge workflow start feature` asks forged for, with
+    /// The project `pixelbots workflow start feature` asks the background service for, with
     /// these options and card #41 on shop's board, and the methods it called.
     async fn started(project: Option<&str>, card: Option<u64>) -> (Option<String>, Vec<String>) {
         let (client, forged) = fake_forged::start(move |call| match call.method.as_str() {
@@ -257,7 +257,7 @@ mod tests {
         assert_eq!(project.as_deref(), Some("shop"));
     }
 
-    /// forged decides whether the card is on the project you named.
+    /// the background service decides whether the card is on the project you named.
     #[tokio::test]
     async fn a_start_with_a_project_or_no_card_asks_as_you_said() {
         for (project, card) in [(Some("web"), Some(41)), (Some("web"), None), (None, None)] {

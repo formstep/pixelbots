@@ -1,6 +1,6 @@
 # App drawings and design records
 
-Forge's window is the Mac app. Its behavior is in [spec-mac.md](../spec-mac.md); the apps'
+Pixelbots’ window is the Mac app. Its behavior is in [spec-mac.md](../spec-mac.md); the apps'
 shared design system is [apps/ios/DESIGN.md](../../apps/ios/DESIGN.md).
 
 ## App drawings

@@ -184,7 +184,7 @@ pub(crate) mod tests {
         Piece(&'a str, u32, &'a str),
         /// `run`'s reply `number`, stored.
         Stored(&'a str, u32, &'a str),
-        /// A line from the client itself, as `forge watch` prints for an
+        /// A line from the client itself, as `pixelbots watch` prints for an
         /// event that isn't a message.
         Note(&'a str),
     }

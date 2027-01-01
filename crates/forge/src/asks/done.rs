@@ -39,7 +39,7 @@ pub(super) fn yes(d: &DoneAsk) -> Option<(String, Vec<String>)> {
             let onto = one_line(&branch.onto);
             let does = format!("yes, but nothing is merged into {onto}: that takes a pull request");
             let stays = one_line(&branch.name);
-            let stays = format!("Forge doesn't open one yet: {stays} stays for you");
+            let stays = format!("Pixelbots doesn't open one yet: {stays} stays for you");
             (does, vec![stays])
         }
         Some(branch) => {
@@ -368,7 +368,7 @@ mod tests {
             ..branch(None)
         });
         let says = "yes, but nothing is merged into main: that takes a pull request";
-        let also = "Forge doesn't open one yet: forge/card-80 stays for you";
+        let also = "Pixelbots doesn't open one yet: forge/card-80 stays for you";
         assert_eq!(yes(&ask), Some((says.into(), vec![also.into()])));
     }
 

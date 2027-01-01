@@ -1,8 +1,8 @@
-# Forge for the Mac: specification
+# Pixelbots for the Mac: specification
 
 Status: proposed, 2026-12-31. Built on `operator/mac-app`, not in `main`. It stands under
 [ADR 69](../forge/knowledge/adr/0069-the-mac-app-takes-the-terminal-screens-place.md), beside
-[docs/spec.md](spec.md) (Forge itself; a number such as §10.5 without a link points there),
+[docs/spec.md](spec.md) (Pixelbots itself; a number such as §10.5 without a link points there),
 [docs/spec-ios.md](spec-ios.md) (the screens it shares with the iPhone app; I§5.3 below) and
 [docs/spec-relay.md](spec-relay.md) (how one Mac reaches another; R§5.4).
 
@@ -15,9 +15,9 @@ One window in which somebody who may never have opened a terminal makes a factor
 answers what the bots ask and sees what came of the work. It takes the place of the terminal's
 screens. The `forge` command stays, for scripts and for what §9 lists.
 
-## 2. Which Forge
+## 2. Which Pixelbots
 
-The first time, the window asks where your Forge is, and remembers the answer:
+The first time, the window asks where your Pixelbots is, and remembers the answer:
 
 - **On this Mac.** The app talks to `forged` over its socket (in `FORGE_HOME`, else in `~/Library/Application Support/forge`) and may
   call the local command-line client's methods.
@@ -25,7 +25,7 @@ The first time, the window asks where your Forge is, and remembers the answer:
 - **Just look around.** A made-up factory. Nothing is connected to, and it isn't remembered.
 
 "Settings" has the way back to the question. Without `forged` running the window says so and has one
-button that starts it, also over a page that was open when it stopped, if the app has a Forge inside: `forge daemon start`, which makes `forged` a login
+button that starts it, also over a page that was open when it stopped, if the app has a Pixelbots inside: `pixelbots daemon start`, which makes `forged` a login
 item as in the command-line client.
 
 ## 3. From nothing to a factory
@@ -34,7 +34,7 @@ Without a factory the window asks for three things and no more: the folder with 
 one; the factory's name; where it goes. `factory.init` checks them, and what's wrong stands at the field
 it's about. Then the window is the factory's chat, with the lead as its only bot (§13.1 of the
 [spec](spec.md)). It begins as a bot's page does, with the lead's face, its name and one line on what it's for.
-With code in the folder, Forge asks under it whether the lead may read it: "Yes" or "Not now", and either
+With code in the folder, Pixelbots asks under it whether the lead may read it: "Yes" or "Not now", and either
 starts the lead. Without code the head stands alone, and your first message starts it. The first bots come as asks from the lead, like any other.
 
 `/install` adds bots that somebody shares in a Git repository (`template.preview`, `template.install`).
@@ -42,7 +42,7 @@ The sheet asks where they are, then shows all that would be written: each bot wi
 what you allowed a bot of its name before; the skills, routines and services; every file. Words from the
 repository stand on a ground of their own, with a mark for what's hidden in them. "Add it" works once the end
 was seen, and adds that commit as it was shown. A bot can do less from the start here too, and then all of it
-is shown again. Its routines stay off until you switch them on. A Forge on another Mac offers none of this.
+is shown again. Its routines stay off until you switch them on. A Pixelbots on another Mac offers none of this.
 
 ## 4. The window
 
@@ -154,9 +154,9 @@ project while the work is open.
 
 The prompt is the iPhone's (I§5.4), and it takes commands and names as you type:
 
-- `/` lists what Forge can do, each with a sentence on what comes of it: `/new-project`, `/new-bot`,
+- `/` lists what Pixelbots can do, each with a sentence on what comes of it: `/new-project`, `/new-bot`,
   `/install`, `/pause`, `/resume`, `/put-back`, `/about`, and the pages by name. Only what you type
-  yourself at the start of a message is a command. A word Forge doesn't know is refused with your text
+  yourself at the start of a message is a command. A word Pixelbots doesn't know is refused with your text
   kept, and never sent to a bot.
 - `@` lists the bots.
 - `#` lists projects first, then cards newest first, in the same pop-up. Typing filters by project
@@ -203,7 +203,7 @@ On this Mac you can give the full set of local answers:
 - **Allow once,** or **deny,** with words to the bot if you like.
 - **What a yes can keep** is under a button of its own, each with the exact rule it writes: for this run,
   for this bot on this Mac, on every Mac that takes the factory from Git.
-- **Another command** in place of the bot's: Forge checks it again before it runs.
+- **Another command** in place of the bot's: Pixelbots checks it again before it runs.
 - **A proposal's text** (a skill, a term, a decision, a brief, a bot's instructions) can be changed before
   the yes.
 - **"Done?"** has what the card's work changed, what its bot shows you of it (§10.5) as that bot's word, and a
@@ -234,26 +234,26 @@ More popover bypasses connectivity, the arrival rest, reading the end, or the la
 | Settings: a bot's memory | What it remembers, for which project, and what it let go of in the last 30 days | `memory.list` |
 | Settings: about a bot | What it's told, its skills, and in plain words what it does by itself, asks you about and never does, with what you allowed it on this Mac. To read: a bot is changed by asking one | `bot.about` |
 | Settings | How many bots work at once, what happens at a usage limit, the model, routines on and off, all of them paused; services and secrets; phones and other Macs | `settings.*`, `routine.*`, `mcp.*`, `secret.*`, `phone.*` |
-| `/put-back` | What a git command threw away and Forge kept, to bring back | `git.snapshots`, `git.restore` |
-| `/about` | Which Forge this is, and what it finds when it looks itself over | `daemon.status`, `daemon.doctor` |
+| `/put-back` | What a git command threw away and Pixelbots kept, to bring back | `git.snapshots`, `git.restore` |
+| `/about` | Which Pixelbots this is, and what it finds when it looks itself over | `daemon.status`, `daemon.doctor` |
 
 **Deleting a project** (§4.4, ADR 71). "Delete…" is in the context menu of the project's row in the side, and ⌘⌫ does
 it for the project whose page or files are open. With work opened over it as a page,
 the key does nothing, and in a prompt with something written it deletes that text, as everywhere on a Mac. Both ask
 first, in the system's own dialog, "Delete shop?". It begins "This can't be undone." and says how many cards go, how
-many of them are open, and how many files, as `project.deletion` counts them, and that Forge's older backups of the whole
+many of them are open, and how many files, as `project.deletion` counts them, and that Pixelbots’ older backups of the whole
 factory go too. Cancel is the default button: Return and Esc delete nothing. If forged refuses, the dialog is "Can't
 delete shop": it says why and what to do in the app, for the reason forged's error names (`in_the_way`), and only
 closes. A reason the app doesn't know is said in forged's words. Then `project.delete` does it. If no answer to that
 comes, the app doesn't say that it failed, as forged first commits what's in the cards' copies and may still be at it:
-the dialog is "Not known yet", and the list is read again. Both calls are a `DeskMethod`: a Forge on another Mac has
+the dialog is "Not known yet", and the list is read again. Both calls are a `DeskMethod`: a Pixelbots on another Mac has
 neither.
 
 **Where it's shown when it goes,** here, in the shell or in another window: a window goes to the factory's chat. An
 iPhone stays where it is and says "shop isn't there any more.", or that of its card (I§4.4). Both hear it by the event
 `project.deleted`, or find it missing from the list when they're connected again, and let go of all they had read of it.
 
-**Deleting a bot** (§5.6, ADR 71) uses the same dialog and code as deleting a project. "Delete…" is in its sidebar row's context menu, and ⌘⌫ asks about the bot whose page is open, unless a card is open or the prompt has text. `bot.deletion` counts its memories and open cards, and names its folder and the projects that go on without it. The question begins "This can't be undone." It says that its folder and memories go, that committed files stay in Git and uncommitted changes are lost, and that Forge's older backups go too if they hold its memories. Its open cards stay without a bot; what it said and did stays. Cancel is the default, and Return and Esc delete nothing. A refusal says what needs it or which work or ask must end first; every routine, workflow and policy that names the bot is listed. For several references, it asks "Ask a bot to change these so they no longer name reviewer:" and groups the whole names under Routine(s), Workflow(s) and Policy/Policies, omitting empty groups and wrapping as needed. Close is its only button. Then `bot.delete` does it. Both are local `DeskMethod`s, absent on another Mac. An unanswered delete is "Not known yet", as for a project.
+**Deleting a bot** (§5.6, ADR 71) uses the same dialog and code as deleting a project. "Delete…" is in its sidebar row's context menu, and ⌘⌫ asks about the bot whose page is open, unless a card is open or the prompt has text. `bot.deletion` counts its memories and open cards, and names its folder and the projects that go on without it. The question begins "This can't be undone." It says that its folder and memories go, that committed files stay in Git and uncommitted changes are lost, and that Pixelbots’ older backups go too if they hold its memories. Its open cards stay without a bot; what it said and did stays. Cancel is the default, and Return and Esc delete nothing. A refusal says what needs it or which work or ask must end first; every routine, workflow and policy that names the bot is listed. For several references, it asks "Ask a bot to change these so they no longer name reviewer:" and groups the whole names under Routine(s), Workflow(s) and Policy/Policies, omitting empty groups and wrapping as needed. Close is its only button. Then `bot.delete` does it. Both are local `DeskMethod`s, absent on another Mac. An unanswered delete is "Not known yet", as for a project.
 
 When it goes here or elsewhere on this Mac, its page returns to the factory's chat. Clients read the team again on `bot.deleted` or reconnect, and keep historical authors' names and faces from `factory.list` even though they're no longer in the sidebar.
 
@@ -263,7 +263,7 @@ service** that needs a sign-in opens its own page in your browser.
 But for deleting a project or a bot, changes to a card, bot or project are asked for in Chat (ADR 38).
 The work page has no workflow picker or other card facts.
 
-## 8. A Forge on another Mac
+## 8. A Pixelbots on another Mac
 
 **Letting one in.** Settings, "Phones and other Macs", shows a code. The other device reads it, both show
 six digits, and you say on this Mac whether they're the same. This is R§4.5, using the app's confirmation.
@@ -283,7 +283,7 @@ Both need a relay. There's none for everybody yet (R§3.9).
 
 [tui-to-mac.md](tui-to-mac.md) preserves designer's inventory and Onur's answer of 2026-12-31.
 The eight small leftovers and the searchable event log go without replacements. Shell commands
-run in Terminal; paste what bots should read into the chat. `forge watch` prints new events.
+run in Terminal; paste what bots should read into the chat. `pixelbots watch` prints new events.
 
 The prerequisites have been settled in `dogfood-run` (operator, card #255):
 
@@ -294,7 +294,7 @@ The prerequisites have been settled in `dogfood-run` (operator, card #255):
   project, work and question pages in §4–6 take precedence over the inventory's earlier About,
   board-action and Waiting proposals.
 
-Updating an installed template remains a command: `forge template update`.
+Updating an installed template remains a command: `pixelbots template update`.
 
 ## 10. How it's built
 

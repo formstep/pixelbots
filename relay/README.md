@@ -1,6 +1,6 @@
-# Forge Relay
+# Pixelbots Relay
 
-A Mac that runs Forge and the iPhone paired with it each connect out to this relay, and it passes
+A Mac that runs Pixelbots and the iPhone paired with it each connect out to this relay, and it passes
 bytes between them. The bytes are a TLS 1.3 connection between the two, whose keys the relay
 doesn't have. It stores nothing and logs nothing.
 
@@ -13,7 +13,7 @@ wire, the limits and what it answers are in [docs/spec-relay.md](../docs/spec-re
 | `src/place.ts` | one Mac's place: its socket, its phones' sockets, the bytes between them |
 | `src/wire.ts` | the numbers and messages of the wire |
 | `src/refusals.ts` | every answer when something's wrong |
-| `test/cases.json` | the wire as cases, which the relay of Forge's Rust tests passes too |
+| `test/cases.json` | the wire as cases, which the relay of Pixelbots’ Rust tests passes too |
 | `wrangler.jsonc` | the hosted relay's settings, with every log off |
 
 ## Its tests

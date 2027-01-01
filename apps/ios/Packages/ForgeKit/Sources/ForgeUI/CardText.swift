@@ -25,7 +25,7 @@ struct Written: Equatable {
             switch by {
             case .you: "you"
             case .bot(let bot): inALine(bot)
-            case .forge: "Forge"
+            case .forge: "Pixelbots"
             case .other: Self.someone
             }
         let says = "What the card asks for, written by \(who)"
@@ -114,7 +114,7 @@ struct WrittenBy: View {
         case .other:
             drawn(Text("Written by \(Written.someone)")) { InlineFace(look: nil, face: .subheadline) }
         case .forge:
-            drawn(Text("Written by Forge")) {}
+            drawn(Text("Written by Pixelbots")) {}
         }
     }
 

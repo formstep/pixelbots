@@ -14,7 +14,7 @@ pub(super) fn answers(q: &QuestionAsk) -> Vec<Answer> {
 }
 
 /// A bot's choice cleaned and on one line: with a line break in it, what
-/// follows would read as Forge's own.
+/// follows would read as Pixelbots’ own.
 pub fn choice_words(choice: &str) -> String {
     let words = clean(choice);
     words.split_whitespace().collect::<Vec<_>>().join(" ")

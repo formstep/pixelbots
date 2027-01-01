@@ -1,5 +1,5 @@
 //! `reader.*` (ADR 37, ADR 43): the extension's request for what's next,
-//! and pages you read (`forge chrome-extension read`) and steer (`forge chrome-extension steer`)
+//! and pages you read (`pixelbots chrome-extension read`) and steer (`pixelbots chrome-extension steer`)
 //! yourself.
 
 use super::Failure;
@@ -69,7 +69,7 @@ fn shown(page: ReaderPage) -> Result<Page, String> {
     let Ok(url) = PageUrl::parse(&page.url) else {
         // It isn't said, as it may carry a sign-in: an app's own address does.
         return Err(
-            "the page sent Chrome on to an address the Forge extension doesn't open".into(),
+            "the page sent Chrome on to an address the Pixelbots extension doesn't open".into(),
         );
     };
     Ok(Page {

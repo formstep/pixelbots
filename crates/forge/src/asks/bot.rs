@@ -26,7 +26,7 @@ pub fn called(bot: &NewBot) -> String {
 }
 
 /// What a new bot may do, asks before and never does, each with the name of
-/// its row. Forge's words, all of them.
+/// its row. Pixelbots’ words, all of them.
 pub fn may_do(bot: &NewBot) -> Vec<(&'static str, String)> {
     let never = bot.never.as_deref().map(|never| ("never", clean(never)));
     let always = [("may", clean(&bot.may)), ("asks", clean(&bot.asks))];

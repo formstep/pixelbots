@@ -256,7 +256,7 @@ public struct DeskView: View {
     /// Goes where a command says, or has it done. Gives why it can't be.
     private func run(_ called: Called, in store: FactoryStore) -> String? {
         if !store.isHere, called.command.isForThisMac {
-            return "/\(called.command.rawValue) works on the Mac that runs Forge."
+            return "/\(called.command.rawValue) works on the Mac that runs Pixelbots."
         }
         switch called.command {
         case .chat: go(to: .chat)
@@ -425,7 +425,7 @@ private struct DeskWaits: View {
                 EmptyLine("No factory yet.")
             }
             if let chooseForge, session.reach != nil || session.factories.value != nil {
-                Button("Choose another Forge", action: chooseForge.does).buttonStyle(AnswerStyle())
+                Button("Choose another Mac", action: chooseForge.does).buttonStyle(AnswerStyle())
             }
         }
         .frame(maxWidth: Desk.page, alignment: .leading)
@@ -493,7 +493,7 @@ private struct DeskReach: View {
             ReachLine(reach: reach, calendar: session.clock.calendar, canStart: start != nil)
             Spacer(minLength: 0)
             if let start {
-                Button("Start Forge") { starting.start(start, session) }
+                Button("Start Pixelbots") { starting.start(start, session) }
                     .buttonStyle(AnswerStyle())
                     .disabled(starting.isOn)
             }

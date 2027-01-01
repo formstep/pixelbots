@@ -520,7 +520,7 @@ async fn without_a_relay_nothing_starts_and_no_key_is_made() {
     let refused = mac.daemon.phones.start(None, Some(&pass)).await;
     assert_eq!(
         why(refused),
-        "no relay yet; name one with forge phone pair --relay <address>"
+        "no relay yet; name one with pixelbots phone pair --relay <address>"
     );
     assert!(!mac.home.path().join("secrets").exists());
     let bad = mac.daemon.phones.start(Some("https://relay.example"), None);

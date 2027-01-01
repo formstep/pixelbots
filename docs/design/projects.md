@@ -1,4 +1,4 @@
-# Projects: how Forge should be
+# Projects: how Pixelbots should be
 
 Status: accepted (Onur, 2026-12-25), with all five points under [What Onur decided](#what-onur-decided) as
 recommended. [ADR 46](../../forge/knowledge/adr/0046-channels-become-projects-and-a-cards-work-stays-on-the-card.md)
@@ -56,7 +56,7 @@ retro and a review are about a card, and stand on it.
 A bot's page still takes a message, because setting a bot up, or telling it to remember something,
 belongs to no project. A bot's setup asks its questions there, and **◆ waiting** leads to them.
 
-Measured in the dogfood on 2026-12-24: bot chats held 1,909 messages from bots and Forge, and 17 from
+Measured in the dogfood on 2026-12-24: bot chats held 1,909 messages from bots and Pixelbots, and 17 from
 Onur. They are a work log.
 
 **What each kind of run writes, and where**
@@ -92,7 +92,7 @@ its board's **columns** (the usual five unless you give it its own).
   closed.
 - **You change one by asking Travis:** "add qa to csv-export".
 
-**It's kept in Forge's database, not in the factory's files.** Its chat and its cards are only there too,
+**It's kept in Pixelbots’ database, not in the factory's files.** Its chat and its cards are only there too,
 so a project in Git would arrive on another Mac as an empty shell. Making one is then a single step:
 the project, its cards and what starts are written together or not at all.
 
@@ -108,7 +108,7 @@ the project, its cards and what starts are written together or not at all.
 | A card's run starts in two ways that differ: from the board, and from a chat that names bot and card. The second forgets the card's workflow | One way. `@developer take #82` in a chat is sent to the card, and the line before you send says so |
 | The board a factory has beside its projects' | Gone |
 | A routine has a `project` and a `channel` | A `project` |
-| `/new-channel`, `/instructions`, `/add-bot`, `/remove-bot`, `/link-project`, and `forge channel` | You ask Travis. `forge project` and `forge folder` stay for the shell |
+| `/new-channel`, `/instructions`, `/add-bot`, `/remove-bot`, `/link-project`, and `forge channel` | You ask Travis. `pixelbots project` and `pixelbots folder` stay for the shell |
 
 In the code, about 3,200 lines, tests included, do nothing but what's on the left here (`config/channels*`,
 `config/boards.rs`, `rpc/channels.rs`, `rpc/comments.rs`, `cmd/channels.rs`, and three files of scenarios).
@@ -118,7 +118,7 @@ One type says where something was written, `Place`: `all`, a project's name, `#8
 bot chats are stored under those names already, so old chats stay readable.
 
 **Older factories.** The database is brought along: cards keep their project, those without one go to
-the main project, and comments become messages. Forge refuses a factory that still has a `channels.toml` or `boards.toml`, and names the one
+the main project, and comments become messages. Pixelbots refuses a factory that still has a `channels.toml` or `boards.toml`, and names the one
 command that makes each project. The dogfood is moved that way in step 3, Birddog when you want.
 
 ## What you see
@@ -173,7 +173,7 @@ open card, and to `#all` from files, the factory page and settings.
 
 ## What a project's chat tells you unasked
 
-**Forge's lines.** They cost no tokens, and the state in them can't be wrong.
+**Pixelbots’ lines.** They cost no tokens, and the state in them can't be wrong.
 
 | Line | Means |
 |---|---|
@@ -184,7 +184,7 @@ open card, and to `#all` from files, the factory page and settings.
 | `#84 can't start` | It's in Ready, and why nothing happens |
 
 - The first two carry the first sentence of what the bot wrote last, drawn as the bot's words, not
-  Forge's.
+  Pixelbots’.
 - **One line a card.** A new state replaces the old line. With details on you see all of them.
 - `developer asks you on #83`, one line that stays while something waits and goes when it's answered.
   The ask itself is on the card and in **◆ waiting**.
@@ -202,7 +202,7 @@ moments, not only at the end of a project:
 - **In the factory's chat:** a card is finished, or something failed, across every project, including
   the main one's small cards. He can also explain what changed when he needs your answer, without
   repeating the ask that already stands beside the message. There is no report merely for elapsed
-  time: Forge keeps no record of how long he said work would take.
+  time: Pixelbots keeps no record of how long he said work would take.
 
 **Close together means one fixed 30-second batch**, starting with the first eligible change, not a
   sliding delay that keeps work waiting. Changes inside it share one message per destination. Two
@@ -240,12 +240,12 @@ moments, not only at the end of a project:
 
 **What he writes:** a few plain sentences about what changed, what comes next and whether anything
   waits for you. No ids, commands or file names unless needed to find the work. He says what isn't
-  finished or wasn't checked. He never repeats Forge's line, another report about the same card
-  update, or an ask already shown. A picture is pointed to only if Forge already exposes that item
-  to that chat's audience through an existing safe reference. Otherwise it is omitted; Forge cannot
+  finished or wasn't checked. He never repeats Pixelbots’ line, another report about the same card
+  update, or an ask already shown. A picture is pointed to only if Pixelbots already exposes that item
+  to that chat's audience through an existing safe reference. Otherwise it is omitted; Pixelbots cannot
   show that picture here. This work adds no attachments, protocol changes, local path links,
   untrusted URLs or file access. In particular, a picture's local path or a bot's URL is not a safe
-  reference. Current chat storage exposes no such picture item: a report omits it and says Forge
+  reference. Current chat storage exposes no such picture item: a report omits it and says Pixelbots
   cannot show it here when the source mentions one. A reply that attempts a path or link is
   discarded rather than making that reference safe by assertion. This includes non-web URI
   schemes, hostnames, filenames and link/image markup; ordinary decimal prose is not a reference.
@@ -263,8 +263,8 @@ Everything else you get by asking him. A weekly summary is a routine, if you wan
 
 ## Travis
 
-- **He answers what names no bot,** in every chat. Built, not yet in the dogfood's Forge (card #95).
-- **He knows how things are** from Forge's facts: projects, board, runs, what failed, what waits. He looks
+- **He answers what names no bot,** in every chat. Built, not yet in the dogfood's Pixelbots (card #95).
+- **He knows how things are** from Pixelbots’ facts: projects, board, runs, what failed, what waits. He looks
   it up when asked (card #96, next). If he isn't sure, he asks the bot concerned or tells you whom to
   name.
 - **He proposes projects.** For something small he makes a card in the main project.
@@ -289,7 +289,7 @@ Today a card's bot reads only the title and the description, not the comments.
 
 ## When a card is done
 
-Forge knows that a run ended, not that the work is good. Today the card then stays where it is until you
+Pixelbots knows that a run ended, not that the work is good. Today the card then stays where it is until you
 ask a bot to move it, nothing says that it needs you, and a project would never end.
 
 A card's run that ends by itself puts one item in **◆ waiting**: `#80 is finished: done?`, with what the
@@ -315,7 +315,7 @@ own.
 
 **Built since:** each card works in its own copy ([card-copies.md](card-copies.md)), so a plan's cards that
 don't come after each other run side by side. Only where the folder has no copies (`--copies off`, or no
-Git) does Forge make each card of a plan wait for the one before it.
+Git) does Pixelbots make each card of a plan wait for the one before it.
 
 ## What bots may not do
 
@@ -330,7 +330,7 @@ and is never merged by itself.
 | **A card's project** | A bot makes cards only in its run's project; with the rule, in a run your message started, in any. The same rule moves a card to another project, and never one in Ready |
 | **What's said on a card** | A bot writes only on the card it was asked on; with the rule, in a run your message started, on any, and that starts nobody. `@name` in what a bot writes is a request that waits for you, as now |
 | **Done** | Any bot, unless your own message started its run and it has the rule for it |
-| **A bot's sentence in Forge's line** | It mentions nobody, starts nothing, and is given to no bot |
+| **A bot's sentence in Pixelbots’ line** | It mentions nobody, starts nothing, and is given to no bot |
 | **Travis's place** | Any run but his answer to your message, and a question from that run |
 | **`#80 is finished: done?`** | Only you answer it. If the card or what it starts changed meanwhile, you're asked again |
 
@@ -366,14 +366,14 @@ From the iPhone, a plan and "done?" show and say "answer this on the Mac", as ev
 
 ## Order of work
 
-Each step works by itself, and Forge's own bots build it.
+Each step works by itself, and Pixelbots’ own bots build it.
 
 | | Step | Usable when |
 |---|---|---|
 | 0 | Under way: Travis (#95), his overview (#96), one quiet line for `@all` (#106) | You write without naming anyone, and Travis answers with facts |
 | 1 | A place of his own for Travis | Three bots are busy, and he still answers at once |
 | 2 | A card is a place: its run, asks and messages are on it, and its bot reads them. Comments go | You start a card and follow it on its page. Bot chats stay quiet |
-| 3 | Projects take the place of channels, `boards.toml` and linked projects: the table, the sidebar, the board, Forge's lines. The dogfood is moved (built: a project is one thing in the database and has the chat, spec §4.4 and §6.1, and the terminal's sidebar, chat and board, §17.2; not yet: Forge's lines and the marks after a card's number) | You make a project with one shell command and see its cards end in its chat |
+| 3 | Projects take the place of channels, `boards.toml` and linked projects: the table, the sidebar, the board, Pixelbots’ lines. The dogfood is moved (built: a project is one thing in the database and has the chat, spec §4.4 and §6.1, and the terminal's sidebar, chat and board, §17.2; not yet: Pixelbots’ lines and the marks after a card's number) | You make a project with one shell command and see its cards end in its chat |
 | 4 | "Done?" for a finished card (built: spec §10.1) | A row of waiting cards runs to its end on your yeses |
 | 5 | Travis proposes and changes projects; the old commands go (built: spec §10.1, with new bots in a plan) | The day above works, from step 1 to step 6 |
 | 6 | Travis's message when a project is done | The last card is done, and he says what came of it |
@@ -399,7 +399,7 @@ ask is answered, the factory tab's look, the prompt over the tabs.
 
 - **The first tab** is Projects in place of Bots: `#all`, then the projects. The bots move to the Factory
   tab, with the same rows.
-- **A project** is the chat screen that is drawn already, with Forge's lines. Its board is on the Board
+- **A project** is the chat screen that is drawn already, with Pixelbots’ lines. Its board is on the Board
   tab, whose menu of boards gets "All".
 - **A card** is a chat too, with what the card asks for at its top.
 - **The words:** "Ask Travis · @ another bot", and "its answer is in csv-export".
@@ -417,7 +417,7 @@ model that picks who answers. Nothing so far shows a need for them.
 
 ## Known limits
 
-- **A bot at work doesn't hear you.** Forge gives a session one message and closes its input
+- **A bot at work doesn't hear you.** Pixelbots gives a session one message and closes its input
   (`runs/claude.rs`). What you write on a card at work waits and is read when the run ends; the page says
   so. Whether a session can be handed a message while it works hasn't been tried.
 - **Three days** until a quiet project leaves the sidebar is a guess, to be changed after a week of use.
@@ -427,7 +427,7 @@ model that picks who answers. Nothing so far shows a need for them.
 On 2026-12-25, all five:
 
 1. **Cards talk on the card, not in the bot's chat.** This turns around the decision of 2026-12-16.
-2. **Projects take the place of all channels but `#all`,** kept in Forge's database and not in Git. A
+2. **Projects take the place of all channels but `#all`,** kept in Pixelbots’ database and not in Git. A
    teammate who clones the factory doesn't get your projects, as they don't get your cards or chats
    today.
 3. **A finished card asks you "done?"**, each one at first. Letting reviewer decide comes later.

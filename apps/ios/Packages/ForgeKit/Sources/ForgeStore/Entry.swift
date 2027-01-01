@@ -257,7 +257,7 @@ extension PairingEnd {
         case .unreadable:
             "This app can't read what your Mac answered. Get a new code on your Mac."
         case .faceIDOff:
-            "Face ID is off for Forge on this phone. Turn it on in Settings, then pair again."
+            "Face ID is off for Pixelbots on this phone. Turn it on in Settings, then pair again."
         case .notKept: "This phone couldn't save the pairing. Get a new code on your Mac."
         case .left:
             "Pairing stopped because you left the app. Get a new code on your Mac."

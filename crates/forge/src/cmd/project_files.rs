@@ -184,7 +184,7 @@ mod tests {
         }
     }
 
-    /// What `words` ask forged for: the method and its params.
+    /// What `words` ask the background service for: the method and its params.
     async fn asked(words: &str) -> (String, serde_json::Value) {
         let (client, forged) = fake_forged::start(|call| match call.method.as_str() {
             method::FILE_LIST => fake_forged::ok(call, [websites()]),

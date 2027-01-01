@@ -2,11 +2,13 @@
 
 ## What your factory's folder holds
 
-Pixelbots creates `forge.toml`, the lead and the glossary, and the lead
-proposes other bots. Add the rest as needed.
+Pixelbots creates the lead bot, a glossary and a settings file in the factory’s
+top-level folder. Look for the TOML file containing `[factory]`. Keep its
+generated name. It holds the factory ID, default model and budgets.
+
+The lead proposes other bots. Add the rest as needed.
 
 ```text
-forge.toml              the factory: its id, the default model, budgets
 bots/<id>/bot.toml      one bot: its name, model, skills and rules
 bots/<id>/system.md     what the bot is for, in your words
 skills/<id>/SKILL.md    instructions a bot reads when the work fits them
@@ -38,10 +40,10 @@ and **Model**. Choose a model under **Codex**.
 
 If you use the [Terminal tools](installing.md#optional-terminal-tools), you can
 also choose the model with the command below. If you have several factories, use
-`forge --factory YOUR_FACTORY_ID say` in place of `forge say`.
+`pixelbots --factory YOUR_FACTORY_ID say` in place of `pixelbots say`.
 
 ```sh
-forge say ':model codex gpt-6.1-sol'
+pixelbots say ':model codex gpt-6.1-sol'
 ```
 
 If your project folder has anything visible besides the factory folder, Pixelbots
@@ -56,7 +58,7 @@ Describe a task. The lead can propose projects and bots for your approval.
 > Check our refund policy against the help center. Flag any differences and draft
 > a corrected example for an order with three items and one refund.
 
-To revoke the read grant, stop the service (`forge daemon stop`), delete the two `[[grants.lead]]` entries with
+To revoke the read grant, stop the service (`pixelbots daemon stop`), delete the two `[[grants.lead]]` entries with
 `action = "read"` and `op = "read"` from the factory's `local.toml` ([where that is](trouble.md)), and open
 Pixelbots again. The lead then asks each time.
 
@@ -65,10 +67,10 @@ Pixelbots again. The lead then asks each time.
 Type `/new-bot explain each release to our customers`, or just write it in the factory's chat. The
 lead may ask you a question or two, then proposes the bot. The ask is in Waiting and shows its name
 and job, what it may do, what it asks you before and what it never does, and all that it's told. Yes
-makes it: Forge writes `bots/<id>/bot.toml` and `system.md` from what you just read, and it can work
+makes it: Pixelbots writes `bots/<id>/bot.toml` and `system.md` from what you just read, and it can work
 at once. No makes nothing. Commit the new folder to share the bot with your team.
 
-A bot made so may do as much as one of the bots Forge ships, but never as much as its lead. For more,
+A bot made so may do as much as one of the bots Pixelbots ships, but never as much as its lead. For more,
 change the `[permissions]` in its `bot.toml` yourself: no bot can.
 
 To have a bot work otherwise from now on, tell the lead: `tester should always test with an empty file`. It
@@ -79,13 +81,13 @@ If the lead had read something from outside, it proposes no bot and no instructi
 new message.
 
 This takes a line in `bots/lead/bot.toml`, under `[permissions]`: `bots = "ask"`. A new factory's lead
-has it. In a factory you already have, add it, commit it and run `forge factory reload`; or
+has it. In a factory you already have, add it, commit it and run `pixelbots factory reload`; or
 save the file and say yes to it in Waiting. There's no `always`: you say yes to each.
 
 ## Rename one
 
 Only you may change a bot's id, on the Mac with its factory. Use
-`forge bot rename reviewer code-reviewer`, not a folder move or an edit to `bot.id`.
+`pixelbots bot rename reviewer code-reviewer`, not a folder move or an edit to `bot.id`.
 Its history, memories and permissions come along; [renaming a bot](renaming-bots.md)
 says what to finish first and which references to check afterwards.
 
@@ -146,9 +148,9 @@ terms, decisions and specs fit what you ask. Every bot can look up all of them, 
 and what the other bots are told, whatever it lists. Then check and load it:
 
 ```sh
-forge factory validate ~/factories/acme
+pixelbots factory validate ~/factories/acme
 git -C ~/factories/acme add -A && git -C ~/factories/acme commit -m "Add docs-writer"
-forge factory reload
+pixelbots factory reload
 ```
 
 `validate` lists every problem at once. A change to a file that decides what bots may do
@@ -161,18 +163,18 @@ or from a template (`/install <url>`).
 On the Mac that has the factory, choose **Delete…** from the bot's sidebar row in the Mac app, or press **⌘⌫** while its page is open. From the shell:
 
 ```sh
-forge bot delete docs-writer
+pixelbots bot delete docs-writer
 ```
 
-Forge asks first. **This can't be undone.** The question names its folder, counts its memories and open cards, and lists the projects that go on without it. Cancel is the default in the app; Return deletes nothing. In the shell, only a yes deletes (`--yes` gives that yes in a script).
+Pixelbots asks first. **This can't be undone.** The question names its folder, counts its memories and open cards, and lists the projects that go on without it. Cancel is the default in the app; Return deletes nothing. In the shell, only a yes deletes (`--yes` gives that yes in a script).
 
-Its folder in the factory's repository goes, as a change that's yours to commit: Forge neither commits nor pushes it. Committed files are still in Git's history; changes you haven't committed are lost. Its memories go at once, those already let go too. If any remain, Forge's older backups of the whole factory go too, replaced by one without those memories.
+Its folder in the factory's repository goes, as a change that's yours to commit: Pixelbots neither commits nor pushes it. Committed files are still in Git's history; changes you haven't committed are lost. Its memories go at once, those already let go too. If any remain, Pixelbots’ older backups of the whole factory go too, replaced by one without those memories.
 
 What it said and did stays, with its name and face. Its open cards stay without an assignee and start nobody. Its name goes from projects' lists of bots, and what you always allowed it on this Mac is forgotten. A new bot with the same id gets none of its memories or those answers.
 
-Forge refuses while the bot leads the factory: make another the lead first (`default_bot` under `[chat]` in `forge.toml`). A routine, workflow or policy that names it must be changed first. A run that's queued, at work or waiting must end, and an open ask must be answered. The refusal says which and what to do. A delete stops no work. No bot can delete one or propose its deletion, and neither can a paired phone or Mac.
+Pixelbots refuses while the bot leads the factory: make another the lead first (`default_bot` under `[chat]` in the factory settings file). A routine, workflow or policy that names it must be changed first. A run that's queued, at work or waiting must end, and an open ask must be answered. The refusal says which and what to do. A delete stops no work. No bot can delete one or propose its deletion, and neither can a paired phone or Mac.
 
-Removing the folder by hand, or pulling a teammate's commit that removes it, works as before: the bot leaves the team, but this Mac's memories, grants, runs and card assignments stay. If its folder returns, it gets those memories and grants back. To erase them here, delete it through Forge here.
+Removing the folder by hand, or pulling a teammate's commit that removes it, works as before: the bot leaves the team, but this Mac's memories, grants, runs and card assignments stay. If its folder returns, it gets those memories and grants back. To erase them here, delete it through Pixelbots here.
 
 ## Ask a bot
 
@@ -185,39 +187,39 @@ that bot. In Chat, mention a bot by id (`@tester`) or by its name in `bot.toml`.
 Check the recipient above the prompt before pressing Enter.
 
 A message that names no bot goes to your factory's lead, at once: each one is a run. The lead is
-the bot `lead`, or the one `default_bot` under `[chat]` in `forge.toml` names, and it's in every
-project. Every factory has one: `forge factory init` makes it, and Forge refuses a factory without
+the bot `lead`, or the one `default_bot` under `[chat]` in the factory settings file names, and it's in every
+project. Every factory has one: `pixelbots factory init` makes it, and Pixelbots refuses a factory without
 one with the line that names it. A message with an `@name` no bot has starts nothing, so a slip goes to nobody.
 
 `@all` asks every bot in the chat at once, say `@all how is it going?`. They only read, and
-only those with something to tell you write; if none has, Forge says so in one line. None of them
+only those with something to tell you write; if none has, Pixelbots says so in one line. None of them
 does any work for it or asks you for anything, so mention the bots that should do something by
 name: `@all @docs-writer fix the build` starts docs-writer and only asks the rest.
 
 **Closing the Mac window leaves bots running.** Send `stop` or `@all stop` to end every run
 in the current chat. Use `@docs-writer stop` to stop only that bot. `stop guys` and `please stop now` do too, but
-`stop using tabs` is a message like any other. Forge says in one line which runs it stopped.
+`stop using tabs` is a message like any other. Pixelbots says in one line which runs it stopped.
 
 From a shell:
 
 ```sh
-forge say --in shop "@docs-writer the install steps changed in #41; update the README"
+pixelbots say --in shop "@docs-writer the install steps changed in #41; update the README"
 ```
 
 You say which bots are in a project, and what it's about, which every run in it is told. Neither
 is in the factory's files, so nothing you pull changes them, and no bot can:
 
 ```sh
-forge project new docs --bots docs-writer,code-reviewer --about "The README and the user guide." --folder shop
-forge project change docs --bots docs-writer,code-reviewer,tester
-forge project list
+pixelbots project new docs --bots docs-writer,code-reviewer --about "The README and the user guide." --folder shop
+pixelbots project change docs --bots docs-writer,code-reviewer,tester
+pixelbots project list
 ```
 
 A bot that isn't in a project can still be asked there: tag it, and it reads the chat's newest 30
 messages and answers. It doesn't join, so `@all` doesn't ask it. When another bot asks it there and
 you say yes, it reads only that request.
 
-A factory from before had channels in a file, `channels.toml`. Forge refuses a factory whose file
+A factory from before had channels in a file, `channels.toml`. Pixelbots refuses a factory whose file
 lists more than `all`, and says which commands make each channel a project before you delete the
 file. The project made under a channel's name has its messages.
 
@@ -228,7 +230,7 @@ A bot saves memories for its later runs. What it learns in a project stays in th
 there start with those memories, the ones that share words with what it's asked first. For something
 that holds everywhere, tell the bot yourself: `@docs-writer remember for every project: say which
 commands you ran`. A card, a routine or a run that read something from outside can't save one for
-every project. A memory from before Forge kept this says `project not known`, and a run gets it only if
+every project. A memory from before Pixelbots kept this says `project not known`, and a run gets it only if
 it fits what's asked. Once it holds in a run, it's that project's.
 
 Each memory has a score, from 0.3 to 0.9. At the end of its work a bot says which memories held and which were
@@ -257,26 +259,26 @@ memories by project, what went lately, and why the bot believes each one. A memo
 card it was learned on. From a shell, where you see the scores too:
 
 ```sh
-forge memory list docs-writer
-forge memory list docs-writer --gone
-forge memory search docs-writer node version
+pixelbots memory list docs-writer
+pixelbots memory list docs-writer --gone
+pixelbots memory search docs-writer node version
 ```
 
 A project's bots can also keep files for it, such as a list or a plan, that every bot working in
-that project reads and writes without asking you. They're in no folder and not in Git: Forge keeps
+that project reads and writes without asking you. They're in no folder and not in Git: Pixelbots keeps
 them on your Mac, with their older versions. One marked `!` was written after its bot read
 something from outside. Read them under `files` on the project's page, or from a shell, where you
 can see an older version too:
 
 ```sh
-forge file list docs
-forge file show docs outline.md --version 2
+pixelbots file list docs
+pixelbots file show docs outline.md --version 2
 ```
 
 ## Models and budgets
 
 Use Chat on the Mac running the factory or quote a command in Terminal as
-`forge say ':model'`. See [first setup](#your-first-conversation) for Codex.
+`pixelbots say ':model'`. See [first setup](#your-first-conversation) for Codex.
 
 | Chat message | Factory setting |
 | --- | --- |
@@ -286,11 +288,11 @@ Use Chat on the Mac running the factory or quote a command in Terminal as
 | `:model default` | Restore Claude Code defaults from the factory and bot files. |
 
 The choice persists on this Mac. It applies at the next start or resume and never
-starts a bot. Use `forge run resume NUMBER` for a run paused at a provider limit.
+starts a bot. Use `pixelbots run resume NUMBER` for a run paused at a provider limit.
 On iPhone, **… → Usage & limits** shows the windows each provider reports.
 
 For Claude Code defaults, `[model] model` in `bot.toml` takes precedence over
-`[defaults] model` in `forge.toml`. With neither, Claude Code uses its default.
+`[defaults] model` in the factory settings file. With neither, Claude Code uses its default.
 
 For this Mac alone, send `:model @code-reviewer codex gpt-6.3-astra` or
 `:model @backend-developer claude sonnet` in chat. Use the bot's id, not its display name.
@@ -301,10 +303,10 @@ leaves other-provider pins inactive. These commands start no run and never chang
 bot's choice.
 
 Every run has a budget: tokens, tool calls, time spent working (not time waiting for you) and a
-time limit for each tool call. The factory's, here with Forge's defaults:
+time limit for each tool call. The factory's, here with Pixelbots’ defaults:
 
 ```toml
-# forge.toml
+# Factory settings
 [factory]
 id = "acme"
 name = "ACME"
@@ -327,10 +329,10 @@ it has a place of its own beside them, one message at a time.
 
 `max_concurrent_runs` goes to every Mac with the factory. For this Mac alone, set "Working at once"
 in the Mac app's Settings to a number from 1 to 6. It holds at once and in place of the one
-in `forge.toml`, and a lower number stops nobody at work. Only you can set it, there: no bot, no phone
-and no `forge` command does. To go back to the number in `forge.toml`, stop forged
-(`forge daemon stop`), take `bots_at_once` out of the factory's `local.toml`
-([where it is](trouble.md#where-forge-keeps-things)) and start it again (`forge daemon start`).
+in the factory settings file, and a lower number stops nobody at work. Only you can set it, there: no bot, no phone
+and no `pixelbots` command does. To go back to the number in the factory settings file, stop the service
+(`pixelbots daemon stop`), take `bots_at_once` out of the factory's `local.toml`
+([where it is](trouble.md#where-pixelbots-keeps-things)) and start it again (`pixelbots daemon start`).
 
 A bot's `[budgets]` (`tokens`, `tool_calls`, `wall_time`, `tool_timeout`) replace these for its
 runs. A run that reaches one waits with a budget ask: yes gives it one more of what ran out,

@@ -1,11 +1,13 @@
 // A placeholder that builds for the simulator without signing. Your team and
 // the app's id go in Local.xcconfig, which isn't committed:
 //
-//   FORGE_BUNDLE_ID = com.yours.forge
+//   PIXELBOTS_BUNDLE_ID = com.yours.pixelbots
 //   DEVELOPMENT_TEAM = ABCDE12345
 
 FORGE_BUNDLE_ID = com.example.forge
 
+// Existing Local.xcconfig files keep their previous bundle identifier.
+PIXELBOTS_BUNDLE_ID = $(FORGE_BUNDLE_ID)
 #include? "Local.xcconfig"
 
-PRODUCT_BUNDLE_IDENTIFIER = $(FORGE_BUNDLE_ID)
+PRODUCT_BUNDLE_IDENTIFIER = $(PIXELBOTS_BUNDLE_ID)

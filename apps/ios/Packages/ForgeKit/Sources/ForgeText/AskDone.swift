@@ -39,7 +39,7 @@ extension Ask.Done {
         if branch.byPullRequest == true {
             return [
                 "brings nothing into \(onto): that takes a pull request",
-                "Forge doesn't open one yet: \(AskPage.code(branch.name)) stays for you",
+                "Pixelbots doesn't open one yet: \(AskPage.code(branch.name)) stays for you",
             ]
         }
         guard let way = branch.comesIn else { return ["brings it into \(onto)"] }

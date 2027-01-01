@@ -186,7 +186,7 @@ async fn two_projects_in_one_folder_each_have_their_board() {
     assert_eq!(
         why,
         "the projects `test-factory`, `csv-export` work in the folder `app`; give each another \
-         first, as with `forge project change test-factory --folder <name>`, or `--folder none`"
+         first, as with `pixelbots project change test-factory --folder <name>`, or `--folder none`"
     );
     let without = |name: &str| json!({ "name": name, "folder": "clear" });
     let _: ProjectInfo = call(&client, method::PROJECT_CHANGE, without(MAIN)).await;
@@ -231,7 +231,7 @@ async fn a_project_is_refused_for_its_name_its_bots_its_folder_and_its_columns()
         (
             json!({ "folder": "docs" }),
             code::NOT_FOUND,
-            "no folder `docs` is linked on this Mac; link it with `forge folder link docs <path>`",
+            "no folder `docs` is linked on this Mac; link it with `pixelbots folder link docs <path>`",
         ),
         (
             json!({ "columns": nothing_ready }),
@@ -263,7 +263,7 @@ async fn a_project_is_refused_for_its_name_its_bots_its_folder_and_its_columns()
     assert_eq!(code, code::NOT_FOUND);
     assert_eq!(
         why,
-        "there's no project `faq`; `forge project list` shows which there are"
+        "there's no project `faq`; `pixelbots project list` shows which there are"
     );
     assert_eq!(projects(&client).await, before, "nothing changed");
 }
@@ -340,7 +340,7 @@ async fn a_projects_folder_changes_only_once_nothing_works_there() {
             why,
             format!(
                 "run #{first} (waiting) still works in `test-factory`: let it end first, or end \
-                 it with `forge run cancel {first}`; {next}"
+                 it with `pixelbots run cancel {first}`; {next}"
             )
         );
     }
@@ -382,7 +382,7 @@ async fn work_for_a_project_whose_folder_isnt_here_says_how_to_link_it() {
     assert!(
         why.contains(
             "the project `legacy` works in the folder `legacy`, which isn't linked on this Mac; \
-             link it with `forge folder link legacy <path>`"
+             link it with `pixelbots folder link legacy <path>`"
         ),
         "{why}"
     );

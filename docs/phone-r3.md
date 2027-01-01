@@ -382,7 +382,7 @@ restored:
 ## The wiring: pairing from end to end
 
 `phone.rs` is what the rest of forged calls, `state.rs` the one lock, `link.rs` the task that
-owns the connection out, `serving.rs` one channel. `forge phone pair` is on top, with its steps
+owns the connection out, `serving.rs` one channel. `pixelbots phone pair` is on top, with its steps
 in the client library (`forge::pairing`), so that a test takes the same ones.
 
 All tests use a relay on this Mac, made-up keys and passes, and temporary folders. Without a
@@ -404,7 +404,7 @@ Where the spec left something open, the stricter reading:
   connection drops. Starting a new pairing removes such a phone at once.
 - **Starting again** waits until a refusal on its way has arrived, for 2 seconds at most.
 - **A paired phone** has its hello answered and every other call refused, `session.ping` too.
-- **`forge phone pair`** drops what was typed before the question, so an early `y` says nothing
+- **`pixelbots phone pair`** drops what was typed before the question, so an early `y` says nothing
   about digits nobody had seen. An input that ends, or can't be read, is a no.
 
 Each was broken alone, its test seen failing (exit 101), and restored
@@ -413,7 +413,7 @@ Each was broken alone, its test seen failing (exit 101), and restored
 | Broken check | Test catching it |
 |---|---|
 | A bot's session may call `phone.pair.*` | scenario `a_session_token_reaches_its_own_tools_and_nothing_else` |
-| A bot's command line may run `forge phone` | `a_line_runs_forge_only_as_one_forge_browser_command` |
+| A bot's command line may run `pixelbots phone` | `a_line_runs_forge_only_as_one_forge_browser_command` |
 | A paired phone's reads are answered | `a_paired_phone_can_call_nothing_but_hello`, now `a_paired_phone_can_call_the_reads_of_the_list_and_nothing_else` |
 | Any key is right at a phone's door | `another_key_at_a_phones_door_gets_no_answer` |
 | A ninth phone is refused only after the relay was asked | `a_ninth_phone_and_another_relay_are_refused_before_anything_is_sent` |
@@ -706,7 +706,7 @@ nobody knows, and `phone.push` on the Mac's socket has no test.
 
 ## Listing and removing
 
-`forge phone list` and `forge phone remove <number>`, with `phone.status` and `phone.remove` behind
+`pixelbots phone list` and `pixelbots phone remove <number>`, with `phone.status` and `phone.remove` behind
 them (spec-relay §4.6, §5.9). Neither is on a phone's list, and a bot's session is refused both by
 the rule `server.rs` had already.
 
@@ -756,7 +756,7 @@ nothing else is said):
 | The list leaves out another Mac | there, `another_mac_at_this_macs_place_is_said_with_what_to_do` |
 | The removal leaves out what's left | there, `whats_left_of_a_removal_is_said_by_the_list_and_by_the_removal` |
 
-`cargo test -p forge --bin forge --locked phone::paired::tests::the_list_as_printed -- --nocapture`
+`cargo test -p pixelbots --bin pixelbots --locked phone::paired::tests::the_list_as_printed -- --nocapture`
 prints the list.
 
 ## After review 1013 of `e5606532`
@@ -826,7 +826,7 @@ its own that failed:
 - **What a removed phone may still get,** at most, once the link sees the removal: the message it's
   sending, the one that waits behind it, and what the WebSocket library has not written yet. It
   begins to write past 128 KiB, so that's 128 KiB and one message more: 320 KiB together, where it
-  was 2.3 MiB. Beside it is what the system keeps for a connection that's slow, which Forge doesn't
+  was 2.3 MiB. Beside it is what the system keeps for a connection that's slow, which Pixelbots doesn't
   set. One more piece may wait in the tasks' queue; it goes out after the new `doors`, so the relay
   has nobody to give it to.
 - **Whoever sends two messages without asking the link for what comes next** waits for ever now.
@@ -838,7 +838,7 @@ its own that failed:
 
 Onur decided on 2026-12-30 that a phone's door stays open, however often a handshake fails by it.
 Closing it for 10 minutes, as the spec had it, was never built. `tries.rs` counts instead, and from
-10 in 24 hours `phone.status` and `forge phone list` say so (spec-relay §5.7, §5.9).
+10 in 24 hours `phone.status` and `pixelbots phone list` say so (spec-relay §5.7, §5.9).
 
 - **Who counts:** a channel's task, if it ends by itself, and `channels.rs`, if the link ends it.
   `State::handshake_failed` counts each, and logs it if `tries::is_logged`.
@@ -900,7 +900,7 @@ no phone's number to count by.
   gate's tests had both among the refused kinds. They moved to a test of their own, with the names
   near them; every other kind of `project.` is still refused, and three from old logs were added.
 - **Handshakes that fail at the pairing door** are logged under a phone's limit, with a count of
-  their own that no pairing starts anew. They're not in `forge phone list`. One that a door's
+  their own that no pairing starts anew. They're not in `pixelbots phone list`. One that a door's
   closing ends doesn't count: that's the Mac's doing, for a phone too, where the state passed it over
   already.
 - **`PHONE_VERSION` stays 1.** The sentences are as they were, so an app that knows neither the code
@@ -953,10 +953,10 @@ Each had its test seen failing (exit 101), and was restored (`phone::`):
 programs: `forged` with the fake `claude`, `forge`, `forge-fake-phone` and the relay of
 `forge_testkit`, in a temporary folder that is their `HOME` too.
 
-1. A bot answers a post, and `forge phone pair` prints a code.
+1. A bot answers a post, and `pixelbots phone pair` prints a code.
 2. `forge-fake-phone pair <code>` shows the digits the Mac asks about, and is paired after `y`.
 3. `forge-fake-phone call channel.history` prints what the Mac reads, and its post is refused.
-4. `forge phone remove 1` cuts off a phone that's following the events, a later call isn't let in,
+4. `pixelbots phone remove 1` cuts off a phone that's following the events, a later call isn't let in,
    and the keys are gone.
 
 It found one difference: the Mac asked about `178694` where the phone showed `178 694`. `forge`

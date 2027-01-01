@@ -236,7 +236,7 @@ impl Daemon {
         env
     }
 
-    /// Capture the login environment again (`forge doctor`).
+    /// Capture the login environment again (`pixelbots doctor`).
     pub async fn refresh_login_env(&self) -> Arc<Env> {
         let env = self.capture_login_env().await;
         *self.login_env.lock().await = Some(Arc::clone(&env));

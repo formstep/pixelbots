@@ -77,7 +77,7 @@ pub enum ApprovalCommand {
 /// `once` (go on) or `deny` (stop the run), a trust ask `once` (apply the
 /// change) or `deny` (keep the version in force), a run start `once` (start
 /// the bot a bot asked for) or `deny` (start nothing). Whether a card is
-/// done takes `once` (it is); if it isn't, `forge card not-done` says why.
+/// done takes `once` (it is); if it isn't, `pixelbots card not-done` says why.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum Answer {
     /// Allow this one call.
@@ -173,7 +173,7 @@ pub async fn approval(
 }
 
 /// How many of the newest runs are looked through for ones that wait on
-/// you: the most forged gives, besides the older ones that haven't ended.
+/// you: the most the background service gives, besides the older ones that haven't ended.
 const RUNS: u32 = 500;
 
 /// What waits on you, a line each: the asks (`all`: answered ones too),
@@ -220,8 +220,8 @@ pub async fn held_files(client: &Client, factory: Option<String>) -> anyhow::Res
     Ok(held
         .map(|a| {
             format!(
-                "! {what}; that waits for your yes: `forge approval show {id}{of}` shows it, \
-                 `forge approval resolve {id} once{of}` applies it",
+                "! {what}; that waits for your yes: `pixelbots approval show {id}{of}` shows it, \
+                 `pixelbots approval resolve {id} once{of}` applies it",
                 what = what(a),
                 id = a.id
             )
@@ -340,7 +340,7 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
             }
             AskTarget::File {
                 op: FileOp::Write, ..
-            } => out.push("  writes:  Forge can't show what it changes; read the file".into()),
+            } => out.push("  writes:  Pixelbots can't show what it changes; read the file".into()),
             AskTarget::File { .. } => {}
         }
         if let Keep::Rules(rules) = &p.keep {
@@ -382,7 +382,7 @@ fn trust(t: &TrustAsk) -> Vec<String> {
     if t.stale {
         out.push("  stale:   it changed again since; trusting it is refused".into());
     } else if t.diff.is_empty() {
-        out.push("  diff:    Forge can't show what changed; read the file".into());
+        out.push("  diff:    Pixelbots can't show what changed; read the file".into());
     }
     out.extend(diff(&t.diff, t.more, "read them in the file"));
     out
@@ -396,7 +396,7 @@ fn set_in(text: &str) -> String {
 }
 
 /// Print an ask's lines. On a terminal, the rest of one that's too long
-/// for it is set in too: at the edge, it would read like Forge's.
+/// for it is set in too: at the edge, it would read like Pixelbots’.
 fn print(lines: &[String]) {
     let wide = super::terminal_columns();
     for line in lines {
@@ -506,7 +506,7 @@ fn mcp_tools(m: &forge_proto::McpToolsAsk) -> Vec<String> {
     out
 }
 
-/// The answers `forge approval resolve` takes for ask `id`, by the scope
+/// The answers `pixelbots approval resolve` takes for ask `id`, by the scope
 /// you name: a permission ask's as they are, anyone else's with what each
 /// does. One a rule can't keep says why. A question has a command of its own.
 fn answers_line(id: u64, ask: &Ask) -> String {
@@ -574,7 +574,7 @@ fn proposed(id: u64, p: &Proposed<'_>) -> Vec<String> {
     out.extend(p.stale.then(|| format!("  stale:   {stale}")));
     out.extend(diff(p.diff, p.more, &whole_text(id)));
     out.push(format!(
-        "  edit:    forge approval text {id} > {edited}; then forge approval edit {id} {edited}"
+        "  edit:    pixelbots approval text {id} > {edited}; then pixelbots approval edit {id} {edited}"
     ));
     out
 }

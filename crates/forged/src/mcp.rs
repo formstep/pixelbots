@@ -33,11 +33,11 @@ use tokio_util::sync::CancellationToken;
 /// Why a server couldn't be used or connected.
 #[derive(Debug, thiserror::Error)]
 pub enum ServerError {
-    #[error("`{0}` isn't connected on this Mac: `forge mcp connect {0}`")]
+    #[error("`{0}` isn't connected on this Mac: `pixelbots mcp connect {0}`")]
     NotConnected(Slug),
     #[error(
         "`{server}` was connected for `{was}`, and mcp/servers.toml now says otherwise: \
-         `forge mcp connect {server}` again"
+         `pixelbots mcp connect {server}` again"
     )]
     Moved { server: Slug, was: String },
     #[error("`{0}` needs nothing to connect: it lets Forge in as it is")]

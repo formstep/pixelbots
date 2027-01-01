@@ -16,20 +16,20 @@ struct DeskAsleep: View {
     var body: some View {
         DeskAlone {
             AppMark()
-            AloneTitle(starting.isOn ? "Starting Forge" : "Forge isn't running")
+            AloneTitle(starting.isOn ? "Starting Pixelbots" : "Pixelbots isn't running")
             AloneWords(
                 startForge == nil
-                    ? "Run `forge` in a terminal to start it."
+                    ? "Run `pixelbots daemon start` in Terminal."
                     : "Your bots work in the background, also while this window is closed. "
-                        + "Once started, Forge starts by itself when you log in.")
+                        + "Once started, Pixelbots starts by itself when you log in.")
         } foot: {
             if let problem = starting.problem { FailureLine(words: flowing(problem)) }
             HStack(spacing: Space.s) {
                 if let chooseForge {
-                    Button("Another Forge", action: chooseForge.does).buttonStyle(AnswerStyle(isQuiet: true))
+                    Button("Another Mac", action: chooseForge.does).buttonStyle(AnswerStyle(isQuiet: true))
                 }
                 if let startForge {
-                    DeskGo("Start Forge", isOn: !starting.isOn) { starting.start(startForge, session) }
+                    DeskGo("Start Pixelbots", isOn: !starting.isOn) { starting.start(startForge, session) }
                 }
             }
         }
@@ -80,7 +80,7 @@ struct DeskFirst: View {
                 if let problem = factory.problem { FailureLine(words: flowing(problem)) }
                 HStack(spacing: Space.s) {
                     if let chooseForge {
-                        Button("Another Forge", action: chooseForge.does).buttonStyle(AnswerStyle(isQuiet: true))
+                        Button("Another Mac", action: chooseForge.does).buttonStyle(AnswerStyle(isQuiet: true))
                     }
                     DeskGo("Make it", isOn: !factory.isMaking) {
                         Task { await factory.make(in: session) }

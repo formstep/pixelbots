@@ -1,10 +1,10 @@
-# Forge for iPhone: specification
+# Pixelbots for iPhone: specification
 
 Status: accepted, 2026-12-24. It stands under
 [ADR 42](../forge/knowledge/adr/0042-a-phone-reaches-forge-through-a-relay-that-cant-read-it.md),
 beside [docs/spec-relay.md](spec-relay.md) (the relay, pairing, notifications, and all that changes
-in Forge on the Mac; "the relay's spec" below, its sections written as R§5.4) and
-[docs/spec.md](spec.md) (Forge itself; a number such as §16.8 without a link points there).
+in Pixelbots on the Mac; "the relay's spec" below, its sections written as R§5.4) and
+[docs/spec.md](spec.md) (Pixelbots itself; a number such as §16.8 without a link points there).
 
 This file says **what the app does**: each screen's contents, states and words, what each control
 calls, the connection, the keys, what's kept, notifications, pictures, tests, the build and the
@@ -213,7 +213,7 @@ opens the rest. Mockups: [projects-mac-away.html](design/ios/projects-mac-away.h
 
 | When ([§10.1](#101-the-connections-life)) | It says |
 |---|---|
-| The relay closes with 4404, or the Mac doesn't answer a handshake or a ping within 10 seconds | **Your Mac isn't connected** · It may be asleep or off, or Forge isn't running. This is how things stood at 10:47. |
+| The relay closes with 4404, or the Mac doesn't answer a handshake or a ping within 10 seconds | **Your Mac isn't connected** · It may be asleep or off, or Pixelbots isn't running. This is how things stood at 10:47. |
 | The relay can't be reached while the phone has a network | **The relay isn't answering** · This is how things stood at 10:47. |
 | The phone has no network | **This phone is offline** · This is how things stood at 10:47. |
 | The relay closes with 4429 | **Too much was sent at once** · Trying again at 10:48. |
@@ -282,7 +282,7 @@ Mockups: [chat-long.html](design/ios/chat-long.html),
 
 ### 4.7 Something new
 
-The app and the Forge on the Mac update apart (R§5.3). What the app doesn't know never makes it
+The app and the Pixelbots on the Mac update apart (R§5.3). What the app doesn't know never makes it
 fail:
 
 - **A field it doesn't know** is ignored, except inside an ask
@@ -292,18 +292,18 @@ fail:
 - **A kind of event it doesn't know** is ignored. A kind of ask or of ask target it doesn't know
   is shown as [§6.7](#67-an-ask-the-app-doesnt-know) says.
 - **`VERSION_MISMATCH`** at the hello replaces the app's screens with one, from the error's
-  `data.update` (R§5.3): "Update Forge on this phone", with a button to the app's page in the App
-  Store, or "Update Forge on your Mac"; forged's sentence stands under it, and **Try again**.
+  `data.update` (R§5.3): "Update Pixelbots on this phone", with a button to the app's page in the App
+  Store, or "Update Pixelbots on your Mac"; forged's sentence stands under it, and **Try again**.
   Nothing kept is shown behind it, as it might be read wrongly. Mockup:
   [update.html](design/ios/update.html).
 
 ### 4.8 Whose words they are
 
-- **Forge's words** are the app's: labels, heads, states, buttons.
+- **Pixelbots’ words** are the app's: labels, heads, states, buttons.
 - **A bot's words** stand in a message under the bot's face and name, or inside an ask's box.
   Nowhere else, and never in a bar, a button, a notification or a system dialog. How its message
   begins may stand, muted, on the row that opens it, and on its bot's page under the card it's about. The other exception is the few words a bot gives an ask for lists (`about`, at most 60 characters), which stand
-  after "asks" in Forge's sentence, as on the Mac (R§7.5).
+  after "asks" in Pixelbots’ sentence, as on the Mac (R§7.5).
 - **Markdown is drawn in messages, cards' texts, a project's instructions and what a bot is for,**
   whoever wrote them ([§8.6](#86-markdown)). Where a line or two of them stand, they lose their marks.
   In an ask, and in a title, words are shown as they are.
@@ -367,7 +367,7 @@ Four screens, each with one thing to do. Mockups: [welcome.html](design/ios/welc
 [notifications-ask.html](design/ios/notifications-ask.html).
 
 **Welcome.** The app's mark, "Your bots, from your phone", "On your Mac, open Settings in
-Forge and press Pair. Then scan the code it shows.", **Scan the code**, **Paste the code**, and a line with a lock:
+Pixelbots and press Pair. Then scan the code it shows.", **Scan the code**, **Paste the code**, and a line with a lock:
 "Encrypted between this phone and your Mac. The relay that carries it can't read it." It's what
 the app shows whenever it holds no pairing. A pairing that failed puts its sentence (below) over
 the buttons.
@@ -376,23 +376,23 @@ the buttons.
 frame, "Point the camera at the code on your Mac.", and "Paste the code instead", which opens
 the paste sheet over it. Apple's `DataScannerViewController` reads QR codes. A code that
 `parsePairingCode` (R§4.3) takes is paired with at once. Any other is ignored, and after 2 seconds of
-one in view a line says "That isn't a Forge pairing code." until it has been out of view for a
-second. A code whose number after `FORGE` isn't `1` is said at once: "This code is from a newer Forge.
-Update the app." iOS asks for the camera the first time, with the app's reason: "Forge uses the
+one in view a line says "That isn't a Pixelbots pairing code." until it has been out of view for a
+second. A code whose number after `FORGE` isn't `1` is said at once: "This code is from a newer Pixelbots.
+Update the app." iOS asks for the camera the first time, with the app's reason: "Pixelbots uses the
 camera to read the pairing code on your Mac and to take pictures you send to your bots." If you
-say no, the frame holds "Forge may not use the camera. Paste the code, or allow the camera in
+say no, the frame holds "Pixelbots may not use the camera. Paste the code, or allow the camera in
 Settings." and a button that opens the app's page in Settings. If there's no camera
-that scans, or it's restricted, it says "Forge can't use the camera." without that button. A camera
+that scans, or it's restricted, it says "Pixelbots can't use the camera." without that button. A camera
 that doesn't start, or stops, is started again by itself, each time with a new scanner, for 3 seconds
-in which nothing is said. Then "Forge can't use the camera." stands there with **Try again**, which
+in which nothing is said. Then "Pixelbots can't use the camera." stands there with **Try again**, which
 tries for 3 seconds more; it's off meanwhile. A camera that stops again before it was on for
 3 seconds only has what's left of the 3, not counting the time it was on. The app also tries again when it comes back to the
 front. The code just tried isn't taken again by itself: it has to be out of view for a second first.
 
 **Pasting.** A sheet with one field in the monospaced face (no autocorrection, no capitals),
 Apple's Paste button (`PasteButton`, which asks nothing), and **Pair**, which is off until
-`parsePairingCode` (R§4.3) takes the text. A code it refuses: "That isn't a Forge pairing code."
-A code whose number after `FORGE` isn't `1`: "This code is from a newer Forge. Update the app."
+`parsePairingCode` (R§4.3) takes the text. A code it refuses: "That isn't a Pixelbots pairing code."
+A code whose number after `FORGE` isn't `1`: "This code is from a newer Pixelbots. Update the app."
 
 **Confirming on the Mac.** As soon as a code is read, the app does its part of R§4.5: it makes its
 two keys ([§9.1](#91-keys)), comes in by the pairing door, makes the TLS connection and sends the
@@ -418,7 +418,7 @@ pairs.
 | The phone has no network | Welcome, with "This phone is offline. Connect it, then pair again." |
 | The Mac doesn't answer the handshake | Welcome, with "Your Mac didn't answer. Get a new code on your Mac." |
 | An answer the app can't read | Welcome, with "This app can't read what your Mac answered. Get a new code on your Mac." |
-| Face ID is turned off for Forge ([§9.1](#91-keys)) | Welcome, with "Face ID is off for Forge on this phone. Turn it on in Settings, then pair again." and **Open Settings**, which opens the app's page there |
+| Face ID is turned off for Pixelbots ([§9.1](#91-keys)) | Welcome, with "Face ID is off for Pixelbots on this phone. Turn it on in Settings, then pair again." and **Open Settings**, which opens the app's page there |
 | iOS doesn't make the keys, or doesn't keep the pairing | Welcome, with "This phone couldn't save the pairing. Get a new code on your Mac." |
 | `VERSION_MISMATCH` | the screen of [§4.7](#47-something-new), with **Pair again** in place of **Try again**, and no App Store button until the app has a page there |
 | **Cancel** | closes the connection and shows Welcome |
@@ -491,9 +491,9 @@ sends one of these messages on reconnect. These retained messages always wait fo
 | **A bot's reply** (`bot`): leading bubbles, drawn as Markdown ([§8.6](#86-markdown)) | |
 | A reply's head, in every chat: the bot's face, name and time, and under them the folded line of what it did | the fold: `run.get { run }` → `steps` of kind `tool_call` that finished between the run's message before and this one, worded by `words` ([§8.8](#88-what-the-app-works-out-as-the-mac-does)): "read 3 files, ran 1 command" |
 | The fold, opened by a tap: one line for each call, its verb and what it acted on; a failed one starts with `×` | `steps[]`: `tool`, `summary`, `status` |
-| **Forge's own line** (`forge`): muted and small, as `#58 done · developer` | |
+| **Pixelbots’ own line** (`forge`): muted and small, as `#58 done · developer` | |
 | **Your shell's output** (`shell`): not shown. It's yours on the Mac (`visibility` `humans`) | |
-| **A notice of an ask** (`approval` is `asks`): while that ask waits, a row with `◆`, what it asks ("qa asks to run `cargo test`", else the ask's head) and a chevron, which opens the ask ([§6](#6-asks)). Once it's answered, the notice is Forge's muted line | `approval.id`, `approval.what`, and whether `approval.list` still has that id |
+| **A notice of an ask** (`approval` is `asks`): while that ask waits, a row with `◆`, what it asks ("qa asks to run `cargo test`", else the ask's head) and a chevron, which opens the ask ([§6](#6-asks)). Once it's answered, the notice is Pixelbots’ muted line | `approval.id`, `approval.what`, and whether `approval.list` still has that id |
 | A message's pictures, at most four in a row | `pictures[]`: `id`, `width`, `height`, `trust`, `gone`; each from `image.get { id, size: "small" }` |
 | **A reply being written:** its text as it comes | `run.delta` → `run_id`, `reply`, `text`, for this `channel`. When the message with that `run_id` and `reply` is posted, it takes the draft's place |
 | **The live line,** one for each run of this chat that goes on, under its run's newest words, or at the chat's end while it has none: its state ([§4.9](#49-states)) and `■ Stop`. Under one that can go on: "Let this run go on from your Mac." | `run.list`: runs whose `channel` is this one and whose `status` is `queued`, `running` or `waiting` |
@@ -538,7 +538,7 @@ its place, restoring the exact draft on Later. Sending pictures is not built.
   field, on this phone: nothing you say leaves it. Your words go after what's there, and nothing is sent
   until you send it. An empty field says "Listening…" meanwhile. It ends when you let go, when a call comes
   and when the app goes to the back. Once you change or send the text, what's still heard goes nowhere.
-  - The microphone is asked for at the first hold, not before. After a no it says "Forge can't hear you.
+  - The microphone is asked for at the first hold, not before. After a no it says "Pixelbots can't hear you.
     Allow the microphone in Settings.", with a button that opens them.
   - A tap says "Hold the button while you talk." With VoiceOver it's on and off.
   - Where the phone can't turn your language into text by itself, there's no button. The simulator can't.
@@ -614,7 +614,7 @@ sheet (Save Image, Copy). Under the picture: who sent it, when, and "1 of 2".
 | Part | Data |
 |---|---|
 | The picture | `image.get { id, size: "whole" }`; the small one shows, stretched, until it's there |
-| One line about a picture that isn't yours | `trust`: for `bot`, "A bot made this picture. Forge never asks you anything inside one."; for `external`, "designer made this picture after reading content from outside. Forge never asks you anything inside one." |
+| One line about a picture that isn't yours | `trust`: for `bot`, "A bot made this picture. Pixelbots never asks you anything inside one."; for `external`, "designer made this picture after reading content from outside. Pixelbots never asks you anything inside one." |
 
 That line is why this screen has no button but close and share: a picture can show anything, a
 drawn "Allow" button too, and nothing on this screen answers anything.
@@ -831,10 +831,10 @@ Mockups: [settings.html](design/ios/settings.html),
 | | Relay · `relay.example.org` | the address in use ([§10.1](#101-the-connections-life)) |
 | **This phone** | Called on your Mac · phone 1 · iPhone 15 Pro | the hello's `number`, and the name sent at pairing |
 | | Allowing from here · on, with Face ID | the hello's `signed_answers`. Off: "off on your Mac". No answer key: "not on this phone" ([§6.3](#63-a-signed-ask)). "Touch ID" on a phone that has that |
-| | Face ID to open Forge, a switch | [§5.15](#515-the-app-lock) |
+| | Face ID to open Pixelbots, a switch | [§5.15](#515-the-app-lock) |
 | **Notifications** | When a bot needs you or answers, a switch | [§11](#11-notifications). One switch, since the Mac holds a token or none (R§9.4) |
-| | **Forget this Mac** | asks "Forget studio-mac? This phone's keys for it are deleted, and the chats kept here. Your Mac lists this phone until you remove it in Forge's Settings there.", **Forget**, **Cancel**. Then [§9.4](#94-when-its-deleted), and Welcome |
-| | Forge 0.1 (14) | the app's version and build |
+| | **Forget this Mac** | asks "Forget studio-mac? This phone's keys for it are deleted, and the chats kept here. Your Mac lists this phone until you remove it in Pixelbots’ Settings there.", **Forget**, **Cancel**. Then [§9.4](#94-when-its-deleted), and Welcome |
+| | Pixelbots 0.1 (14) | the app's version and build |
 
 ### 5.14 Several factories
 
@@ -863,7 +863,7 @@ counts are true while it's connected.
 
 Mockup: [locked.html](design/ios/locked.html).
 
-"Face ID to open Forge" is on from the first pairing ([§18](#18-questions)). While it's on,
+"Face ID to open Pixelbots" is on from the first pairing ([§18](#18-questions)). While it's on,
 the app asks for Face ID (`LAContext`, `.deviceOwnerAuthentication`, so the phone's passcode works
 when Face ID doesn't) at a cold start and when it comes back after more than 60 seconds away.
 Until then it shows the app's mark and **Unlock**, and nothing of your factory. It connects only
@@ -889,7 +889,7 @@ didn't remove it, try again first."
 |---|---|
 | **Try again** | connects once more |
 | **Pair again** | Welcome's scanning, for a new code from the Mac. When the new pairing succeeds, the old one is deleted |
-| **Forget this Mac** | asks first: "Forget studio-mac? This phone's keys for it are deleted. If your Mac still lists this phone, remove it in Forge's Settings there.", **Forget**, **Cancel**. Then [§9.4](#94-when-its-deleted), and Welcome. From I10 the question also names the chats kept here |
+| **Forget this Mac** | asks first: "Forget studio-mac? This phone's keys for it are deleted. If your Mac still lists this phone, remove it in Pixelbots’ Settings there.", **Forget**, **Cancel**. Then [§9.4](#94-when-its-deleted), and Welcome. From I10 the question also names the chats kept here |
 
 The phone can't be sure that it was removed: a relay may lie about a door (R§3.6), and a Mac
 restored from an older backup may not know this phone. So this screen covers everything, and of
@@ -926,13 +926,13 @@ An ask stands whole in Chat's question panel ([§5.6](#56-what-waits)). Its data
 
 **Its parts, in this order:**
 
-1. **The head:** the face of the bot that asks, one sentence in Forge's words, the one the Mac's card has
+1. **The head:** the face of the bot that asks, one sentence in Pixelbots’ words, the one the Mac's card has
    ([§8.8](#88-what-the-app-works-out-as-the-mac-does)), "developer wants to run a command", and under it
-   the card it's on: "shop · #61 Export endpoint". An ask of Forge's own or a workflow's has `◆` in the
+   the card it's on: "shop · #61 Export endpoint". An ask of Pixelbots’ own or a workflow's has `◆` in the
    face's place. The question a bot asks is never the head.
-2. **The box:** what isn't Forge's. The command, the path, the bot's reason, the bot's question.
+2. **The box:** what isn't Pixelbots’. The command, the path, the bot's reason, the bot's question.
    Inside it, each part stands under its name (`in`, `reason`).
-3. **The facts and scope,** in Forge's words, each beside its name: as whom it runs and what the answer covers. Approval-relevant notes follow them, including “A yes covers the code of later projects too.” The card isn't a fact: the head has it. Scope is never an answer footer or optional detail.
+3. **The facts and scope,** in Pixelbots’ words, each beside its name: as whom it runs and what the answer covers. Approval-relevant notes follow them, including “A yes covers the code of later projects too.” The card isn't a fact: the head has it. Scope is never an answer footer or optional detail.
 4. **The answers,** after all of that in the same scroll, so they can't be reached without passing
    what they cover. They aren't pinned over the content.
 5. **The details,** such as `asked`, when it came, after the answers. Both apps use this order for every supported ask, including Mac-only asks shown on a phone. Tool input schemas are part of the question, not a placeholder saying the Mac shows them.
@@ -950,7 +950,7 @@ An ask stands whole in Chat's question panel ([§5.6](#56-what-waits)). Its data
 - **What the answer covers is said** in a fact, `covers`: "this one call".
 - **No answer is made easier than the other:** the two have the same size and weight, none is
   chosen in advance, and neither has the accent. No swipe answers, and no notification does.
-- **A bot's words never leave the box,** and Forge's never enter it.
+- **A bot's words never leave the box,** and Pixelbots’ never enter it.
 - **When what's shown changes while the sheet is open** (an `approval.` event for this ask, then
   `approval.get`), the new content takes its place under the line "This ask changed. Read it
   again.", and the answers are off for 2 seconds, so a tap meant for the old one can't land on the
@@ -1049,7 +1049,7 @@ Such an ask has no `shown` and is answered on the Mac ([§6.3](#63-a-signed-ask)
 - `reads it`: "as developer's words, not yours".
 
 Under the head stand its warnings: when `tainted`, "developer had read content from outside: reviewer would
-count as having read it too"; without a `project`, "Forge can't read which project this is for."; with a
+count as having read it too"; without a `project`, "Pixelbots can't read which project this is for."; with a
 folder that isn't linked, "It can't start: the folder shop isn't linked on your Mac."
 
 **A gate** (`GateAsk`): the head is the Mac's whole line, ``workflow `feature` #3 waits for your
@@ -1062,7 +1062,7 @@ OK at `approve-mock`, its branch at 1a2b3c4`` (`workflow`, `run`, `step`, the fi
 Mockup: [ask-mention.html](design/ios/ask-mention.html).
 
 A bot wrote `@you` (`MentionAsk`: `bot`, `channel`, `text`, `tainted`). The message as it stands
-in its chat, and under it Forge's line "lead mentioned you in csv-export". Two answers, in the Mac's
+in its chat, and under it Pixelbots’ line "lead mentioned you in csv-export". Two answers, in the Mac's
 words: **Seen** and **Dismiss it** (`approval.resolve { id, answer, request_id }` with `once` or
 `deny`, unsigned). Either clears it and does nothing else. Under them the row **Open csv-export** opens
 the chat where the message stands (`written`, `channel`).
@@ -1073,7 +1073,7 @@ Mockup: [ask-on-mac.html](design/ios/ask-on-mac.html).
 
 A `trust`, a `proposal`, a `skill_change`, an `mcp_tools`, a `brief`, a `term` or a `decision`.
 The app shows it as fully as the signed kinds: the head in the Mac's words
-(`bots/developer/bot.toml changed outside Forge`; "developer proposes a rule for the team"), what
+(`bots/developer/bot.toml changed outside Pixelbots`; "developer proposes a rule for the team"), what
 it would change (a `diff` as in a file's write, with "12 more changed lines aren't shown here"
 when `more` is over 0), and the Mac's line on why it matters. In place of answers:
 
@@ -1121,7 +1121,7 @@ adds no ask screens; the picked simpler design governs those and preserves these
 3. It sends `approval.resolve { id, answer, request_id, signed: { shown, signature } }`, or the
    unsigned request of [§6.2](#62-a-question) or [§6.5](#65-a-mention).
 4. On the result a sheet goes back to where it was opened from. The ask is gone from Waiting, whose other
-   answers are off for 2 seconds, and its notice in a chat is Forge's line.
+   answers are off for 2 seconds, and its notice in a chat is Pixelbots’ line.
 
 A mention and a question need no signature, so a phone without the key answers them too. The made-up
 factory takes every answer, signed by a key in memory. "Not yet" works everywhere: it only opens the card
@@ -1155,7 +1155,7 @@ and what's Apple's own and what's drawn. This file doesn't repeat them.
 - The accent means "yours": what waits for you and what you're about to send. An answer of an ask
   never has it ([§6.1](#61-what-every-ask-keeps)).
 - Whose words they are is seen at a glance ([§4.8](#48-whose-words-they-are)): a bot's words in a
-  message or in an ask's box, Forge's outside.
+  message or in an ask's box, Pixelbots’ outside.
 - **One size is drawn, built and tested: the latest iPhone at the normal text size** (Onur, 26 and 30
   December 2026). Today that's the iPhone 18 Pro, 402 points wide. Nothing is tuned, drawn or tested
   for older phones, other widths or larger text. What adapts by itself today stays, and a fault seen
@@ -1418,7 +1418,7 @@ heading, tags and `&amp;` show as written, and `__init__` is a name.
 as its picture (`␛`, `␊`), U+007F as `␡`, and every other character that hides or turns text
 (zero-width, bidirectional controls, tags) as `⟨U+202E⟩`; a variation selector after an emoji
 stays. It's a port and not an export of the Rust, because `forge-phone` depends on no crate of
-Forge (R§4.3) and the first milestones run without Rust. Fixtures keep the two the same
+Pixelbots (R§4.3) and the first milestones run without Rust. Fixtures keep the two the same
 ([§8.9](#89-fixtures)).
 
 ### 8.8 What the app works out as the Mac does
@@ -1469,9 +1469,9 @@ spec's to justify (R§4.2, R§4.3, R§16 question 5).
 
 ### 8.11 The project file
 
-`apps/ios/project.yml` is the whole description of the Xcode project: one app target `Forge`, one
+`apps/ios/project.yml` is the whole description of the Xcode project: one app target producing `Pixelbots.app`, one
 UI test target, the two local packages, the build settings, the Info.plist's keys. `xcodegen
-generate` writes `Forge.xcodeproj`, which is ignored by git. A bot edits and reviews `project.yml`
+generate` writes `Pixelbots.xcodeproj`, which is ignored by git. A bot edits and reviews `project.yml`
 as it does any text, and nobody merges an `.xcodeproj`.
 
 - Deployment target 27.0; device family iPhone; upright only; Swift 6.
@@ -1479,7 +1479,7 @@ as it does any text, and nobody merges an `.xcodeproj`.
   `DEVELOPMENT_TEAM`), which isn't committed; `Config/Forge.xcconfig` has a placeholder that
   builds for the simulator without signing.
 - Info.plist: `NSCameraUsageDescription` ([§5.1](#51-first-run)); `NSFaceIDUsageDescription`,
-  "Forge asks for Face ID before it sends your answer to a bot, and to open the app.";
+  "Pixelbots asks for Face ID before it sends your answer to a bot, and to open the app.";
   `ForgePushEnvironment`, `sandbox` in Debug and `production` in Release (R§9.4).
 - Entitlements: `aps-environment`, from the milestone that brings notifications.
 - `PrivacyInfo.xcprivacy`: no tracking, no data collected; the reasons for the APIs Apple asks
@@ -1510,16 +1510,16 @@ looser than "while unlocked, this device only".
   Keychain gives each (`kSecAttrApplicationLabel`), and a try that fails deletes its own two alone.
   A pairing is only written while each key it names is still there.
 - **An answer key that can't be made** stops the pairing, unless the reason is that no Face ID or
-  Touch ID is set up. Only then is the phone paired without one. Face ID turned off for Forge in iOS's
+  Touch ID is set up. Only then is the phone paired without one. Face ID turned off for Pixelbots in iOS's
   Settings isn't that reason: `.biometryNotAvailable` counts as "none" only where the context's
   `biometryType` is `.none`, and stops the pairing otherwise.
 - **A pairing the app can't read,** or a phone that's locked, isn't a phone without a pairing: the app
   says so and deletes nothing.
-  - iOS doesn't open the Keychain ([keys-closed.html](design/ios/keys-closed.html)): "**Forge can't open
+  - iOS doesn't open the Keychain ([keys-closed.html](design/ios/keys-closed.html)): "**Pixelbots can't open
     its keys** · iOS didn't let it read them on this phone. Try again, and restart the phone if that
     doesn't help.", with **Try again**. The app also tries by itself when it comes back to the front.
   - It can't read the pairing, or its key is gone
-    ([pairing-unreadable.html](design/ios/pairing-unreadable.html)): "**Forge can't read this phone's
+    ([pairing-unreadable.html](design/ios/pairing-unreadable.html)): "**Pixelbots can't read this phone's
     pairing** · A newer version of the app may have written it. Update the app, or pair again. Nothing
     was deleted.", with **Pair again**.
 
@@ -1568,7 +1568,7 @@ number, and would do what waited from before a second time.
 | The app is started for the first time after it was installed | any pairing found in the Keychain, and every key: iOS keeps Keychain items when an app is deleted, and a new install starts clean. An empty file, `Application Support/Forge/installed`, in no backup, says that the app was started before. If not all can be deleted, or the app can't tell, it doesn't go on, and the next start tries again |
 | iOS deletes the app | its files, by iOS |
 
-The Mac lists the phone until you remove it there, in Settings or with `forge phone remove <number>` (R§4.6); Forget says so.
+The Mac lists the phone until you remove it there, in Settings or with `pixelbots phone remove <number>` (R§4.6); Forget says so.
 
 Today's contract gives a phone no way to know from the Mac that it was removed: its key is
 dropped there, so no handshake completes, and what's left is the relay's word. A removed phone
@@ -1637,7 +1637,7 @@ conversation, not to retained project/card outboxes (§5.3), which never send th
 | **Going:** sent, no result yet | a quiet mark | The result makes it a message of the chat (`PostResult.message`); the runs it started are kept for [§11.2](#112-what-each-opens) |
 | **Not confirmed:** the connection ended before its result | Not confirmed | Within 10 minutes of its first try it's sent again with the same `request_id` when the connection is back: forged does it once and gives the same result. Later it stays, with **Send again** (the same id) and **Delete** |
 | **Refused** | forged's words | **Send again** (the same id) and **Delete**. A long press copies its text ([chat-failed.html](design/ios/chat-failed.html)) |
-| `CONFLICT`, "Forge stopped or failed while it did this; look whether it was done before you send it again" | those words | **Send again** makes a new `request_id`, as you've looked; **Delete** |
+| `CONFLICT`, "Pixelbots stopped or failed while it did this; look whether it was done before you send it again" | those words | **Send again** makes a new `request_id`, as you've looked; **Delete** |
 
 - **Pictures** go first, each `image.put` with its own `request_id`, two at a time; their ids are
   kept with the message. A put that's older than 24 hours when the message goes is made again,
@@ -1745,13 +1745,13 @@ unlocked, connected and loaded:
 | **A Mac, a throwaway forged** | pairing, reading a chat, writing, and answering asks, signed ones too: `scripts/live.mjs` starts a forged with `FORGE_HOME`, `FORGE_NO_LAUNCHD` and the fake `claude` and the relay in workerd, in a folder of their own, and takes them down after the test | `cargo build --workspace --bins`, `pnpm install --frozen-lockfile` in `relay/`, then `apps/ios/scripts/test.sh live`. `test.sh hand` keeps the same Mac up for you to pair the app in the simulator with |
 | **The simulator** | the app on the made-up factory (`-demo`): each screen of [§5](#5-the-screens) is reached; a message is written; a question is answered; a command's ask up to Face ID; light and dark. `scripts/shots.sh` saves a picture of each screen, to put beside its mockup | `apps/ios/scripts/test.sh ui` (`xcodebuild test`, iOS 27.3) |
 | **The simulator** | the connection key and the Keychain as iOS has them, and that a pairing stops where the answer key can't be made, in an app with an id of its own ([ForgePhone/Keys](../apps/ios/Packages/ForgePhone/Keys/README.md)) | `apps/ios/scripts/build-phone.sh`, then `apps/ios/scripts/test.sh keys <simulator's id>`, once with Face ID enrolled and once without |
-| **A real iPhone only** | the Secure Enclave's keys; that the answer key is made, and with the protection of [§9.1](#91-keys); Face ID on an answer, and the key gone after a face is added; that pairing stops with Face ID turned off for Forge; what the Keychain says while the phone is locked; the camera on a real terminal; notifications; Wi-Fi to cellular; the lock and the cover; that a backup holds nothing; the files unreadable while locked; the relay for real | by hand, on Onur's phone, at the milestone that brings each |
+| **A real iPhone only** | the Secure Enclave's keys; that the answer key is made, and with the protection of [§9.1](#91-keys); Face ID on an answer, and the key gone after a face is added; that pairing stops with Face ID turned off for Pixelbots; what the Keychain says while the phone is locked; the camera on a real terminal; notifications; Wi-Fi to cellular; the lock and the cover; that a backup holds nothing; the files unreadable while locked; the relay for real | by hand, on Onur's phone, at the milestone that brings each |
 
 Pictures drawn on a Mac (`ImageRenderer` in `ForgeUI`'s tests) are for looking, not compared:
 macOS sets type in other sizes than iOS, so they show a layout's shape and not its truth. The
 simulator's pictures are the truth.
 
-### 12.2 What Forge's bots can do themselves
+### 12.2 What Pixelbots’ bots can do themselves
 
 The app has two bots of its own in the factory (`forge/bots/`):
 
@@ -1813,9 +1813,9 @@ Mac (R§11.4); building it for a device is `ios app`'s. How long the two steps t
 **Before others use it:**
 
 - The Developer Program, and TestFlight for the first people.
-- **A way in for App Review,** which has no Mac with Forge: a row on Welcome, "Look around
+- **A way in for App Review,** which has no Mac with Pixelbots: a row on Welcome, "Look around
   without a Mac", that opens the made-up factory (`-demo`).
-- **The name.** An app called "Forge Remote" is in the store; whether "Forge" can be had is to be
+- **The name.** An app called "Pixelbots Remote" is in the store; whether "Pixelbots" can be had is to be
   looked up in App Store Connect.
 - **Export compliance:** the app brings its own TLS (rustls with aws-lc). Which answer that needs
   is **Unconfirmed**.
@@ -1840,7 +1840,7 @@ are in R§12. No time is given.
 | **I6** with R10 | The Rust package and pairing: `build-phone.sh`, ForgePhone, the keys, scanning, pasting, the digits, `LastingLink`, the hello, every read, events; "not let in" and pairing again ([§5.16](#516-not-let-in)), and a clean start after a new install, so that a phone removed on the Mac isn't stuck. | R2, R3; R4 to leave the desk | Onur's phone pairs with their Mac and shows their real factory, read only, changing as the bots work. Removed on the Mac, it can be paired again. `check.sh` has `ios app` |
 | **I7** with R5 | Writes: messages, Stop, dismissing a mention; the outbox, its files protected as [§9.3](#93-how-its-protected) says; the app lock ([§5.15](#515-the-app-lock)) and the cover | I6 | Onur writes to the lead from anywhere: a message from the phone starts a bot and its reply streams in. In flight mode and back, each row of §10.2 is seen once. After a minute away the app asks for Face ID |
 | **I3** | Asks, on the made-up factory: what waits, a question, each signed kind with a software key, the asks answered on the Mac, an unknown one | | In the simulator a question is answered and a command allowed. Each row of §6.3 and §6.7 has its test |
-| **I9** with R9 | Signed answers: `shown`, the answer key, Face ID, the Mac's switch (`forge phone answers`). After it, a question's answer, with R6 | I3, I7; R6 for the question | A command is allowed once from the phone with Face ID. With the switch off on the Mac, the answers aren't offered. A bot's `ask_you` is answered from the phone |
+| **I9** with R9 | Signed answers: `shown`, the answer key, Face ID, the Mac's switch (`pixelbots phone answers`). After it, a question's answer, with R6 | I3, I7; R6 for the question | A command is allowed once from the phone with Face ID. With the switch off on the Mac, the answers aren't offered. A bot's `ask_you` is answered from the phone |
 | **I11** with R11 | Notifications | I9, and the Apple Developer Program | "A bot needs you" arrives on the locked phone and opens the ask |
 | **I10** | The rest of what's kept: the lists, the messages and their protection; Forget | I6 | In flight mode the app shows how things stood. Removing the phone on the Mac empties what was kept |
 | **I5** | Pictures on the made-up factory: the library, the camera, making one ready, small and whole | | A photo taken on the phone shows in a made-up chat. A test proves a prepared picture holds no place |
@@ -1861,7 +1861,7 @@ Not written by this file's change. Each goes in with the milestone that makes it
 
 **docs/design/README.md** gets a section:
 
-> **iOS.** The mockups of Forge for iPhone are in `ios/`: one HTML page for each screen and
+> **iOS.** The mockups of Pixelbots for iPhone are in `ios/`: one HTML page for each screen and
 > state over one stylesheet, drawn by `ios/render.sh` at an iPhone's size. They're `ios-designer`'s.
 > How the app looks is in `apps/ios/DESIGN.md`; what it does, in `docs/spec-ios.md`.
 
@@ -1876,7 +1876,7 @@ Not written by this file's change. Each goes in with the milestone that makes it
 
 **docs/spec.md**, where its clients are named (§14, with the relay's spec's lines, R§13.1):
 
-> Forge for iPhone ([spec-ios.md](spec-ios.md)) is a client through the relay. It shows the
+> Pixelbots for iPhone ([spec-ios.md](spec-ios.md)) is a client through the relay. It shows the
 > factory, sends messages and pictures, and answers what a phone may answer. It sets nothing up.
 
 **docs/ios-setup.md** gets, under what to install:
@@ -1894,7 +1894,7 @@ screens, `marked` and the wrap of a command in `ForgeText`, its pairing
 (`ForgeStore/Entry.swift` and `ForgeUI/Entry/`), and all of `ForgePhone`. They change only with a
 test, and are never merged automatically.
 
-**.gitignore:** `apps/ios/Forge.xcodeproj/`, `apps/ios/build/`,
+**.gitignore:** `apps/ios/Pixelbots.xcodeproj/`, `apps/ios/build/`,
 `apps/ios/Packages/ForgePhone/ForgePhoneFFI.xcframework/`,
 `apps/ios/Packages/ForgePhone/Sources/ForgePhone/Generated/`, `apps/ios/Config/Local.xcconfig`.
 
@@ -1935,7 +1935,7 @@ the Waiting tab is on every screen that has tabs.
 | What | How to find out |
 |---|---|
 | That iOS takes `.privateKeyUsage` with `.biometryCurrentSet` and "while unlocked, this device only" for one key, and which error a key gives after a face was added. The simulator can't show it (below) | I9, on Onur's phone; that the key is made at all, already at I6, as a phone with Face ID doesn't pair without it |
-| That iOS says `.biometryNotAvailable` with the phone's own `biometryType` when Face ID is turned off for Forge in Settings, so that pairing stops ([§9.1](#91-keys)) | I6, on Onur's phone: turn it off, pair |
+| That iOS says `.biometryNotAvailable` with the phone's own `biometryType` when Face ID is turned off for Pixelbots in Settings, so that pairing stops ([§9.1](#91-keys)) | I6, on Onur's phone: turn it off, pair |
 | What the Keychain answers while the phone is locked: a refusal (-25308), as the app takes it, or no item. With no item the app would show a phone that isn't paired; its keys stay either way | I6, on Onur's phone: read the pairing a while after locking it |
 | That the Rust package runs on an iPhone itself, and with a Secure Enclave key there. It's linked for one (below), not run on one | I6, on Onur's phone |
 | `xcodebuild build` and the Rust build under forged's sandbox; and everything in [§12.2](#122-what-forges-bots-can-do-themselves)'s left column, found with a hand copy of the policy | a routine's run of `ios-developer`, once I1 is in |
@@ -1986,7 +1986,7 @@ generation and later); UniFFI's page on `uniffi-bindgen-swift`; on this Mac: Xco
 
 **Settled** by Onur on 2026-12-24 (ADR 42, "Settled"):
 
-1. **"Face ID to open Forge" is on from the start,** with the switch in Settings. It costs a glance
+1. **"Face ID to open Pixelbots" is on from the start,** with the switch in Settings. It costs a glance
    each time you come back after a minute, and keeps your chats from whoever picks up your
    unlocked phone.
 2. **One Mac for a phone, for now.** Pairing with a second asks to forget the first. Several Macs
@@ -1995,8 +1995,8 @@ generation and later); UniFFI's page on `uniffi-bindgen-swift`; on this Mac: Xco
 **Still Onur's to give,** the app's id by I6 and the Program by I11:
 
 3. **The app's id.** It's the gateway's topic too, chosen once and kept. **Recommended:** an id
-   under a domain you own, ending in `.forge`; "Forge" as the name on the phone; the store's name
-   decided at I12, when it's known whether "Forge" is free there.
+   under a domain you own, ending in `.forge`; "Pixelbots" as the name on the phone; the store's name
+   decided at I12, when it's known whether "Pixelbots" is free there.
 4. **The Apple Developer Program.** Notifications (I11) need it, and until then the app must be
    installed again every 7 days. **Recommended: at I6,** when the app first shows your real factory
    and you'll want to keep it on the phone.

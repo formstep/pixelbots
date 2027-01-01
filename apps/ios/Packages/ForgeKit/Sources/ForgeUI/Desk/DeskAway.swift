@@ -46,7 +46,7 @@ struct DeskAway: View {
             case .unpaired: DeskCode(entry: entry, back: nil)
             case .closed:
                 DeskStopped(
-                    symbol: .locked, title: "Forge can't open its keys",
+                    symbol: .locked, title: "Pixelbots can't open its keys",
                     words: "This Mac didn't let it read them. Try again, and restart the Mac if that doesn't help."
                 ) {
                     Button("Try again", action: entry.readAgain)
@@ -55,7 +55,7 @@ struct DeskAway: View {
                 }
             case .unreadable:
                 DeskStopped(
-                    symbol: .failed, title: "Forge can't read this Mac's pairing",
+                    symbol: .failed, title: "Pixelbots can't read this Mac's pairing",
                     words: "A newer version of the app may have written it. Update the app, or pair again. Nothing was deleted."
                 ) {
                     Button("Pair again") { isPairingAgain = true }
@@ -88,7 +88,7 @@ private struct DeskCode: View {
         DeskAlone {
             AppMark()
             AloneTitle("Pair with your other Mac")
-            AloneWords("On the Mac that runs Forge, open Forge's Settings and press Pair. Copy the code it shows and paste it here.")
+            AloneWords("On the Mac that runs Pixelbots, open Pixelbots’ Settings and press Pair. Copy the code it shows and paste it here.")
         } foot: {
             VStack(spacing: Space.m) {
                 if let words = failure { FailureLine(words: flowing(words), isCoded: true) }
@@ -125,7 +125,7 @@ private struct DeskCode: View {
         switch entry.ended {
         case .wrongMac: "That isn't the Mac that showed the code. Nothing was sent."
         case .update(let side, let words):
-            (side == .app ? "Update this app. " : "Update Forge on the other Mac. ") + words
+            (side == .app ? "Update this app. " : "Update Pixelbots on the other Mac. ") + words
         case let end: end?.words(on: .away)
         }
     }
@@ -185,7 +185,7 @@ private struct DeskStop: View {
         case .update(let side, let words):
             DeskStopped(
                 symbol: .warns,
-                title: side == .app ? "Update this app" : "Update Forge on the other Mac",
+                title: side == .app ? "Update this app" : "Update Pixelbots on the other Mac",
                 words: flowing(words)
             ) { buttons }
         }
@@ -202,7 +202,7 @@ private struct DeskStop: View {
                 DeskForget(entry: entry, paired: paired)
             }
             if let chooseForge {
-                Button("Choose another Forge", action: chooseForge.does)
+                Button("Choose another Mac", action: chooseForge.does)
                     .buttonStyle(AnswerStyle(isQuiet: true))
             }
         }
@@ -228,7 +228,7 @@ struct DeskForget: View {
         "This Mac couldn't delete its keys. Try again, and restart the Mac if that doesn't help."
 
     static let forgets =
-        "This Mac's keys for it are deleted. If the other Mac still lists this one, remove it in Forge's Settings there."
+        "This Mac's keys for it are deleted. If the other Mac still lists this one, remove it in Pixelbots’ Settings there."
 
     var body: some View {
         Button("Forget…") { asks = true }

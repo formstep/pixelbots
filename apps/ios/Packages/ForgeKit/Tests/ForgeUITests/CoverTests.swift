@@ -122,7 +122,7 @@ private final class StagedOwner: OwnerCheck {
                 // A Mac's switch has no name in its tree, so only its row is
                 // here.
                 let its = try #require(
-                    heard.first { $0.label.hasPrefix("Face ID to open Forge") }, "\(labels)")
+                    heard.first { $0.label.hasPrefix("Face ID to open Pixelbots") }, "\(labels)")
                 #expect(its.isOn == hasPasscode && lock.isOn == hasPasscode)
                 let why = "Set a passcode on this phone to use this."
                 #expect(labels.contains { $0.contains(why) } == !hasPasscode)

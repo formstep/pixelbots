@@ -37,7 +37,7 @@ pub enum FactoryCommand {
         /// Claude Code's own.
         #[arg(long)]
         model: Option<String>,
-        /// Bots Forge ships to make with it, e.g. `developer,reviewer`, or
+        /// Bots Pixelbots ships to make with it, e.g. `developer,reviewer`, or
         /// `all`. The lead is there without it, and proposes others as you
         /// need them.
         #[arg(long, value_delimiter = ',')]
@@ -57,7 +57,7 @@ pub enum FactoryCommand {
 pub enum SecretCommand {
     /// Set this Mac's value for a secret a bot is granted, e.g.
     /// `STRIPE_TEST_KEY`. The value is typed hidden, or read from standard
-    /// input, all of it, when that isn't a terminal (`op read … | forge
+    /// input, all of it, when that isn't a terminal (`op read … | pixelbots
     /// secret set NAME`).
     Set { name: String },
     /// The secrets the factory's bots are granted: where each is used and
@@ -74,15 +74,15 @@ pub enum SecretCommand {
 
 #[derive(Subcommand)]
 pub enum DaemonCommand {
-    /// Start forged (installs the login item on macOS the first time).
+    /// Start the background service (installs the login item on macOS the first time).
     Start,
-    /// Stop forged; the next forge command starts it again.
+    /// Stop the background service; the next Pixelbots command starts it again.
     Stop,
-    /// Restart forged; running runs are suspended and continue.
+    /// Restart the background service; running runs are suspended and continue.
     Restart,
-    /// Install forged as a login item (macOS).
+    /// Install the background service as a login item (macOS).
     Install,
-    /// Remove the login item and stop forged.
+    /// Remove the login item and stop the background service.
     Uninstall,
 }
 
@@ -100,7 +100,7 @@ pub async fn status(client: &Client) -> anyhow::Result<()> {
     }
     println!("data {}", clean(&s.data_dir));
     if s.factories.is_empty() {
-        println!("no factory yet; create one with `forge factory init <folder>`");
+        println!("no factory yet; create one with `pixelbots factory init <folder>`");
     }
     for f in &s.factories {
         println!("{}", factory_line(f));
@@ -108,7 +108,7 @@ pub async fn status(client: &Client) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// `forge me`: show your handle, set it, or clear it.
+/// `pixelbots me`: show your handle, set it, or clear it.
 pub async fn me(client: &Client, handle: Option<String>, clear: bool) -> anyhow::Result<()> {
     let me: forge_proto::MeInfo = if handle.is_some() || clear {
         client
@@ -125,7 +125,7 @@ pub async fn me(client: &Client, handle: Option<String>, clear: bool) -> anyhow:
 fn me_line(handle: Option<&str>) -> String {
     match handle.map(clean) {
         Some(h) => format!("you're @{h} on this Mac; bots mention you by @{h} or @you"),
-        None => "no handle yet; bots mention you by @you (set one: `forge me <handle>`)".into(),
+        None => "no handle yet; bots mention you by @you (set one: `pixelbots me <handle>`)".into(),
     }
 }
 
@@ -226,7 +226,7 @@ fn code_folder(written: &str) -> anyhow::Result<NewFolder> {
     let name = forge::folders::id_of(&path).with_context(|| {
         format!(
             "{} has no letter in its name to link it by: leave `--code` out, and link it with \
-             `forge folder link <name> <path>`",
+             `pixelbots folder link <name> <path>`",
             path.display()
         )
     })?;
@@ -237,12 +237,12 @@ fn code_folder(written: &str) -> anyhow::Result<NewFolder> {
 }
 
 /// What to do after a factory is made: give `main`, the project it came
-/// with, a folder if it has none, and open Forge.
+/// with, a folder if it has none, and open Pixelbots.
 fn next(main: Option<&str>) -> String {
     let link = match main.map(clean) {
         Some(main) => format!(
-            "say where your code is, `forge folder link <name> <path>`, and have {main} work \
-             there, `forge project change {main} --folder <name>`; then "
+            "say where your code is, `pixelbots folder link <name> <path>`, and have {main} work \
+             there, `pixelbots project change {main} --folder <name>`; then "
         ),
         None => String::new(),
     };
@@ -384,7 +384,7 @@ pub async fn daemon(command: DaemonCommand) -> anyhow::Result<()> {
 }
 
 /// A factory and how it is; for one that can't be used, why, and under it
-/// what loads it again, as forged doesn't by itself.
+/// what loads it again, as the background service doesn't by itself.
 fn factory_line(f: &FactorySummary) -> String {
     let (id, path) = (clean(&f.id), clean(&f.path));
     match &f.problem {
@@ -397,14 +397,14 @@ fn factory_line(f: &FactorySummary) -> String {
         }
         Some(why) => format!(
             "× {id} · degraded: {} · {path}\n  \
-             once that's fixed: `forge factory reload --factory {id}`",
+             once that's fixed: `pixelbots factory reload --factory {id}`",
             clean(why)
         ),
     }
 }
 
 /// What a check of a factory's folder found: that it's valid and what of its
-/// files Forge ignores, or every problem.
+/// files Pixelbots ignores, or every problem.
 fn validated(r: &ValidateResult) -> Vec<String> {
     if !r.ok {
         return r.issues.iter().map(issue_line).collect();
@@ -470,7 +470,7 @@ mod tests {
         assert_eq!(secret_line(&s), "✓ STRIPE_TEST_KEY  qa: npm test");
     }
 
-    /// What forged says of itself, of a factory and of its files' problems
+    /// What the background service says of itself, of a factory and of its files' problems
     /// may quote a file or a program's words.
     #[test]
     fn what_forged_says_is_printed_without_escapes() {
@@ -500,7 +500,7 @@ mod tests {
         assert_eq!(
             factory_line(&f),
             "× acme · degraded: forge.toml: unknown field · /factories/acme\n  \
-             once that's fixed: `forge factory reload --factory acme`"
+             once that's fixed: `pixelbots factory reload --factory acme`"
         );
         let issue = forge_proto::Issue {
             file: odd("bots/qa/bot.toml"),
@@ -521,7 +521,7 @@ mod tests {
         assert_eq!(secret_line(&secret), "· STRIPE_TEST_KEY   · not set here");
     }
 
-    /// What Forge ignores in a factory that loads isn't a problem of it.
+    /// What Pixelbots ignores in a factory that loads isn't a problem of it.
     #[test]
     fn a_valid_factory_says_what_forge_ignores_in_it() {
         let issue = |message: &str| forge_proto::Issue {
@@ -559,13 +559,13 @@ mod tests {
         );
         let unnamed = code_folder("/code/2048").unwrap_err().to_string();
         assert!(
-            unnamed.contains("`forge folder link <name> <path>`"),
+            unnamed.contains("`pixelbots folder link <name> <path>`"),
             "{unnamed}"
         );
         assert!(next(None).starts_with("next: run `forge` to talk to its lead."));
         let unlinked = next(Some("shop"));
         assert!(
-            unlinked.contains("`forge project change shop --folder <name>`"),
+            unlinked.contains("`pixelbots project change shop --folder <name>`"),
             "{unlinked}"
         );
     }

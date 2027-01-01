@@ -331,7 +331,7 @@ impl Starter {
             return found.map(Some).ok_or_else(|| {
                 format!(
                     "its workflow `{named}` isn't in workflows/; name another with \
-                     `forge card edit --workflow`"
+                     `pixelbots card edit --workflow`"
                 )
             });
         }
@@ -344,7 +344,7 @@ impl Starter {
             (Some(only), None) => Ok(Some(&only.id)),
             (Some(_), Some(_)) => Err(
                 "the factory has more than one workflow for cards; name one with \
-                 `forge card edit --workflow`"
+                 `pixelbots card edit --workflow`"
                     .into(),
             ),
         }

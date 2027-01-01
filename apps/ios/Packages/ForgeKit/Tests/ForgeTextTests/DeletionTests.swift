@@ -14,7 +14,7 @@ private func deletion(_ name: String, cards: Int, open: Int, files: Int) throws 
     #expect(its.title == "Delete shop?")
     #expect(
         its.words
-            == "This can't be undone. 12 cards (3 open), 2 files, its chat and its memories go. So do Forge's older "
+            == "This can't be undone. 12 cards (3 open), 2 files, its chat and its memories go. So do Pixelbots’ older "
             + "backups of this factory, with all its projects; a new one is made without this project. "
             + "The folder on this Mac, its branches and the bots stay.")
     let few = try deletion("a\u{202E}b", cards: 1, open: 0, files: 1)
@@ -34,12 +34,12 @@ private func deletion(_ name: String, cards: Int, open: Int, files: Int) throws 
     #expect(unknown.title == "Not known yet")
     #expect(
         unknown.words
-            == "Forge didn't answer, so a⟨U+202E⟩b may be deleted or not. "
+            == "Pixelbots didn't answer, so a⟨U+202E⟩b may be deleted or not. "
             + "If it's still in the list in a few minutes, try again.")
 }
 
 private func whyItStays(_ data: String, _ it: Deletable = .project("shop")) throws -> String? {
-    let json = #"{"code":4,"message":"end it with `forge run cancel 12`","data":\#(data)}"#
+    let json = #"{"code":4,"message":"end it with `pixelbots run cancel 12`","data":\#(data)}"#
     return try Wire.decode(RpcError.self, from: Data(json.utf8)).whyItStays(it)
 }
 
@@ -119,7 +119,7 @@ private func deletion(
     #expect(its.title == "Delete reviewer?" && its.goes == .bot("reviewer"))
     #expect(
         its.words
-            == "This can't be undone. Its 12 memories go, and Forge's older backups of this factory with them; "
+            == "This can't be undone. Its 12 memories go, and Pixelbots’ older backups of this factory with them; "
             + "a new one is made without them. Its folder, bots/reviewer, goes; what was committed of it stays in "
             + "Git. Changes in it that aren't committed are lost.\n"
             + "Its 3 open cards stay, with no bot on them. The projects forge, web and birddog go on without it. "
@@ -131,7 +131,7 @@ private func deletion(
         deletion(of: "a\u{202E}b", committed: false).words
             == "This can't be undone. Its folder, bots/a⟨U+202E⟩b, goes.\nWhat it said and did stays.")
     let one = deletion(memories: 1, backups: true, cards: 1, projects: ["shop"]).words
-    #expect(one.contains(" Its memory goes, and Forge's older backups of this factory with it; "))
+    #expect(one.contains(" Its memory goes, and Pixelbots’ older backups of this factory with it; "))
     #expect(
         one.contains("\nIts open card stays, with no bot on it. The project shop goes on without it. "))
     #expect(deletion(backups: true).words.contains(" What's left of its memories goes, and "))

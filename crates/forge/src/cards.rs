@@ -164,7 +164,7 @@ pub enum Mark {
 
 /// Where it goes on `card`, whose text counts as written `by` this one, if
 /// that's known. A text a bot wrote any of stays that bot's, so no run wrote
-/// one of yours or Forge's.
+/// one of yours or Pixelbots’.
 pub fn mark(card: &CardInfo, by: Option<&Actor>) -> Mark {
     if !has_text(card) {
         return Mark::Card;
@@ -231,7 +231,7 @@ pub fn numbers(text: &str) -> Result<Vec<u64>, String> {
 }
 
 /// Whether an entry of a card's activity says anything by itself: how far
-/// its work is on its way in, the card and what Forge writes on it say.
+/// its work is on its way in, the card and what Pixelbots writes on it say.
 pub fn says_something(e: &EventRecord) -> bool {
     e.kind != "card.arrival"
 }
@@ -300,7 +300,7 @@ fn branch(e: &EventRecord) -> &str {
 }
 
 /// What an entry of a card's activity says it wrote over, as it was: the
-/// title, then the description, each by its name. Forge keeps it when a bot
+/// title, then the description, each by its name. Pixelbots keeps it when a bot
 /// changes them, so nothing you wrote is lost.
 pub fn replaced(e: &EventRecord) -> Vec<(&'static str, String)> {
     let was = |field: &'static str| {

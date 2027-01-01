@@ -295,7 +295,7 @@ impl Look {
     ) -> Result<Result<Started, String>, StoreError> {
         if routines::paused_at(tx.conn())?.is_some() {
             return Ok(Err("every routine is paused. Let them start again with \
-                           `forge routine resume-all`."
+                           `pixelbots routine resume-all`."
                 .into()));
         }
         if matches!(routine.trigger, routine::Trigger::Backlog { .. }) {
@@ -570,7 +570,7 @@ impl Look {
         routines::switch(tx, name, Switch::Tripped)?;
         let text = format!(
             "the routine `{name}` failed {BREAKER} times in a row, last in run #{}, so it \
-             switched itself off. Switch it on again with `forge routine on {name}`.",
+             switched itself off. Switch it on again with `pixelbots routine on {name}`.",
             run.number
         );
         let id = self.ids.new_uuid().to_string();

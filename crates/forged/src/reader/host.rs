@@ -1,4 +1,4 @@
-//! `forged reader`: what Chrome starts for Forge's extension (native
+//! `forged reader`: what Chrome starts for Pixelbots's extension (native
 //! messaging) and what joins it to forged's socket.
 //!
 //! Chrome sends a message on stdin and reads the answer on stdout, each as
@@ -54,7 +54,7 @@ fn hear(from: &mut impl Read) -> anyhow::Result<Option<ReaderNextParams>> {
     let mut message = Vec::new();
     from.take(length.into()).read_to_end(&mut message)?;
     let asked = serde_json::from_slice(&message).context(
-        "the Forge extension is another version than Forge; run `forge chrome-extension \
+        "the Pixelbots extension is another version than Pixelbots; run `pixelbots chrome-extension \
              install` and reload the extension in Chrome",
     )?;
     Ok(Some(asked))
@@ -77,7 +77,7 @@ struct Forged {
 impl Forged {
     fn connect(socket: &Path) -> anyhow::Result<Self> {
         let write = unshared(|| UnixStream::connect(socket))
-            .context("Forge isn't running; start `forge`")?;
+            .context("Pixelbots isn't running; run `pixelbots daemon start`")?;
         let mut forged = Self {
             read: BufReader::new(write.try_clone()?),
             write,
@@ -97,13 +97,13 @@ impl Forged {
         let line = encode(&Request::new(self.asked, name, params));
         self.write.write_all(line.as_bytes())?;
         let mut line = String::new();
-        anyhow::ensure!(self.read.read_line(&mut line)? > 0, "Forge stopped");
+        anyhow::ensure!(self.read.read_line(&mut line)? > 0, "Pixelbots stopped");
         match decode(&line).map_err(refused)? {
             Incoming::Response(reply) => match reply.error {
                 Some(e) => Err(refused(e)),
                 None => Ok(reply.result.unwrap_or_default()),
             },
-            _ => anyhow::bail!("Forge answered with something else"),
+            _ => anyhow::bail!("Pixelbots answered with something else"),
         }
     }
 }

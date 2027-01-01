@@ -56,7 +56,7 @@ public final class ServerDoor: Identifiable {
             if let page = reply.signIn {
                 guard mine == turn else { return }
                 guard let page = Self.page(page) else {
-                    stage = .failed("Its sign-in page isn't one Forge opens: it has to begin with https://.")
+                    stage = .failed("Its sign-in page isn't one Pixelbots opens: it has to begin with https://.")
                     return
                 }
                 stage = .signIn(page)

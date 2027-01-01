@@ -744,7 +744,7 @@ struct CommandIn<'a> {
     hidden: &'a Redactor,
     store: &'a Store,
     factory: &'a Slug,
-    /// The ones you listed in the Forge extension; none while it isn't there.
+    /// The ones you listed in the Pixelbots extension; none while it isn't there.
     sites: &'a Sites,
 }
 

@@ -1,6 +1,6 @@
 // forge browser snapshot: the page's text in reading order, with every
 // element a bot can act on named by a ref (`@e3`) that `click` and `fill`
-// take. It runs in Forge's own isolated world, so the page's scripts can't
+// take. It runs in Pixelbots's own isolated world, so the page's scripts can't
 // see or change the refs; they last until the page is left.
 //
 // What fields hold is said as `forgeShows` has it: 'all' in the run's own

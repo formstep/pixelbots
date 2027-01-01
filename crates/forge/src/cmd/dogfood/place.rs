@@ -36,10 +36,10 @@ pub struct Place {
 }
 
 impl Place {
-    /// The place for the clone of Forge that `here` is in, from any folder
+    /// The place for the clone of Pixelbots that `here` is in, from any folder
     /// and any worktree of it.
     pub fn of(here: &Path) -> anyhow::Result<Self> {
-        const NOT_HERE: &str = "`forge dogfood` works only inside the Forge repository; \
+        const NOT_HERE: &str = "`pixelbots dogfood` works only inside the Pixelbots repository; \
                                 go to your clone of it and try again";
         let mut asked = Command::new("git");
         asked
@@ -86,8 +86,8 @@ impl Place {
         self.bin().join("forge").is_file() && self.home().join("factories").join(FACTORY).is_dir()
     }
 
-    /// `program`, told to use this place's Forge and never yours. Its bots
-    /// run in Claude Code, also when this terminal is set up for trying Forge
+    /// `program`, told to use this place's Pixelbots and never yours. Its bots
+    /// run in Claude Code, also when this terminal is set up for trying Pixelbots
     /// with the fake one, which would answer on their real cards.
     fn command(&self, program: impl AsRef<std::ffi::OsStr>) -> Command {
         let mut command = Command::new(program);
@@ -100,7 +100,7 @@ impl Place {
         command
     }
 
-    /// Its forge, to give a command.
+    /// Its pixelbots, to give a command.
     pub fn forge(&self) -> Command {
         self.command(self.bin().join("forge"))
     }
@@ -110,13 +110,13 @@ impl Place {
         let socket = self.home().join(forge_proto::paths::SOCKET_FILE);
         if socket.as_os_str().len() > SOCKET_FITS {
             bail!(
-                "{} is too long a path for forged's socket; clone Forge into a folder nearer \
+                "{} is too long a path for forged's socket; clone Pixelbots into a folder nearer \
                  the top",
                 socket.display()
             );
         }
         println!(
-            "making the Forge that develops this repository, in {}",
+            "making the Pixelbots that develops this repository, in {}",
             self.folder().display()
         );
         self.check_out()?;
@@ -259,7 +259,7 @@ mod tests {
         done(git.args(words).stdout(Stdio::null()).stderr(Stdio::null())).expect("git");
     }
 
-    /// A clone with what Forge's has, in a folder of its own.
+    /// A clone with what Pixelbots’ has, in a folder of its own.
     fn clone_of(files: &[&str]) -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().expect("a folder");
         let clone = dir.path().canonicalize().expect("real").join("forge");
@@ -292,14 +292,14 @@ mod tests {
             // All of it: what git said about it helps nobody.
             let why = format!("{:#}", Place::of(here).err().expect("refused"));
             assert!(
-                why.starts_with("`forge dogfood` works only inside"),
+                why.starts_with("`pixelbots dogfood` works only inside"),
                 "{why}"
             );
             assert!(why.ends_with("try again"), "{why}");
         }
     }
 
-    /// Whatever your own terminal says: your Forge's data and login item
+    /// Whatever your own terminal says: your Pixelbots’ data and login item
     /// are never what a command here reaches.
     #[test]
     fn every_program_is_told_to_leave_your_forge_alone() {

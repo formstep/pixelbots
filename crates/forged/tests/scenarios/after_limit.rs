@@ -191,7 +191,10 @@ async fn switched_off_a_run_asks_you_once_the_limit_resets() {
     let notice = noticed(&mut d).await;
     assert_eq!(notice.title, "Claude's limit has reset");
     assert_eq!(notice.subtitle, "test-factory");
-    assert_eq!(notice.body, "May developer go on? Open Forge to answer.");
+    assert_eq!(
+        notice.body,
+        "May developer go on? Open Pixelbots to answer."
+    );
     drop((client, notes));
 
     d.restart().await;
@@ -250,7 +253,7 @@ async fn switched_on_again_what_asks_goes_on_one_place_after_another() {
         .await;
     }
     let notice = noticed(&mut d).await;
-    assert_eq!(notice.body, "May 3 runs go on? Open Forge to answer.");
+    assert_eq!(notice.body, "May 3 runs go on? Open Pixelbots to answer.");
     d.fake.push(["One.", "Two.", "Three."].map(FakeTurn::text));
     switch(&client, true).await;
     let mut going = 0;
@@ -282,7 +285,7 @@ async fn a_run_you_stopped_as_it_waited_never_goes_on() {
     event(&mut notes, "run.waiting", "run:2").await;
     assert_eq!(stands(&client, 2).await, ASKS);
     let notice = noticed(&mut d).await;
-    let one = "May developer go on? Open Forge to answer.";
+    let one = "May developer go on? Open Pixelbots to answer.";
     assert_eq!(notice.body, one, "the stopped one isn't counted");
     cancel(&client, 2).await;
     switch(&client, true).await;

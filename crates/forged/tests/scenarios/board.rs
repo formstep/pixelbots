@@ -396,7 +396,7 @@ async fn each_listed_board_opens() {
         refusal(&client, method::BOARD_SHOW, gone).await,
         (
             code::NOT_FOUND,
-            "there's no project `gone`; `forge project list` shows which there are".into()
+            "there's no project `gone`; `pixelbots project list` shows which there are".into()
         )
     );
 }

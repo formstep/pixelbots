@@ -18,8 +18,8 @@ enum Camera {
     var words: String {
         switch self {
         case .asking, .starting, .on: "Point the camera at the code on your Mac."
-        case .failed, .retrying, .missing: "Forge can't use the camera."
-        case .refused: "Forge may not use the camera. Paste the code, or allow the camera in Settings."
+        case .failed, .retrying, .missing: "Pixelbots can't use the camera."
+        case .refused: "Pixelbots may not use the camera. Paste the code, or allow the camera in Settings."
         }
     }
 

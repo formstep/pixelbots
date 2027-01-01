@@ -27,10 +27,10 @@ enum Engine {
                 let words = String(decoding: said.fileHandleForReading.availableData, as: UTF8.self)
                 let why = words.trimmingCharacters(in: .whitespacesAndNewlines)
                 done.resume(
-                    returning: process.terminationStatus == 0 ? nil : why.isEmpty ? "Forge didn't start." : why)
+                    returning: process.terminationStatus == 0 ? nil : why.isEmpty ? "Pixelbots didn't start." : why)
             }
             do { try process.run() } catch {
-                done.resume(returning: "Forge didn't start: \(error.localizedDescription)")
+                done.resume(returning: "Pixelbots didn't start: \(error.localizedDescription)")
             }
         }
     }

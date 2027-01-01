@@ -1,4 +1,4 @@
-//! A board's columns on one line, as `forge project change --columns` takes
+//! A board's columns on one line, as `pixelbots project change --columns` takes
 //! them (spec §4.4): `Found=backlog,Draft it=ready,Declined=done:closed`.
 //!
 //! Each is its name, what it acts as, and its id where its name gives

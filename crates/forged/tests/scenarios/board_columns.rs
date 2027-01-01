@@ -166,7 +166,7 @@ async fn a_column_the_board_doesnt_have_is_refused_with_those_it_has() {
     assert_eq!(board.cards, [before], "nothing was written");
 }
 
-/// As `forge card move 1 in-progress` has it.
+/// As `pixelbots card move 1 in-progress` has it.
 #[tokio::test(flavor = "multi_thread")]
 async fn you_may_type_in_progress_with_a_dash() {
     let (d, _dir) = Daemon::start_in_app([], |_| {}).await;

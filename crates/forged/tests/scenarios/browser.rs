@@ -1,5 +1,5 @@
-//! `forge browser` (spec §11, M3): a bot drives a headless Chrome of its
-//! run's own with `forge browser …` commands, which forged runs itself
+//! `pixelbots browser` (spec §11, M3): a bot drives a headless Chrome of its
+//! run's own with `pixelbots browser …` commands, which forged runs itself
 //! under the bot's rules, and sees the screenshots it takes by reading them.
 //! A page from anywhere but this Mac taints the run.
 
@@ -164,8 +164,8 @@ async fn gone(path: &Path) {
     eventually(&what, async || (!path.exists()).then_some(())).await;
 }
 
-/// M3: qa screenshots a page at two widths with `forge browser` and reads
-/// the shots, with `forge browser eval` asking first.
+/// M3: qa screenshots a page at two widths with `pixelbots browser` and reads
+/// the shots, with `pixelbots browser eval` asking first.
 #[tokio::test(flavor = "multi_thread")]
 async fn qa_screenshots_a_page_at_two_widths_and_reads_them_and_eval_asks_first() {
     let site = Site::start().await;
@@ -515,7 +515,7 @@ async fn a_runs_page_is_gone_after_a_restart_and_goto_opens_it_again() {
     crate::harness::event(&mut notes, "run.completed", "run:1").await;
     let results = last_results(&d);
     let no_page = "There's no page open in this run's browser (it starts empty, and again after \
-                   Forge restarts): open one with `forge browser goto <address>`.";
+                   Pixelbots restarts): open one with `pixelbots browser goto <address>`.";
     // The allowed eval ran in a browser started anew; the session, stopped
     // as it waited, learns its result from Forge's note.
     let note = crate::harness::resume_note(&d);
@@ -618,7 +618,7 @@ async fn a_screenshot_is_saved_from_the_folder_its_command_runs_in() {
     assert_eq!(yours, "yours");
 }
 
-/// Your edit of a `forge browser` line is checked as the bot's line is:
+/// Your edit of a `pixelbots browser` line is checked as the bot's line is:
 /// one that would also run something else is refused, and an edited `goto`
 /// is the browser's.
 #[tokio::test(flavor = "multi_thread")]
@@ -660,8 +660,8 @@ async fn an_edited_browser_line_is_checked_like_the_bots() {
     let results = last_results(&d);
     assert_eq!(
         results[0],
-        "You changed the command, and it can't run: Nothing was run: a bot runs Forge only as \
-         `forge browser …`, alone on its line, with no pipe or redirect."
+        "You changed the command, and it can't run: Nothing was run: a bot runs Pixelbots only as \
+         `pixelbots browser …`, alone on its line, with no pipe or redirect."
     );
     assert_eq!(
         results[1],

@@ -116,7 +116,7 @@ fn before_a_phone_was_ever_paired_there_is_no_switch() {
     let mut paired = open(&dir);
     for on in [false, true] {
         let refused = paired.take_signed_answers(on).unwrap_err();
-        let why = "No phone is paired. Pair one with forge phone pair.";
+        let why = "No phone is paired. Pair one with pixelbots phone pair.";
         assert_eq!(refused.to_string(), why);
     }
     assert!(paired.signed_answers());

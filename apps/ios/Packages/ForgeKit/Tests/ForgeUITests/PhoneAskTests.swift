@@ -172,7 +172,7 @@ import Testing
                     #"{"kind": "mention", "bot": "tester", "channel": "shop", "run": 1, "text": "@you #88 needs it."}"#
                 ),
                 (
-                    "bots/backend-developer/bot.toml changed outside Forge",
+                    "bots/backend-developer/bot.toml changed outside Pixelbots",
                     #"{"kind": "trust", "path": "bots/backend-developer/bot.toml", "change": "changed", "sha256": "x", "diff": \#(diff)}"#
                 ),
                 ("May lead read your code?", try #require(Asks.all["read_code"]?.first)),
@@ -438,7 +438,7 @@ import Testing
         let trust = #"{"kind": "trust", "path": "a", "change": "new", "sha256": "x"}"#
         let session = try await Demo(link: asking(ask(1, by: "forge", in: "", trust))).session
         let heard = try await page(1, session).heard()
-        let head = try #require(heard.first { $0.label == "a appeared outside Forge" })
+        let head = try #require(heard.first { $0.label == "a appeared outside Pixelbots" })
         #expect(head.role != "AXButton")
     }
 }

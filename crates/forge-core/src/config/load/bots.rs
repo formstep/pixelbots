@@ -172,7 +172,7 @@ fn check_secrets(rel: &str, perms: &PermissionsSection, issues: &mut Issues) {
                 Ok(r) if crate::browser::is_forge(&r.words) => issues.push(
                     rel,
                     format!(
-                        "permissions.secrets[{n}]: `{rule}` is Forge's own command, which is \
+                        "permissions.secrets[{n}]: `{rule}` is a Pixelbots command, which is \
                          given no secret"
                     ),
                 ),

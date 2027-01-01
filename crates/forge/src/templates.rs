@@ -15,12 +15,12 @@ use std::path::Path;
 pub enum Whose {
     Forge,
     /// A line of one of the template's files: shown after [`GUTTER`], as
-    /// no line of Forge's is.
+    /// no line of Pixelbots’ is.
     File,
 }
 
 /// What each line of a template's file is shown after, on every row it
-/// takes: so no line of a file can pass for one of Forge's, such as the
+/// takes: so no line of a file can pass for one of Pixelbots’, such as the
 /// command that installs what you saw.
 pub const GUTTER: &str = "│ ";
 
@@ -32,9 +32,9 @@ pub struct Line {
     pub text: String,
 }
 
-/// A line at `indent`. One of Forge's holds the template's words with one
+/// A line at `indent`. One of Pixelbots’ holds the template's words with one
 /// space between them, so no run of spaces in them can push what follows
-/// to a row of its own, as if Forge said it; a file's line is as it is.
+/// to a row of its own, as if Pixelbots said it; a file's line is as it is.
 fn line(indent: u16, whose: Whose, text: impl Into<String>) -> Line {
     let text = text.into();
     let text = match whose {
@@ -91,7 +91,7 @@ pub fn shown(p: &TemplatePreview) -> Vec<Line> {
         } else {
             format!(
                 "MCP server {server}: not in this factory's mcp/servers.toml; add it, then \
-                 connect it with `forge mcp connect`"
+                 connect it with `pixelbots mcp connect`"
             )
         };
         lines.push(line(0, Whose::Forge, text));
@@ -101,7 +101,7 @@ pub fn shown(p: &TemplatePreview) -> Vec<Line> {
         0,
         Whose::Forge,
         format!(
-            "Files, {} as the template has them (text from outside, not Forge's)",
+            "Files, {} as the template has them (text from outside, not Pixelbots’)",
             p.files.len()
         ),
     ));
@@ -332,7 +332,7 @@ pub fn updated(u: &TemplateUpdate) -> Vec<Line> {
     if !u.files.is_empty() {
         lines.push(line(0, Whose::Forge, ""));
         let said = format!(
-            "Files, {} changed (text from outside, not Forge's)",
+            "Files, {} changed (text from outside, not Pixelbots’)",
             u.files.len()
         );
         lines.push(line(0, Whose::Forge, said));

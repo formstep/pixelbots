@@ -193,7 +193,7 @@ fn check_forge_toml(f: &ForgeToml, issues: &mut Issues) {
         issues.push(
             "forge.toml",
             format!(
-                "schema_version {version} is older than this Forge reads; set it to {SCHEMA_VERSION}, and `forge factory validate` lists what else has to change"
+                "schema_version {version} is too old for Pixelbots; set it to {SCHEMA_VERSION}, and `pixelbots factory validate` lists what else has to change"
             ),
         );
     }
@@ -518,11 +518,15 @@ commands = [{ rule = "cargo test …", mode = "always" }]
             ),
             (
                 r#"secrets = [{ name = "K", commands = ["npm test", "forge browser goto …"] }]"#,
-                "permissions.secrets[0]: `forge browser goto …` is Forge's own command",
+                "permissions.secrets[0]: `forge browser goto …` is a Pixelbots command",
+            ),
+            (
+                r#"secrets = [{ name = "K", commands = ["pixelbots browser goto …"] }]"#,
+                "permissions.secrets[0]: `pixelbots browser goto …` is a Pixelbots command",
             ),
             (
                 r#"secrets = [{ name = "K", commands = ["/opt/bin/forged …"] }]"#,
-                "permissions.secrets[0]: `/opt/bin/forged …` is Forge's own command",
+                "permissions.secrets[0]: `/opt/bin/forged …` is a Pixelbots command",
             ),
             (
                 "env = [\"DATABASE_URL\"]\nsecrets = [{ name = \"DATABASE_URL\", commands = [\"npm test\"] }]",

@@ -101,7 +101,7 @@ impl Work {
 /// Another Chrome profile is the reader.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "another Chrome profile is the reader now; remove the Forge extension from the one that \
+    "another Chrome profile is the reader now; remove the Pixelbots extension from the one that \
      shouldn't be"
 )]
 pub struct Taken;
@@ -110,39 +110,41 @@ pub struct Taken;
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ReadError {
     #[error(
-        "the Forge extension isn't connected: Chrome must be open with the profile it's in \
-         (`forge chrome-extension status`; `forge chrome-extension install` sets it up)"
+        "the Pixelbots extension isn't connected: Chrome must be open with the profile it's in \
+         (`pixelbots chrome-extension status`; `pixelbots chrome-extension install` sets it up)"
     )]
     NotThere,
     #[error(
-        "`{0}` isn't a site the Forge extension may read; only the person using Forge adds one, in \
+        "`{0}` isn't a site the Pixelbots extension may read; only the person using Pixelbots adds one, in \
          the extension's settings in Chrome"
     )]
     NotAllowed(String),
     #[error(
-        "bots may read `{0}` but not click or type there; only the person using Forge switches \
-         that on, in the Forge extension's settings in Chrome"
+        "bots may read `{0}` but not click or type there; only the person using Pixelbots switches \
+         that on, in the Pixelbots extension's settings in Chrome"
     )]
     NotSwitchedOn(String),
     #[error(
-        "`{0}` isn't switched on in the Forge extension's settings; run it again to ask about it"
+        "`{0}` isn't switched on in the Pixelbots extension's settings; run it again to ask about it"
     )]
     SwitchedOff(String),
     #[error(
-        "the Forge extension in Chrome is an older one that can't do that: run `forge \
+        "the Pixelbots extension in Chrome is an older one that can't do that: run `pixelbots \
          chrome-extension install`, then reload it on chrome://extensions"
     )]
     TooOld,
-    #[error("there's no page open in Chrome; open one with `forge browser chrome goto <address>`")]
+    #[error(
+        "there's no page open in Chrome; open one with `pixelbots browser chrome goto <address>`"
+    )]
     NoTab,
     #[error("`{site}` turned Chrome away, so Forge leaves it alone for {} more min", minutes(.left))]
     Resting { site: String, left: Duration },
     /// Only its site is said: the address may carry a sign-in.
-    #[error("the page sent Chrome on to `{}`, which the Forge extension may not read", .0.host())]
+    #[error("the page sent Chrome on to `{}`, which the Pixelbots extension may not read", .0.host())]
     SentOn(PageUrl),
     /// It led on by itself, or a click did.
     #[error(
-        "that leads to `{0}`, where bots may read but not click or type; open it with `forge \
+        "that leads to `{0}`, where bots may read but not click or type; open it with `pixelbots \
          browser chrome goto`, which asks first"
     )]
     AsksFirst(String),

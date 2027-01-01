@@ -107,7 +107,7 @@ async fn show(client: &Client, factory: Option<String>, name: String) -> anyhow:
     Ok(())
 }
 
-/// One routine as `forge routine show` prints it: how it is here,
+/// One routine as `pixelbots routine show` prints it: how it is here,
 /// when it starts what, what holds it back, then what last happened to it.
 fn shown(a: &RoutineInfo, fires: &[RoutineFire], now_ms: i64) -> Vec<String> {
     let mut lines = vec![
@@ -183,7 +183,7 @@ mod tests {
         }
     }
 
-    /// Every word of a routine is forged's to give, most of them from
+    /// Every word of a routine is the background service's to give, most of them from
     /// its file: none reaches the terminal with an escape in it.
     #[test]
     fn a_routine_is_printed_without_escapes() {

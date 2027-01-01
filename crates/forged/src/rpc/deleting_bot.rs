@@ -205,15 +205,15 @@ fn in_words(bot: &Slug, why: &Stays) -> String {
              only one there, remove the policy, which would hold for every bot without"
         ),
         Stays::Works(InTheWay::Run { number, status }) => format!(
-            "its run #{number} ({status}) isn't over: let it end first, or end it with `forge run \
+            "its run #{number} ({status}) isn't over: let it end first, or end it with `pixelbots run \
              cancel {number}`"
         ),
         Stays::Works(InTheWay::WorkflowRun { number, status }) => format!(
             "workflow run #{number} ({status}) has a step for it: let it end first, or end it \
-             with `forge workflow cancel {number}`"
+             with `pixelbots workflow cancel {number}`"
         ),
         Stays::Works(InTheWay::Asks { id }) => format!(
-            "ask #{id} waits for your answer: give it first; `forge approval show {id}` shows it"
+            "ask #{id} waits for your answer: give it first; `pixelbots approval show {id}` shows it"
         ),
     }
 }

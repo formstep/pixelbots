@@ -1,4 +1,4 @@
-# Travis first: a simpler Forge
+# Travis first: a simpler Pixelbots
 
 Travis's own tab, and what waits at the end of his chat, are replaced by
 [sidebar-screens.md](sidebar-screens.md) (ADR 58, built with card #196).
@@ -26,7 +26,7 @@ so what's said of the beta comes from two help articles.
 | Several agents | Not mentioned | Not mentioned | Not mentioned |
 
 The beta is close to what we already accepted: one conversation for each project, the work in threads of
-its own, and only "done" and "needs you" coming back. Its threads are our cards. What Forge adds is the
+its own, and only "done" and "needs you" coming back. Its threads are our cards. What Pixelbots adds is the
 team (bots with a job and permissions of their own), the board, and one person over all projects: Travis.
 
 ## What to take from Claude
@@ -53,7 +53,7 @@ team (bots with a job and permissions of their own), the board, and one person o
 **Three places to write instead of four:** Travis, a project, a card. A bot's page shows the bot, and
 a message under it goes to Travis with the bot attached: "qa should always test with an empty file". To
 speak to qa itself, write `@qa` to Travis or in a project. In the dogfood you wrote 17 messages in bots'
-chats against 1,909 from bots and Forge.
+chats against 1,909 from bots and Pixelbots.
 
 **Travis sets up the work.** He asks what he needs to know, then proposes one plan: the project, its
 instructions, its bots, its first cards. One ask, one yes.
@@ -61,7 +61,7 @@ instructions, its bots, its first cards. One ask, one yes.
 **Travis sets up bots.** When a job has nobody, the plan has a new bot in it: its name, its job, its
 instructions, and what it may do.
 
-- A new bot may do what one of the bots Forge ships may do (reviewer reads only, developer changes code
+- A new bot may do what one of the bots Pixelbots ships may do (reviewer reads only, developer changes code
   and runs tests, and so on). The ask says it in plain words. For more than that you change the bot's
   permissions yourself.
 - The separate setup interview of each bot goes. Travis asks those questions before he proposes it.
@@ -75,7 +75,7 @@ want help with, and proposes the first bots. The form with bots to tick goes.
 What waits stands at the end of Travis's chat
 ([ADR 53](../../forge/knowledge/adr/0053-what-waits-stands-in-the-leads-chat.md)): the first item open, the
 rest one line each, gone once answered. The Waiting screen and its row go. `◆ 3 waiting` in the header opens
-Travis. Each item is written by Forge, names the bot that asks and shows exactly what it asks for. Travis
+Travis. Each item is written by Pixelbots, names the bot that asks and shows exactly what it asks for. Travis
 answers questions about it, and never retells it.
 
 ## What bots share between projects
@@ -127,8 +127,8 @@ A bot that proposes bots is code that limits bots. Each refusal gets a test, and
 | Part | Refused |
 |---|---|
 | **A new bot, or new instructions for one** (a new kind of ask, behind a rule in `bot.toml` that only the lead has) | From any run but one your own typed message started. From a run that read something from outside. An answer that's kept: you say yes each time |
-| **What it may do** | Anything but what a bot that Forge ships may do. What the shipped lead may do, as that includes proposing bots. Any change to an existing bot's permissions, the lead's included |
-| **Its files** | The bot never writes them. Forge does, after your yes, from exactly the text you were shown. If the files changed meanwhile, you're asked again |
+| **What it may do** | Anything but what a bot that Pixelbots ships may do. What the shipped lead may do, as that includes proposing bots. Any change to an existing bot's permissions, the lead's included |
+| **Its files** | The bot never writes them. Pixelbots does, after your yes, from exactly the text you were shown. If the files changed meanwhile, you're asked again |
 | **Its name** | One that's taken, by a bot, a project or `all`. One this Mac still keeps rules for, from an earlier bot |
 | **From the iPhone** | "Answer this on the Mac" |
 

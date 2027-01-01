@@ -46,7 +46,7 @@ struct CardHead: View {
             switch card.assignee {
             case .bot(let bot): inALine(bot)
             case .you: "you"
-            case .forge: "Forge"
+            case .forge: "Pixelbots"
             case .other(let word): inALine(word)
             case nil: "no bot yet"
             }

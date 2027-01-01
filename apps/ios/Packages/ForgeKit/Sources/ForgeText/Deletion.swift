@@ -46,7 +46,7 @@ public enum Deletion: Hashable, Sendable {
         }
     }
 
-    /// The same as `forge project delete` and `forge bot delete` ask.
+    /// The same as `pixelbots project delete` and `pixelbots bot delete` ask.
     public var words: String {
         switch self {
         case .project(let what): what.words
@@ -54,7 +54,7 @@ public enum Deletion: Hashable, Sendable {
         case .refused(_, let why), .failed(let why): flowing(why)
         case .referenced(let bot, let references): references.words(of: bot)
         case .unknown(let it):
-            "Forge didn't answer, so \(inALine(it.name)) may be deleted or not. "
+            "Pixelbots didn't answer, so \(inALine(it.name)) may be deleted or not. "
                 + "If it's still in the list in a few minutes, try again."
         }
     }
@@ -62,7 +62,7 @@ public enum Deletion: Hashable, Sendable {
 
 extension ProjectDeletion {
     fileprivate var words: String {
-        "This can't be undone. \(counted), its chat and its memories go. So do Forge's older "
+        "This can't be undone. \(counted), its chat and its memories go. So do Pixelbots’ older "
             + "backups of this factory, with all its projects; a new one is made without this project. "
             + "The folder on this Mac, its branches and the bots stay."
     }
@@ -92,7 +92,7 @@ extension BotDeletion {
             case 1: ("Its memory goes", "it")
             default: ("Its \(memories) memories go", "them")
             }
-        return "\(go), and Forge's older backups of this factory with \(them); "
+        return "\(go), and Pixelbots’ older backups of this factory with \(them); "
             + "a new one is made without \(them)."
     }
 

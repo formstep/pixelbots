@@ -22,7 +22,7 @@ struct Lines {
 }
 
 impl Lines {
-    /// One of Forge's.
+    /// One of Pixelbots’.
     fn say(&mut self, line: &str) {
         self.hang(line, SET_IN);
     }
@@ -42,7 +42,7 @@ impl Lines {
         }
     }
 
-    /// Words that aren't yours and may not be Forge's, with the edge before
+    /// Words that aren't yours and may not be Pixelbots’, with the edge before
     /// each line the terminal shows.
     fn edged(&mut self, text: &str, indent: usize) {
         let edge = format!("{}│ ", " ".repeat(indent));
@@ -131,7 +131,7 @@ fn asks_for(out: &mut Lines, d: &CardDetail) {
 }
 
 /// What was said on the card. A message of several lines stands under its
-/// author's name; Forge's may quote a bot or a program, so only yours has
+/// author's name; Pixelbots’ may quote a bot or a program, so only yours has
 /// no edge.
 fn comments(out: &mut Lines, written: &[MessageInfo]) {
     if written.is_empty() {

@@ -18,7 +18,7 @@ pub enum BotCommand {
     },
     /// Delete a bot for good: its folder in the factory's repository and its
     /// memories. What it said and did stays, and its open cards, with no bot
-    /// on them. Forge commits nothing. You're asked first.
+    /// on them. Pixelbots commits nothing. You're asked first.
     Delete {
         /// Its id, e.g. `reviewer`.
         bot: String,
@@ -94,7 +94,7 @@ fn question(goes: &BotDeletion) -> String {
             n => (format!("Its {n} memories go"), "them"),
         };
         said.push(format!(
-            "{goes}, and Forge's older backups of this factory with {with}; a new one is made \
+            "{goes}, and Pixelbots’ older backups of this factory with {with}; a new one is made \
              without {with}."
         ));
     }
@@ -248,7 +248,7 @@ mod tests {
     fn the_question_says_what_goes_and_what_goes_on_without_it() {
         assert_eq!(
             question(&reviewer()),
-            "This can't be undone. Its 12 memories go, and Forge's older backups of this factory \
+            "This can't be undone. Its 12 memories go, and Pixelbots’ older backups of this factory \
              with them; a new one is made without them. Its folder, bots/reviewer, goes; what was \
              committed of it stays in Git's history, and changes in it that aren't committed are \
              lost. Its 3 open cards stay, with no bot on them. The projects forge, web and birddog \
@@ -276,7 +276,7 @@ mod tests {
         };
         assert_eq!(
             question(&one),
-            "This can't be undone. Its memory goes, and Forge's older backups of this factory \
+            "This can't be undone. Its memory goes, and Pixelbots’ older backups of this factory \
              with it; a new one is made without it. Its folder, bots/reviewer, goes; what was \
              committed of it stays in Git's history. Its open card stays, with no bot on it. The \
              project web goes on without it. What it said and did stays.\nDelete reviewer?"

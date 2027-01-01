@@ -109,7 +109,7 @@ pub struct Folder {
 /// Why a folder's link can't be changed as asked.
 #[derive(Debug, thiserror::Error)]
 pub enum LinkError {
-    #[error("no folder `{0}` is linked on this Mac; `forge folder list` shows which are")]
+    #[error("no folder `{0}` is linked on this Mac; `pixelbots folder list` shows which are")]
     NotLinked(Slug),
     /// Or one commit there would be an event of each.
     #[error("{} is linked already, as `{name}`; name that one", .path.display())]
@@ -476,7 +476,7 @@ mod tests {
         let refused = local.unlink(&slug("docs")).unwrap_err();
         assert_eq!(
             refused.to_string(),
-            "no folder `docs` is linked on this Mac; `forge folder list` shows which are"
+            "no folder `docs` is linked on this Mac; `pixelbots folder list` shows which are"
         );
 
         let gone = local.unlink(&slug("web")).unwrap();

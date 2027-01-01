@@ -144,7 +144,7 @@ async fn a_site_you_didnt_list_isnt_opened_and_one_a_step_ends_on_isnt_told() {
     let away = step(&reader, "r1", &click()).await.unwrap_err();
     assert_eq!(
         away.to_string(),
-        "the page sent Chrome on to `bank.test`, which the Forge extension may not read",
+        "the page sent Chrome on to `bank.test`, which the Pixelbots extension may not read",
         "its address may carry a sign-in"
     );
     assert_eq!(

@@ -12,7 +12,7 @@ use forge_testkit::guide::{self, Block};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// The factory `forge factory init --bots all` makes, as files.
+/// The factory `pixelbots factory init --bots all` makes, as files.
 fn starter_factory(root: &Path) {
     forge_testkit::write(
         root,
@@ -39,6 +39,13 @@ fn named(block: &Block) -> &str {
             "{}: a toml example starts with the file it is, like `# routines/review.toml`",
             block.at()
         );
+    };
+    // Public documentation refers to the top-level settings by its role.
+    // Keep checking the actual on-disk path with the same guard and loader.
+    let path = if path == "Factory settings" {
+        "forge.toml"
+    } else {
+        path
     };
     assert!(
         is_guarded(path) && Path::new(path).extension().is_some_and(|e| e == "toml"),

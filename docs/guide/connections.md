@@ -22,7 +22,7 @@ folder that's linked somewhere else, yes makes nothing and says why.
 The lead can also propose another set of bots for a project that's there, or other instructions. You
 see both as they were and as they'd be.
 
-This takes a line in `bots/lead/bot.toml`, under `[permissions]`: `projects = "ask"`. The lead Forge
+This takes a line in `bots/lead/bot.toml`, under `[permissions]`: `projects = "ask"`. The lead Pixelbots
 suggests has it. There's no `always`: you say yes to each project.
 
 If nobody you have can do a part of it, the proposal may bring a new bot. It comes first in the ask,
@@ -31,9 +31,9 @@ and the same yes makes it: see [Let the lead add one](bots.md#let-the-lead-add-o
 **Or make one yourself,** from a shell:
 
 ```sh
-forge project new csv-export --about "Orders as a CSV file" --bots backend-developer,tester --folder shop
-forge project change csv-export --about "Orders and returns as CSV files"
-forge project list
+pixelbots project new csv-export --about "Orders as a CSV file" --bots backend-developer,tester --folder shop
+pixelbots project change csv-export --about "Orders and returns as CSV files"
+pixelbots project list
 ```
 
 `change` takes the same options as `new`, and leaves what you don't name as it was. Both take
@@ -42,14 +42,14 @@ forge project list
 **To delete one:**
 
 ```sh
-forge project delete csv-export
+pixelbots project delete csv-export
 ```
 
 It says how many cards and files go and asks first. **Nothing brings them back**: the board, the chat, the
-files and what the bots remembered of that project are erased, and Forge's older copies of its database
+files and what the bots remembered of that project are erased, and Pixelbots’ older copies of its database
 with them, so [going back to an older day or build](installing.md#go-back) isn't possible from those. Your
 folder, its branches and the bots stay. While something still works or asks there, while a card has
-work that can't be committed, or for the main project, Forge says why it won't. No bot can delete a project, and nor can a phone.
+work that can't be committed, or for the main project, Pixelbots says why it won't. No bot can delete a project, and nor can a phone.
 
 **The main project** is made with the factory, and named after the folder with your code. What you
 ask in the factory's chat, or on a bot's page, is for the main project; work for a card is for the
@@ -65,9 +65,9 @@ Where a folder is belongs to your Mac alone, so each teammate links their own un
 Link it first, then name it for a project:
 
 ```sh
-forge folder link shop ~/code/shop
-forge project change csv-export --folder shop
-forge folder list
+pixelbots folder link shop ~/code/shop
+pixelbots project change csv-export --folder shop
+pixelbots folder list
 ```
 
 Linking `shop` again with another path says that it has moved. Don't link the factory's folder:
@@ -77,7 +77,7 @@ Work on a card happens in [a copy of its own](board-and-routines.md#where-a-card
 include files that Git ignores, name the ones the bot needs with `--bring`.
 
 ```sh
-forge folder change shop --bring node_modules,.env
+pixelbots folder change shop --bring node_modules,.env
 ```
 
 Keep copies on for automatic backlog picks. With copies off, cards you start manually can
@@ -85,22 +85,22 @@ work in your checkout at the same time. They share files and staged changes. Fin
 before starting another. Cards that already have a copy keep using it.
 
 ```sh
-forge folder change shop --copies off
+pixelbots folder change shop --copies off
 ```
 
 Before a finished card's work [comes into your branch](board-and-routines.md#your-yes-brings-the-work-in),
-Forge can test it. Name each command that has to pass, in one line, as it takes the place of the ones
+Pixelbots can test it. Name each command that has to pass, in one line, as it takes the place of the ones
 before:
 
 ```sh
-forge folder change shop --check "cargo test" --check "cargo clippy"
+pixelbots folder change shop --check "cargo test" --check "cargo clippy"
 ```
 
 Only you can set these. `--bring none` brings nothing again, `--check none` tests nothing, and
 `--copies on` switches copies back on.
 
-`forge folder unlink shop` makes Forge forget the folder and its connection to GitHub. What's in
-it stays. Forge refuses while a project works in it: give each of those another folder first, or
+`pixelbots folder unlink shop` makes Pixelbots forget the folder and its connection to GitHub. What's in
+it stays. Pixelbots refuses while a project works in it: give each of those another folder first, or
 none (`--folder none`). A project can't get another folder while one of its runs or workflow runs
 hasn't ended.
 
@@ -113,12 +113,12 @@ Connect a folder to its repository on GitHub with a token that can read it. The 
 hidden and kept on this Mac, one for the factory:
 
 ```sh
-forge github connect acme/shop --folder shop
-forge github disconnect
+pixelbots github connect acme/shop --folder shop
+pixelbots github disconnect
 ```
 
-Without `acme/shop`, Forge takes the repository the checkout's `origin` names; without `--folder`,
-the main project's folder. `disconnect` forgets the token and every folder's repository. Forge
+Without `acme/shop`, Pixelbots takes the repository the checkout's `origin` names; without `--folder`,
+the main project's folder. `disconnect` forgets the token and every folder's repository. Pixelbots
 looks at the repository about once a minute, so routines on `pull_request` start (see
 [board-and-routines.md](board-and-routines.md)). Opening and merging pull requests isn't
 built yet: workflows stop before it.
@@ -147,24 +147,24 @@ that keeps state between calls can have one instance per run: `instances = "per-
 
 A program named without its folder, as `github-mcp-server` is here, is looked up on the PATH of
 your login shell ([your PATH](installing.md#optional-terminal-tools)). If it's in none of its folders,
-`forge mcp test` says which those are; name the program with its folder, or add the folder to PATH
-in `~/.zprofile` and run `forge doctor`. What the server starts in its turn is found on the same
+`pixelbots mcp test` says which those are; name the program with its folder, or add the folder to PATH
+in `~/.zprofile` and run `pixelbots doctor`. What the server starts in its turn is found on the same
 PATH.
 
 ```sh
-forge mcp connect github
-forge mcp test github
-forge mcp tools linear
+pixelbots mcp connect github
+pixelbots mcp test github
+pixelbots mcp tools linear
 ```
 
 Before a bot sees a server's tools, they wait in Waiting for you, each in the server's own
 words; a tool that changes what it says asks again. A bot uses them as its `mcp` rules say, as
-in the `bot.toml` below. If Forge can't list the tools of a server you OK'd, it tells you in
-the main project's chat, and `forge mcp test` says why; once that works, it asks you about them.
+in the `bot.toml` below. If Pixelbots can't list the tools of a server you OK'd, it tells you in
+the main project's chat, and `pixelbots mcp test` says why; once that works, it asks you about them.
 
 ## Secrets
 
-A bot never sees a secret. You grant it by name to some of a bot's commands, and Forge puts the
+A bot never sees a secret. You grant it by name to some of a bot's commands, and Pixelbots puts the
 value in those commands' environment only, after their rules allow them:
 
 ```toml
@@ -190,10 +190,10 @@ mcp = [
 Each person sets the values on their own Mac, in the Keychain:
 
 ```sh
-forge secret set STRIPE_TEST_KEY
-op read op://dev/stripe/test-key | forge secret set STRIPE_TEST_KEY
-forge secret list
-forge secret delete STRIPE_TEST_KEY
+pixelbots secret set STRIPE_TEST_KEY
+op read op://dev/stripe/test-key | pixelbots secret set STRIPE_TEST_KEY
+pixelbots secret list
+pixelbots secret delete STRIPE_TEST_KEY
 ```
 
 A value is typed hidden and never shown again; Settings in the Mac app has the same controls. If a secret
@@ -202,29 +202,29 @@ like a secret value in what bots and you see becomes `[redacted]`.
 
 ## The browser
 
-Bots check web pages with `forge browser`, which they run like any command:
+Bots check web pages with `pixelbots browser`, which they run like any command:
 
 ```text
-forge browser goto http://localhost:3000
-forge browser snapshot
-forge browser click @e3
-forge browser screenshot shots/home.png
+pixelbots browser goto http://localhost:3000
+pixelbots browser snapshot
+pixelbots browser click @e3
+pixelbots browser screenshot shots/home.png
 ```
 
 Each run gets its own headless Chrome with an empty profile, closed when the run ends. Install
-Google Chrome first; `forge doctor` says whether Forge finds it. A page from outside your Mac
+Google Chrome first; `pixelbots doctor` says whether Pixelbots finds it. A page from outside your Mac
 marks the run: from then on it reaches only your Mac, and every ask it raises is answered once
 or denied.
 
 ### Sites that need a sign-in
 
-Some sites show an empty browser nothing. The Forge extension, a Chrome extension of Forge's own,
+Some sites show an empty browser nothing. The Pixelbots extension, a Chrome extension of Pixelbots’ own,
 reads their pages for bots in a Chrome profile you set up for that. It opens a page, reads its words
 and closes it. It reads only the sites you list in it, and clicks and types only on the ones among
 them where you switch that on.
 
 ```sh
-forge chrome-extension install
+pixelbots chrome-extension install
 ```
 
 This writes the extension and says how to load it. Make a new Chrome profile for it, and sign in
@@ -234,15 +234,15 @@ one for your own browsing: a download that starts there while a bot's page is re
 minute after, is cancelled.
 
 ```sh
-forge chrome-extension status
-forge chrome-extension read https://example.com/
+pixelbots chrome-extension status
+pixelbots chrome-extension read https://example.com/
 ```
 
-Bots use `forge browser read <address> …`, up to ten `https` addresses at once. It asks you each
+Bots use `pixelbots browser read <address> …`, up to ten `https` addresses at once. It asks you each
 time, unless a rule in the bot's `commands` allows it:
-`{ rule = "forge browser read …", mode = "always" }`.
+`{ rule = "pixelbots browser read …", mode = "always" }`.
 
-A page read this way marks the run too, so its next `read` asks you. Forge opens one page at a
+A page read this way marks the run too, so its next `read` asks you. Pixelbots opens one page at a
 time and waits eight seconds between two of a site. When a site turns it away, it leaves that site
 alone for half an hour. Whether a site allows programs to read it is for you to check: the account
 in that profile is the one at risk.
@@ -255,13 +255,13 @@ its window, which stays where it is. Don't minimize that window. To have it coun
 other windows cover it, give the bots a Chrome of their own, started like this:
 
 ```sh
-open -na "Google Chrome" --args --user-data-dir="$HOME/Library/Application Support/Forge Reader Chrome" --disable-backgrounding-occluded-windows
+open -na "Google Chrome" --args --user-data-dir="$HOME/Library/Application Support/Pixelbots Reader Chrome" --disable-backgrounding-occluded-windows
 ```
 
 Set the extension up for that Chrome by naming its folder:
 
 ```sh
-forge chrome-extension install --chrome-data "$HOME/Library/Application Support/Forge Reader Chrome"
+pixelbots chrome-extension install --chrome-data "$HOME/Library/Application Support/Pixelbots Reader Chrome"
 ```
 
 #### Let bots click and type on a site
@@ -276,12 +276,12 @@ something. Switch it on only where that account has nothing to lose, and stay si
 can. The bot's own rules still come first: without one that allows it, it asks you, and `never`
 refuses.
 
-Bots use `forge browser chrome <command>`, with the commands of their own browser: `goto`,
+Bots use `pixelbots browser chrome <command>`, with the commands of their own browser: `goto`,
 `snapshot`, `click`, `fill`, `press` and `close`. To allow them all, add this to the bot's
-`commands`: `{ rule = "forge browser chrome …", mode = "always" }`. The tab they use is closed with
+`commands`: `{ rule = "pixelbots browser chrome …", mode = "always" }`. The tab they use is closed with
 the run, or ten minutes after its last step.
 
-Whatever you switch on, the Forge extension:
+Whatever you switch on, the Pixelbots extension:
 
 - never fills in a password, a one-time code or a payment card, and picks no file. It knows such a
   field by its type or its name, so it can miss one that a site names oddly.
@@ -293,8 +293,8 @@ Whatever you switch on, the Forge extension:
 Try it yourself, a line for each step:
 
 ```sh
-forge chrome-extension steer
+pixelbots chrome-extension steer
 ```
 
-After an update of Forge, run `forge chrome-extension install` again and click the extension's
+After an update of Pixelbots, run `pixelbots chrome-extension install` again and click the extension's
 reload button on `chrome://extensions`. An older extension goes on reading, but can't click or type.

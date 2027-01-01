@@ -98,7 +98,7 @@ fn already(id: u64) -> String {
 /// Why `approval.resolve` does nothing with the question `id`.
 pub(super) fn isnt_resolved(id: u64) -> Failure {
     Failure::invalid(format!(
-        "approval {id} is a question; answer it with forge approval answer {id}"
+        "approval {id} is a question; answer it with pixelbots approval answer {id}"
     ))
 }
 

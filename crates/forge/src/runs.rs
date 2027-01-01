@@ -57,7 +57,7 @@ fn by_number(runs: &[RunSummary], which: impl Fn(&RunSummary) -> bool) -> Vec<&R
 /// What a run that your Claude limit stopped asks once it has reset.
 pub const MAY_GO_ON: &str = "Claude's limit has reset: may it go on?";
 
-/// A run that waits on you among the asks `forge approval list` prints,
+/// A run that waits on you among the asks `pixelbots approval list` prints,
 /// with the commands that answer it. The asks' id column stays blank: a
 /// run's number there would read as an approval's.
 pub fn waiting_line(r: &RunSummary) -> String {
@@ -67,16 +67,16 @@ pub fn waiting_line(r: &RunSummary) -> String {
     if r.standing == Standing::NotStarting {
         return format!(
             "      not started  {who}: Claude Code says nothing; is macOS asking you about it? \
-             · forge run cancel {n}"
+             · pixelbots run cancel {n}"
         );
     }
     if r.standing == Standing::CanGoOn {
         return format!(
-            "      limit        {who}: {MAY_GO_ON} forge run resume {n} · forge run cancel {n}"
+            "      limit        {who}: {MAY_GO_ON} pixelbots run resume {n} · pixelbots run cancel {n}"
         );
     }
     format!(
-        "      {}  {who}: forge run resume {n} · forge run discard {n}",
+        "      {}  {who}: pixelbots run resume {n} · pixelbots run discard {n}",
         r.status
     )
 }
@@ -119,13 +119,16 @@ pub fn shown(d: &RunDetail) -> Vec<String> {
             _ => ("steps", "these were"),
         };
         lines.push(format!(
-            "  ! outcome unknown for {steps} {}: Forge stopped while {these_were} running; \
+            "  ! outcome unknown for {steps} {}: Pixelbots stopped while {these_were} running; \
              check the state before retrying",
             unknown.join(", ")
         ));
     }
     if d.run.status == RunStatus::Interrupted {
-        lines.push(format!("  resume with `forge run resume {}`", d.run.number));
+        lines.push(format!(
+            "  resume with `pixelbots run resume {}`",
+            d.run.number
+        ));
     }
     lines
 }
@@ -197,17 +200,17 @@ mod tests {
         assert_eq!(
             one[one.len() - 2..],
             [
-                "  ! outcome unknown for step 2: Forge stopped while this was running; \
+                "  ! outcome unknown for step 2: Pixelbots stopped while this was running; \
                  check the state before retrying"
                     .to_string(),
-                "  resume with `forge run resume 4`".to_string(),
+                "  resume with `pixelbots run resume 4`".to_string(),
             ],
             "{one:#?}"
         );
         let many = shown(&detail(&[Unknown, Finished, Unknown]));
         assert!(
             many.iter().any(|l| l
-                == "  ! outcome unknown for steps 1, 3: Forge stopped while these were running; \
+                == "  ! outcome unknown for steps 1, 3: Pixelbots stopped while these were running; \
                     check the state before retrying"),
             "{many:#?}"
         );
@@ -234,7 +237,7 @@ mod tests {
         };
         assert_eq!(
             waiting_line(&r),
-            "      interrupted  dev (run #4) in the factory's chat: forge run resume 4 · forge run discard 4"
+            "      interrupted  dev (run #4) in the factory's chat: pixelbots run resume 4 · pixelbots run discard 4"
         );
     }
 
@@ -274,7 +277,7 @@ mod tests {
         };
         let line = waiting_line(&r);
         assert!(line.contains("is macOS asking you about it?"), "{line}");
-        assert!(line.ends_with("forge run cancel 4"), "{line}");
+        assert!(line.ends_with("pixelbots run cancel 4"), "{line}");
         let limited = RunSummary {
             standing: Standing::WaitsForClaude,
             ..r.clone()
@@ -297,7 +300,7 @@ mod tests {
         assert_eq!(
             waiting_line(&asks),
             "      limit        developer (run #4) in the factory's chat: Claude's limit has reset: \
-             may it go on? forge run resume 4 · forge run cancel 4"
+             may it go on? pixelbots run resume 4 · pixelbots run cancel 4"
         );
         let still = RunSummary {
             standing: Standing::WaitsForClaude,

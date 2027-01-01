@@ -422,7 +422,7 @@ import Testing
     // MARK: The field
 
     @Test func aTextIsRefusedOnceYouAreDoneWithIt() {
-        let wrong = "That isn't a Forge pairing code."
+        let wrong = "That isn't a Pixelbots pairing code."
         let problem = { (draft: CodeDraft) in draft.problem(keeper.reading(of: draft.text)) }
         var draft = CodeDraft()
         draft.putAway()
@@ -433,7 +433,7 @@ import Testing
         draft.putAway()
         #expect(problem(draft) == wrong)
         draft.paste("FORGE2:x")
-        #expect(problem(draft) == "This code is from a newer Forge. Update the app.")
+        #expect(problem(draft) == "This code is from a newer version of Pixelbots. Update the app.")
         draft.paste("FORGE1:x")
         #expect(draft.text == "FORGE1:x" && problem(draft) == nil)
         #expect(draft.write("FORGE1:x\n") && draft.text == "FORGE1:x", "Return adds nothing")

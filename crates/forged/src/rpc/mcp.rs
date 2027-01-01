@@ -135,7 +135,7 @@ pub async fn connect_wait(daemon: &Daemon, p: McpServerParams) -> Result<(), Fai
             Lines::Many,
         ))),
         None => Err(Failure::not_found(format!(
-            "no sign-in to `{}` is under way: `forge mcp connect {}`",
+            "no sign-in to `{}` is under way: `pixelbots mcp connect {}`",
             server.id, server.id
         ))),
     }

@@ -69,7 +69,7 @@ the contrast below.
 | `field-edge` | white at 24% | black at 18% | The prompt's outline |
 | `edge` | `#7C7C7C` | `#747982` | An outline that must be seen: "Answer in words", the field for the pairing code. The line where a card ends and what's said on it begins |
 | `text` | `#F0F0F0` | `#0B0C0E` | Names, titles, what a bot or you wrote, a button's label, "needs you", the chosen tab, an unread dot |
-| `muted` | `#A6A6A6` | `#555A63` | Second lines, labels, times, fact names, Forge's lines, the prompt's hint, the other tabs |
+| `muted` | `#A6A6A6` | `#555A63` | Second lines, labels, times, fact names, Pixelbots’ lines, the prompt's hint, the other tabs |
 | `accent-fill` | `#FFFFFF` | `#1F2126` | The accent, the brightest thing on the screen: the field of what waits for you, the count on the Waiting tab, the send button when it's ready, a first-run button |
 | `on-accent` | `#000000` | `#FFFFFF` | Text and symbols on `accent-fill` |
 | `shade` | `#8C8C8C` | `#A6A6A6` | The neutral grey over the Mac app's sidebar, never more than a sixth of it |
@@ -104,7 +104,7 @@ the contrast below.
 - **A bot's hue belongs to its face and to its name over a message or over a card's text.** Never to its
   words, a row's background or a button. No hue is near the accent, which has none.
   On `stage` it has its dark value, in light too.
-- **The link and code colors belong to Markdown content, never to Forge's status words.** They never appear in an ask: an ask's text is drawn as it is. In your bubble code stands on raised, so only text and muted are used there; the syntax roles remain for code on panel.
+- **The link and code colors belong to Markdown content, never to Pixelbots’ status words.** They never appear in an ask: an ask's text is drawn as it is. In your bubble code stands on raised, so only text and muted are used there; the syntax roles remain for code on panel.
 
 **Contrast, measured** with WCAG's formula by
 [contrast.py](../../forge/skills/ios-design/references/contrast.py), which reads the
@@ -162,7 +162,7 @@ own controls and keeps these values. It's listed under [Not settled](#not-settle
 Two faces, by the system's text styles, so every size follows Dynamic Type. No size is written
 as a number in a view.
 
-- **Figtree** (`--sans`) for everything Forge or a person says: rows, labels, bars, buttons, the
+- **Figtree** (`--sans`) for everything Pixelbots or a person says: rows, labels, bars, buttons, the
   prompt. It's a file of the app, under the SIL Open Font License 1.1, which lies beside it in
   `Packages/ForgeKit/Sources/ForgeUI/Fonts/Figtree`: `Figtree[wght].ttf` as Google Fonts has it
   at commit `ba5b6e57`, unchanged. Set with `Font.custom(_:size:relativeTo:)` at the style's size
@@ -188,7 +188,7 @@ confirmation.
 | Reading (`.reading`) | 17/24 | regular | Serif. A project's instructions in their sheet. What a bot wrote in a chat or as a card's text |
 | Callout (`.callout`) | 16/21 | regular | A command in an ask, monospaced |
 | Subheadline (`.subheadline`) | 15/20 | regular | A row's second line. The line under an ask's head. Facts. A status. A fold. What sending starts. A text button (semibold) |
-| Footnote (`.footnote`) | 13/18 | regular | A day. Forge's line in a chat. Under the answers. A code block and a change, monospaced |
+| Footnote (`.footnote`) | 13/18 | regular | A day. Pixelbots’ line in a chat. Under the answers. A code block and a change, monospaced |
 | Caption 1 (`.caption`) | 12/16 | regular | "no longer kept" in a picture's place. How many wait, on the Waiting tab (`.count`, semibold, 12/18 at every text size). Nothing else |
 
 Sizes are Apple's, read from
@@ -344,7 +344,7 @@ inbox: Onur chose a tray on 2026-12-25, as a diamond doesn't say that something 
 | A card without a bot. A card's text when it isn't known who wrote it | `circle-hint` | `circle-dashed` |
 | Send, and to your previous message | `arrow-up` | `arrow-up` |
 | To the newest message | `arrow-down` | `arrow-down` |
-| Attach a picture or a file, once Forge can send one | `add` | `plus` |
+| Attach a picture or a file, once Pixelbots can send one | `add` | `plus` |
 | Hold to talk | `mic` | `microphone-fill` |
 | Answer on the Mac, answered on the Mac | `laptop` | `laptop` |
 | The Mac isn't connected | `weather-moon-filled` | `moon-fill` |
@@ -715,12 +715,12 @@ anchored at the bottom.
 | Under your message | `.under` | Footnote, muted: "Not sent yet", "Not confirmed". A refusal in `text` after `crack` in `bad-soft`, which stands on its first line, then "Send again" and "Delete" on the next. Where these two don't fit side by side they stack, `space-s` apart. One that couldn't be kept looks like a refusal: "This couldn't be saved here, so it wasn't sent." One first tried over 6 days ago has "Delete" alone: not confirmed, it says, muted, "Not confirmed, and too old to send again. Look on your Mac whether it arrived."; refused, it keeps the Mac's words |
 | A bot's message | `.says` | Reading on `panel`, at the leading edge. `.who` over it, in every chat: face, name in the bot's hue (Subheadline semibold), time muted |
 | What a bot did | `.fold` | 44 high to tap. `caret-right`, "read 3 files, ran 1 command"; Subheadline, muted. What failed is counted last: "ran 2 commands, 1 failed". A card's comments are no file and have no count: "read 2 files, read comments, ran 1 command". Open: `caret-down`, and under it `.steps`, one line each: its verb, and what it acted on in the monospaced face. The verbs start at `margin + hang`; a failed step's `crack`, in `bad-soft`, hangs before its verb |
-| Forge's line about a card, in its project | `.card-line` in `.card-lines` | One line in Subheadline, muted: the card and its state as a [status](#status), " · ", the bot. Under it how its bot's last words begin, Body, two lines at most. `space-2xl` apart. The whole entry opens the card |
-| Forge's line when instructions change | `.card-line` | "instructions changed", and under it each line that went or came after "−" or "+", two at most. Opens the instructions |
-| Forge's other lines | `.forge-line` | Footnote, muted, with the state's mark if there's one: "stopped · you stopped it at 10:46" |
+| Pixelbots’ line about a card, in its project | `.card-line` in `.card-lines` | One line in Subheadline, muted: the card and its state as a [status](#status), " · ", the bot. Under it how its bot's last words begin, Body, two lines at most. `space-2xl` apart. The whole entry opens the card |
+| Pixelbots’ line when instructions change | `.card-line` | "instructions changed", and under it each line that went or came after "−" or "+", two at most. Opens the instructions |
+| Pixelbots’ other lines | `.forge-line` | Footnote, muted, with the state's mark if there's one: "stopped · you stopped it at 10:46" |
 | Markdown in a message or a card's text | `.md-heading`, `code`, `a`, `ul`, `.table` | A heading is Reading, semibold, in `text`: New York, as the words under it. A table is Subheadline, in Figtree, which has no italic here, so a word in italics stands upright in a table; a cell one line unless it's wider than the text around the table. A table wider than the screen runs to the screen's edge and scrolls sideways by itself. Bullets are muted and hang. Code in a line is monospaced on a chip of `panel`. A link is `mark-link`, underlined. Yours keeps Body/Figtree, including its semibold headings; a bot's keeps Reading/New York. Your bubble spans the available width when it contains code or a table. Its code block is raised, with code in text and the language in muted. |
 | A code block | `.code-block` | Footnote monospaced on `panel`, `r-box`, no outline, its language in muted over it. It wraps, and where a line goes on it's set in by two characters. Past 40 lines, "Show all 212 lines" |
-| A reply being written | `.caret`, `.live` | It stands where it began, and stays there when it's finished. A block caret after the last character, in code too, never on a line alone. Under it the bot's status at the leading edge and Stop at the trailing edge, one such line for each run. A run with no words yet has its line at the chat's end, and there it begins with the bot's face and name. Under one that can go on stands "Let this run go on from your Mac.", Footnote, muted, `space-xs` below; on a run's page it stands before the facts. The Mac that runs Forge has **Go on** beside Stop instead |
+| A reply being written | `.caret`, `.live` | It stands where it began, and stays there when it's finished. A block caret after the last character, in code too, never on a line alone. Under it the bot's status at the leading edge and Stop at the trailing edge, one such line for each run. A run with no words yet has its line at the chat's end, and there it begins with the bot's face and name. Under one that can go on stands "Let this run go on from your Mac.", Footnote, muted, `space-xs` below; on a run's page it stands before the facts. The Mac that runs Pixelbots has **Go on** beside Stop instead |
 | An ask where it arose | `.ask-notice` | A `panel` row, `r-box`, at least `control` high: `field` in `accent-fill`, the ask's head, `caret-right`. It opens the ask's sheet |
 | Pictures | `.pictures`, `.picture` | 132 by 96, `r-picture`, at most four. Yours at the trailing edge over your bubble, a bot's under its words |
 | A picture's note | `.picture-note` | Footnote, muted: "from outside" |
@@ -765,12 +765,12 @@ below distinguish their words even without color. Without a description, the ori
 - **After content from outside** a warning stands `space-xs` under that line, when a bot wrote the text:
   `warning` in `bad`, then "A run that read content from outside wrote on this card" in `text`,
   Subheadline. Its mark is centered under the face, so both lines' words start on one edge. Never folded or cut.
-  Over a text of yours or of Forge's it would accuse the wrong one: what such a run wrote was the title then. So it
+  Over a text of yours or of Pixelbots’ it would accuse the wrong one: what such a run wrote was the title then. So it
   stands under the title, `space-xs` below, as "A run that read content from outside wrote its title". On a card
   without a text it stands there too, with the words for the card.
 - **When it isn't known who wrote it** a bot may have, so it's drawn as a bot's: `circle-dashed` in `muted`,
   "Written by someone", Reading. Never as yours.
-- **Forge's** has "Written by Forge" without a mark, and the text in Body.
+- **Pixelbots’** has "Written by Pixelbots" without a mark, and the text in Body.
 - **The line under it** (`.card-end`): `hair` high in `edge`, from one edge of the screen to the other,
   `space-2xl` over and under it. The person gains a place where the card ends and the talk begins, and loses
   nothing. A `---` in a text stops at the margins. The line under a wide table's head can come to both edges
@@ -846,15 +846,15 @@ that line. A new or changed ask never inherits the preceding one's readiness to 
 On `panel`: whole on the [Waiting](#what-waits) tab, and as a sheet from a card, a project's
 chat or a run. The same parts in both, in this order, `space-l` apart, in one scroll:
 
-1. **Head** (`.ask-head`): the face of the bot that asks, 32 wide, then Forge's sentence in
+1. **Head** (`.ask-head`): the face of the bot that asks, 32 wide, then Pixelbots’ sentence in
    Headline, and under it where the ask belongs (`.place`), in Subheadline, muted: "shop · #85 Check the
-   file in Excel". Both wrap whole. An ask of Forge's own, or a workflow's, has `field` in `accent-fill` in
-   the face's place. The sentence is always Forge's: a bot's question stands in the box and never as the
+   file in Excel". Both wrap whole. An ask of Pixelbots’ own, or a workflow's, has `field` in `accent-fill` in
+   the face's place. The sentence is always Pixelbots’: a bot's question stands in the box and never as the
    head. On Waiting `caret-right` stands at the trailing edge, but not at the accessibility sizes, where the
    words need its room and VoiceOver says it's a button.
 2. **Warning** (`.warning`), when there is one: `warning` in `bad` and the sentence in
    Subheadline `text`.
-3. **Box** (`.box`): on `canvas`, `r-box`. Everything that isn't Forge's, and nothing that is but
+3. **Box** (`.box`): on `canvas`, `r-box`. Everything that isn't Pixelbots’, and nothing that is but
    the names its parts stand under. A command is `.command`: Callout monospaced, wrapped at
    spaces, later lines set in by two characters. A bot's words are `.bot-words` in Body. A
    change is `.change`: Footnote monospaced, a removed line in `bad` with "−", an added one in
@@ -938,9 +938,9 @@ is a square with `r-picture` corners. A failure stands above the buttons as a `.
 - **Scanning is one full-screen cover** from Welcome and every "Pair again", closed with `xmark`. "Paste the
   code instead" opens the paste sheet over it, and scanning pauses meanwhile. A code that's taken closes both.
 - **A code that's wrong** is said in place of the sentence under the finder, as a refusal
-  (`.under-answers.refused`), until it has been out of view for 1 s: after 2 s, or at once for a newer Forge's.
+  (`.under-answers.refused`), until it has been out of view for 1 s: after 2 s, or at once for a newer Pixelbots’.
 - **Without a camera** the finder is black without its corner marks. Refused: the sentence and "Open
-  Settings". Doesn't start: the app tries for 3 s with the marks still there, then "Forge can't use the camera."
+  Settings". Doesn't start: the app tries for 3 s with the marks still there, then "Pixelbots can't use the camera."
   and "Try again", a standard button. Restricted, or a phone that can't scan: that sentence alone.
 - **Connecting and the digits are one screen.** The sheet closes on Pair. "Connecting to your Mac" stands
   over the system's `ProgressView`, and the digits take their place with a cross fade. Cancel doesn't move.
@@ -948,7 +948,7 @@ is a square with `r-picture` corners. A failure stands above the buttons as a `.
 - **A failure stands on the screen the pairing began from,** over its buttons, until the next try. Begun
   over the factory, it stands on the scanner, which opens again. The code just tried isn't taken again
   until it has been out of view for 1 s. When Face ID
-  is off for Forge, "Open Settings" is a standard button between the failure and the accent one.
+  is off for Pixelbots, "Open Settings" is a standard button between the failure and the accent one.
 - **The field for the code** (`.paste-field`) is Footnote monospaced in `text`, with the hint `FORGE1:…` in
   `muted`. It grows to six lines, then scrolls.
   A line that wraps ends with nothing added, no hyphen, and the cursor is `text`.
@@ -984,7 +984,7 @@ along. Above Chat's prompt, in muted Subheadline, “With export.md · Version 3
 **The page.** One head, `Desk.head` (34), with Back naming the origin (“‹ lead”, using its present name,
 “‹ shop”). Back, Escape and ⌘[ return to the same position and draft. A project's, a bot's and a work page have
 the prompt of [A page's prompt](#a-pages-prompt) at the foot. There is no Chat/Board/Files switcher. The reach line
-is said once in the head, with Start Forge where the local engine can be started. The centered column is
+is said once in the head, with Start Pixelbots where the local engine can be started. The centered column is
 `Desk.page` (720, including margins); a work page is `Desk.workPage` (800), as in `mac-work-finished.png`.
 Unfinished work follows `iphone-work.png` in that column (operator, #327). Knowledge and Files retain their list
 and reader. A page's name is `title1`, with one line under it and a face before it on a bot's page.
@@ -1107,7 +1107,7 @@ No haptic when something arrives, and none on scrolling.
 
 The spec has every sentence. These rules are how a new one is written.
 
-- **Words anyone understands.** Whoever holds the phone may never have written code. Where Forge
+- **Words anyone understands.** Whoever holds the phone may never have written code. Where Pixelbots
   speaks, it says what a bot does and what came of it, never how: "is working", "is finished",
   "got stuck", "needs you". No "run", "step", "session", "token", "script", "tool call", "exit
   code" or "#145" for a run. A card's number is said only where two cards could be confused, and
@@ -1117,13 +1117,13 @@ The spec has every sentence. These rules are how a new one is written.
   words, letter for letter, so that "qa wants to run a command" reads the same on both, and what
   a machine reads is shown as the machine reads it.
 - **Say what it is, then what you can do.** "Your Mac isn't connected. It may be asleep or off,
-  or Forge isn't running."
+  or Pixelbots isn't running."
 - **What failed is one sentence and a way on:** "developer got stuck: the payment sandbox answered
   503." Then "Try again", or the prompt.
 - **A button says what it does:** "Allow once", "Scan the code", "Send again", "Stop". Never "OK",
   "Yes", "Continue" or "Submit".
 - **A time is as short as it stays true:** "2 min", "10:42", "yesterday", "12 June".
-- **"You" is the person. A bot is "it".** Forge never says "I" or "we".
+- **"You" is the person. A bot is "it".** Pixelbots never says "I" or "we".
 - **Contractions, no exclamation mark, no "please", no "sorry", no "oops".**
 - **A name isn't dressed:** `developer`, not "Developer Bot"; `lead`, and no name of its own for it;
   `checkout`, not "the checkout project".
@@ -1239,7 +1239,7 @@ After Previous message finds and lays out its target, VoiceOver focuses that mes
   never for a word.
 - Don't make one answer of an ask bigger, brighter, nearer or earlier than it has to be, and
   never give it the accent or a swipe.
-- Don't put a bot's words outside the box of an ask, or Forge's inside it.
+- Don't put a bot's words outside the box of an ask, or Pixelbots’ inside it.
 - Don't repeat on a screen what it already says: a count over a list, a label that says the page's
   name, a label before a value that explains itself.
 - Don't box rows into cards, draw a line under a row or a border around a group, or put a color

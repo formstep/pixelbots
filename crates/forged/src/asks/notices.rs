@@ -177,7 +177,7 @@ pub fn asked(what: &str, id: i64, ask: &PermissionAsk, secrets: &Redactor) -> St
     }
     let _ = write!(
         text,
-        ". It waits for your answer: in the Mac app, or `forge approval show {id}`, then "
+        ". It waits for your answer: in the Mac app, or `pixelbots approval show {id}`, then "
     );
     // A line a secret has come to run across since it was checked: nothing
     // of it can be kept, nor shown as a rule.
@@ -188,17 +188,17 @@ pub fn asked(what: &str, id: i64, ask: &PermissionAsk, secrets: &Redactor) -> St
     let _ = match &ask.keep {
         _ if crosses => write!(
             text,
-            "`forge approval resolve {id} deny` (a secret runs across it: it can't run)."
+            "`pixelbots approval resolve {id} deny` (a secret runs across it: it can't run)."
         ),
         Keep::Rules(kept) => write!(
             text,
-            "`forge approval resolve {id} once|run|mac|team|deny` (run, mac and team keep {}).",
+            "`pixelbots approval resolve {id} once|run|mac|team|deny` (run, mac and team keep {}).",
             rules(kept, secrets)
         ),
         Keep::OnlyOnce(why) => {
             write!(
                 text,
-                "`forge approval resolve {id} once|deny` (only once: {why})."
+                "`pixelbots approval resolve {id} once|deny` (only once: {why})."
             )
         }
     };
@@ -480,7 +480,7 @@ mod tests {
         assert_eq!(
             asked(&what, 3, &ask(), &none()),
             "developer asks to run `cargo test` (reason: \"check my fix\"). It waits for your \
-             answer: in the Mac app, or `forge approval show 3`, then `forge approval resolve 3 \
+             answer: in the Mac app, or `pixelbots approval show 3`, then `pixelbots approval resolve 3 \
              once|run|mac|team|deny` (run, mac and team keep `cargo test`)."
         );
         // What an OK would give is named, and no answer offered that the
@@ -500,8 +500,8 @@ mod tests {
         assert_eq!(
             asked(&what, 4, &secret, &none()),
             format!(
-                "{what}. It waits for your answer: in the Mac app, or `forge approval show 4`, then \
-                 `forge approval resolve 4 once|deny` (only once: {TAINTED})."
+                "{what}. It waits for your answer: in the Mac app, or `pixelbots approval show 4`, then \
+                 `pixelbots approval resolve 4 once|deny` (only once: {TAINTED})."
             )
         );
         let AskTarget::Command { given, .. } = &mut secret.target else {

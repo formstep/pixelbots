@@ -172,7 +172,7 @@ fully checked local-main process.
 - A normal command's network and socket reach is not a worktree boundary. Under today's interactive exception,
   an allowed command can reach the daemon socket or data as the person. ADR 72 replaces that exception only
   for its future automatic class; do not claim it is fixed before confinement and activation.
-- Check closed-pipe CLI output (`forge status | head -1`), bad-folder diagnostics and the transcript's private mode.
+- Check closed-pipe CLI output (`pixelbots status | head -1`), bad-folder diagnostics and the transcript's private mode.
 
 ### Git confinement, snapshots and restore
 

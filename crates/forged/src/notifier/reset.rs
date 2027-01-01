@@ -144,7 +144,7 @@ fn notice(asks: &[Asks]) -> Option<Notice> {
     Some(Notice {
         title: "Claude's limit has reset".into(),
         subtitle: factories.join(", "),
-        body: format!("May {who} go on? Open Forge to answer."),
+        body: format!("May {who} go on? Open Pixelbots to answer."),
     })
 }
 
@@ -373,17 +373,20 @@ mod tests {
             (vec![], None),
             (
                 vec![on_a_card()],
-                Some(says("acme", "May #83 go on? Open Forge to answer.")),
+                Some(says("acme", "May #83 go on? Open Pixelbots to answer.")),
             ),
             (
                 vec![without()],
-                Some(says("acme", "May developer go on? Open Forge to answer.")),
+                Some(says(
+                    "acme",
+                    "May developer go on? Open Pixelbots to answer.",
+                )),
             ),
             (
                 vec![on_a_card(), without(), asks("shop", None)],
                 Some(says(
                     "acme, shop",
-                    "May 3 runs go on? Open Forge to answer.",
+                    "May 3 runs go on? Open Pixelbots to answer.",
                 )),
             ),
         ] {
@@ -406,7 +409,7 @@ mod tests {
         mac.asks(a, RESET).await;
         let both = says(
             "test-factory, zeta",
-            "May 2 runs go on? Open Forge to answer.",
+            "May 2 runs go on? Open Pixelbots to answer.",
         );
         assert_eq!(mac.told().await, Some(both));
         assert_eq!(mac.told().await, None, "once");
@@ -578,7 +581,7 @@ mod tests {
             mac.shown.recv().await,
             Some(says(
                 "test-factory, zeta",
-                "May 2 runs go on? Open Forge to answer."
+                "May 2 runs go on? Open Pixelbots to answer."
             ))
         );
         barrier
@@ -879,7 +882,7 @@ mod tests {
             mac.told().await,
             Some(says(
                 "test-factory, zeta",
-                "May 2 runs go on? Open Forge to answer."
+                "May 2 runs go on? Open Pixelbots to answer."
             )),
             "a new reset bypasses the previous failure's backoff"
         );

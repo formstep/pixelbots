@@ -112,7 +112,7 @@ impl Workplaces {
         let Some(linked) = self.linked(named) else {
             return Err(format!(
                 "the project `{name}` works in the folder `{named}`, which isn't linked on this \
-                 Mac; link it with `forge folder link {named} <path>`"
+                 Mac; link it with `pixelbots folder link {named} <path>`"
             ));
         };
         Ok(Workplace {

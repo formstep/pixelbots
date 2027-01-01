@@ -1,4 +1,4 @@
-# Forge's concept, distilled
+# Pixelbots’ concept, distilled
 
 Two designers worked on this, one aiming at the fewest ideas a person must hold (A), the other
 at how bots work together like a real product team (B). Each wrote a paper, then critiqued the

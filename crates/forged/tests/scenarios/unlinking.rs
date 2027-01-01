@@ -239,7 +239,7 @@ instruction = "Build it."
     let said = |status: &str| {
         format!(
             "workflow run #1 ({status}) still works in `test-factory`: let it end first, or end \
-             it with `forge workflow cancel 1`; its folder changes once nothing works there"
+             it with `pixelbots workflow cancel 1`; its folder changes once nothing works there"
         )
     };
     assert_eq!(kept(&client).await, (code::CONFLICT, said("running")));

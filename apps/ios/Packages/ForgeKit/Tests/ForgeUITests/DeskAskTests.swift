@@ -44,7 +44,7 @@ import Testing
         let (stage, _) = try await stage(Asks.info(ask))
         let labels = try await buttons(stage)
         for answer in ["Allow once", "Deny", "More", "Edit"] { #expect(!labels.contains(answer)) }
-        #expect(try await stage.heard().contains { $0.label.contains("forge approval show 3") })
+        #expect(try await stage.heard().contains { $0.label.contains("pixelbots approval show 3") })
     }
 
     @Test func aClickAnswersIt() async throws {

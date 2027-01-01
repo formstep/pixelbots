@@ -17,7 +17,7 @@ pub enum GithubCommand {
         /// `owner/name`; the one the folder's `origin` names if you leave it
         /// out.
         repo: Option<String>,
-        /// The folder, by the name `forge folder list` shows; the main
+        /// The folder, by the name `pixelbots folder list` shows; the main
         /// project's if you leave it out.
         #[arg(long)]
         folder: Option<String>,

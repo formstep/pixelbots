@@ -20,7 +20,7 @@ use std::process::Stdio;
 use std::time::Duration;
 use tokio::time::Instant;
 
-/// Set, it keeps a Forge apart from your login item: forge starts its forged
+/// Set, it keeps a Pixelbots apart from your login item: forge starts its forged
 /// in the background itself.
 pub const NO_LAUNCHD: &str = "FORGE_NO_LAUNCHD";
 
@@ -84,7 +84,7 @@ fn didnt_come_up(log: &log::Since, e: ClientError) -> anyhow::Error {
     }
 }
 
-/// What `forge doctor` shows: forged's own checks, then
+/// What `pixelbots doctor` shows: forged's own checks, then
 /// whether it's the build this forge would start.
 pub async fn doctor(client: &Client) -> Result<Vec<Check>, ClientError> {
     let mut checks: Vec<Check> = client.call(method::DAEMON_DOCTOR, ()).await?;
@@ -102,9 +102,9 @@ pub async fn check_build(client: &Client) -> Option<Check> {
         return None;
     }
     let how = if use_launchd() {
-        "`forge daemon install` starts this one's"
+        "`pixelbots daemon install` starts this one's"
     } else {
-        "`forge daemon restart` starts this one's"
+        "`pixelbots daemon restart` starts this one's"
     };
     Some(Check {
         name: "build".into(),
@@ -143,14 +143,14 @@ pub fn uninstall() -> anyhow::Result<()> {
 }
 
 /// Your login item, to change it. There's one on a Mac, whatever this
-/// forge's home is, so a Forge kept apart with `FORGE_NO_LAUNCHD`, which
-/// `apart` is, isn't given it: it would have your Mac start the Forge kept
+/// forge's home is, so a Pixelbots kept apart with `FORGE_NO_LAUNCHD`, which
+/// `apart` is, isn't given it: it would have your Mac start the Pixelbots kept
 /// apart in place of yours.
 fn login_item(apart: Option<&OsStr>) -> anyhow::Result<Agent> {
     if apart.is_some() {
         bail!(
-            "{NO_LAUNCHD} is set, so this Forge is kept apart from your login item, which is \
-             left as it is; `forge daemon start` and `forge daemon stop` are this one's"
+            "{NO_LAUNCHD} is set, so this Pixelbots is kept apart from your login item, which is \
+             left as it is; `pixelbots daemon start` and `pixelbots daemon stop` are this one's"
         );
     }
     Agent::of_this_mac()

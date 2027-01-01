@@ -287,7 +287,7 @@ fn installed(root: &Path, name: &str) -> Result<Option<String>, Failure> {
     };
     Ok(if lock(root)?.get(name).is_some() {
         Some(format!(
-            "template `{name}` is installed already: `forge template update {name}` brings it \
+            "template `{name}` is installed already: `pixelbots template update {name}` brings it \
              to a newer commit"
         ))
     } else if there {
@@ -497,6 +497,9 @@ mod tests {
         });
         forge_testkit::write(root, template::LOCK, &lock.to_toml());
         let pinned = why().expect("it's installed");
-        assert!(pinned.contains("`forge template update retro`"), "{pinned}");
+        assert!(
+            pinned.contains("`pixelbots template update retro`"),
+            "{pinned}"
+        );
     }
 }

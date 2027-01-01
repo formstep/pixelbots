@@ -82,7 +82,7 @@ fn said(root: &Path, file: &str, made: Option<Made<'_>>) -> Option<String> {
             commands.join(" and ")
         ),
         Err(why) => format!(
-            "this one can't be read ({why}); make each of its channels a project with `forge \
+            "this one can't be read ({why}); make each of its channels a project with `pixelbots \
              project new --help`, then {delete}"
         ),
     };
@@ -120,7 +120,7 @@ fn commands(root: &Path, text: &str, made: Option<Made<'_>>) -> Result<Vec<Strin
         };
         let members: Vec<&str> = members.iter().map(Slug::as_str).collect();
         let mut command = format!(
-            "forge project {} {name} --bots {}",
+            "pixelbots project {} {name} --bots {}",
             if is_there { "change" } else { "new" },
             members.join(",")
         );
@@ -187,22 +187,22 @@ mod tests {
             said_of(&text, Some(&["shop"])),
             [
                 "isn't read any more: a project has the chat, and every bot is in the lead's; \
-                 make each a project with `forge project new ops --bots developer --about 'What'\\''s \
-                 `down`, and why.' --folder shop` and `forge project new open --bots \
+                 make each a project with `pixelbots project new ops --bots developer --about 'What'\\''s \
+                 `down`, and why.' --folder shop` and `pixelbots project new open --bots \
                  developer,lead --folder shop`, then delete the file"
             ]
         );
         // One that's there keeps the folder it has.
         let there = said_of(&text, Some(&["shop", "open"])).concat();
         assert!(
-            there.contains("`forge project change open --bots developer,lead`"),
+            there.contains("`pixelbots project change open --bots developer,lead`"),
             "{there}"
         );
         let unregistered = said_of(OPEN, None).concat();
         assert!(
             unregistered.ends_with(
                 "in the lead's; delete the file, and once the factory is registered, make each a \
-                 project with `forge project new open --bots developer,lead`; add `--folder` \
+                 project with `pixelbots project new open --bots developer,lead`; add `--folder` \
                  for the folder its bots work in"
             ),
             "{unregistered}"

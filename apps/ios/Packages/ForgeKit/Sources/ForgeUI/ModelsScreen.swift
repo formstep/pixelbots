@@ -58,7 +58,7 @@ struct ModelsScreen: View {
                             .background(Paint.canvas, in: .rect(cornerRadius: Corner.box))
                     }
                     if editor.unsupported {
-                        Text("Models can't be changed from this phone with this version of Forge on your Mac. Update Forge on your Mac, then try again.")
+                        Text("Models can't be changed from this phone with this version of Pixelbots on your Mac. Update Pixelbots on your Mac, then try again.")
                             .type(.subheadline)
                             .foregroundStyle(Paint.muted)
                             .padding(.top, Space.xxl)

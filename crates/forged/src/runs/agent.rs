@@ -67,7 +67,7 @@ const RUN_ENDED: &str = "This run has ended; nothing was written.";
 /// What the model is told about a file or command call in a run whose
 /// project has no folder.
 const NO_FOLDER: &str = "This run's project has no folder to work in; the person can link one \
-     with `forge folder link` and give it to the project with `forge project change --folder`.";
+     with `pixelbots folder link` and give it to the project with `pixelbots project change --folder`.";
 /// Never told: a bot's own tools aren't decided by rules.
 const NOT_DECIDED: &str = "This tool isn't decided by rules.";
 

@@ -210,7 +210,7 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
     /// for ever.
     @Test func oneTheMacStoppedInGetsANewIdWhenYouSendItAgain() async throws {
         let (world, store) = try await world()
-        let why = "Forge stopped or failed while it did this; look whether it was done before you send it again"
+        let why = "Pixelbots stopped or failed while it did this; look whether it was done before you send it again"
         world.link.fail(.channelPost, .refused(RpcError(code: RpcError.conflict, message: why)))
         #expect(await store.send("Go", to: .lead) == .refused(why))
         world.link.fail(.channelPost, nil)

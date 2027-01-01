@@ -244,9 +244,9 @@ impl Connection {
         let params: HelloParams = rpc::params(req.params.clone()).map_err(Failure::into_rpc)?;
         if !(MIN_PROTOCOL_VERSION..=PROTOCOL_VERSION).contains(&params.protocol) {
             let advice = if params.protocol < MIN_PROTOCOL_VERSION {
-                "upgrade forge"
+                "upgrade Pixelbots"
             } else {
-                "forged is older than this forge; restart it with `forge daemon restart`"
+                "the service is older than this Pixelbots command; restart it with `pixelbots daemon restart`"
             };
             return Err(RpcError::new(
                 code::VERSION_MISMATCH,

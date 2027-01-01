@@ -149,7 +149,7 @@ struct DeskConnect: View {
                 ProgressView().controlSize(.small).accessibilityHidden(true)
             case .signIn(let page):
                 AloneTitle("Sign in to \(id)")
-                AloneWords("Forge waits here while you sign in at \(inALine(page.host() ?? "")).")
+                AloneWords("Pixelbots waits here while you sign in at \(inALine(page.host() ?? "")).")
             case .connected:
                 AloneSymbol(.done)
                 AloneTitle("\(id) is connected")
@@ -202,7 +202,7 @@ struct DeskSecret: View {
             AloneWords(
                 secret.set
                     ? "This Mac has a value for it. A new one takes its place."
-                    : "It's kept on this Mac. Bots' commands are given it, and neither bots nor Forge ever show it.")
+                    : "It's kept on this Mac. Bots' commands are given it, and neither bots nor Pixelbots ever show it.")
             if let problem { FailureLine(words: flowing(problem)) }
             SecretField(text: $value, name: secret.set ? "The new value" : "Its value")
         } buttons: {
@@ -223,7 +223,7 @@ struct DeskSecret: View {
             Button("Delete", role: .destructive) { then { await store.delete(secret: secret.name) } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Forge can't show it first or bring it back. Commands that are given it don't run until you set it again.")
+            Text("Pixelbots can't show it first or bring it back. Commands that are given it don't run until you set it again.")
         }
     }
 

@@ -125,7 +125,7 @@ ios_app() {
   cargo build --workspace --bins --locked && bash apps/ios/scripts/test.sh live || return 1
   command -v xcodegen >/dev/null || { echo "xcodegen isn't installed: brew install xcodegen"; return 1; }
   (cd apps/ios && xcodegen generate --quiet &&
-    xcodebuild -quiet -project Forge.xcodeproj -scheme Forge -configuration Debug \
+    xcodebuild -quiet -project Pixelbots.xcodeproj -scheme Pixelbots -configuration Debug \
       -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath build/check -jobs 4 build)
 }
 
@@ -158,7 +158,7 @@ step "phone package" phone_package
 step "ios package" ios_package
 step "ios app" ios_app
 step "mac app" mac_app
-step "Forge extension" extension
+step "Pixelbots extension" extension
 step "oldest Rust" oldest_rust
 step "dependencies (cargo-deny)" dependencies
 

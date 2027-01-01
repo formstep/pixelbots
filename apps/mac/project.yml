@@ -24,6 +24,7 @@ packages:
 targets:
   ForgeMac:
     type: application
+    productName: Pixelbots
     platform: macOS
     sources:
       - App
@@ -32,7 +33,7 @@ targets:
       - package: ForgePhone
     settings:
       base:
-        PRODUCT_NAME: Forge
+        PRODUCT_NAME: Pixelbots
         # A placeholder, as the iPhone app's is, and signed for this Mac alone.
         PRODUCT_BUNDLE_IDENTIFIER: com.example.forge.mac
         CODE_SIGN_IDENTITY: "-"
@@ -44,8 +45,8 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Pixelbots
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: Forge listens while you hold the microphone in the prompt, and turns what you say into text on this Mac.
-        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Forge turns what you say into text on this Mac.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Pixelbots listens while you hold the microphone in the prompt, and turns what you say into text on this Mac.
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Pixelbots turns what you say into text on this Mac.
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
 
 schemes:

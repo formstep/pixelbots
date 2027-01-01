@@ -37,7 +37,7 @@ The drawings are what the TUI's tests print. The `│` beside the sidebar is onl
 ────────────────────────────────────────────────────────────────────────────────
    Ask for something · @ a bot · / commands · ! shell
 ────────────────────────────────────────────────────────────────────────────────
-   ⏎ send   esc screens, channels   ^c stop reading             ● Forge is on
+   ⏎ send   esc screens, channels   ^c stop reading             ● Pixelbots is on
 ```
 
 120×40 has the same chat rows, placed as in state 2.
@@ -70,7 +70,7 @@ The drawings are what the TUI's tests print. The `│` beside the sidebar is onl
 ────────────────────────────────────────────────────────────────────────────────
    Ask for something · @ a bot · / commands · ! shell
 ────────────────────────────────────────────────────────────────────────────────
-   ⏎ send   esc screens, channels   ^c stop reading             ● Forge is on
+   ⏎ send   esc screens, channels   ^c stop reading             ● Pixelbots is on
 ```
 
 120×40:
@@ -115,14 +115,14 @@ The drawings are what the TUI's tests print. The `│` beside the sidebar is onl
    Ask for something · @ a bot · / commands · ! shell
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-   ⏎ send   esc screens, channels   ^c stop reading   ↑ your last message   ⇧tab hide                   ● Forge is on
+   ⏎ send   esc screens, channels   ^c stop reading   ↑ your last message   ⇧tab hide                   ● Pixelbots is on
 ```
 
 ## 3. Over
 
 The sidebar and the prompt stay as in state 2. `^c` leaves the footer.
 
-**Nobody had anything to add.** Forge's notice takes the line's own row, so nothing moves:
+**Nobody had anything to add.** Pixelbots’ notice takes the line's own row, so nothing moves:
 
 ```
    channels               │   ▌ you 14:02
@@ -132,7 +132,7 @@ The sidebar and the prompt stay as in state 2. `^c` leaves the footer.
 ```
 
 ```
-   ⏎ send   esc screens, channels   ↑ your last message         ● Forge is on
+   ⏎ send   esc screens, channels   ↑ your last message         ● Pixelbots is on
 ```
 
 **Two answered, one couldn't,** 80×24:
@@ -149,7 +149,7 @@ The sidebar and the prompt stay as in state 2. `^c` leaves the footer.
 At 120×40 each notice is one row, and the footer is:
 
 ```
-   ⏎ send   esc screens, channels   ↑ your last message   ⇧tab hide                                     ● Forge is on
+   ⏎ send   esc screens, channels   ↑ your last message   ⇧tab hide                                     ● Pixelbots is on
 ```
 
 **Two answered and none failed:** the line and its blank row go, and nothing takes their place.
@@ -184,7 +184,7 @@ developer has an ordinary run, drawn as today. The line stands after it.
 ────────────────────────────────────────────────────────────────────────────────
    Ask for something · @ a bot · / commands · ! shell
 ────────────────────────────────────────────────────────────────────────────────
-   ⏎ send   esc screens, channels   ^c stop run                 ● Forge is on
+   ⏎ send   esc screens, channels   ^c stop run                 ● Pixelbots is on
 ```
 
 120×40, where the sidebar has room for developer's second line. The rows below are blank to the prompt:
@@ -228,7 +228,7 @@ Every word is in the same cell. The sidebar's edge is a real line, joined to the
 ──────────────────────────┴─────────────────────────────────────────────────────
    Ask for something · @ a bot · / commands · ! shell
 ────────────────────────────────────────────────────────────────────────────────
-   ⏎ send   esc screens, channels   ^c stop reading             ● Forge is on
+   ⏎ send   esc screens, channels   ^c stop reading             ● Pixelbots is on
 ```
 
 ## The rules
@@ -245,18 +245,18 @@ Every word is in the same cell. The sidebar's edge is a real line, joined to the
 **`^c`**
 - With only the roll call going, it stops all of it, queued bots included. The footer says `^c stop reading`.
 - With an ordinary run going here too, it stops that one first, as today: `^c stop run`. Once that has ended, the footer says `^c stop reading`.
-- After a stop the line goes and the answers stay. Forge adds nothing, unless a bot had already failed.
+- After a stop the line goes and the answers stay. Pixelbots adds nothing, unless a bot had already failed.
 - `/cancel` still stops a single run.
 
 **Sidebar:** it says nothing of a roll call. Nine `working` would repeat the line and seem to type. In a tall terminal each would also add a row, so the list would jump. A bot's other work still shows.
 
-**Footer:** it leaves out the count of working bots while the chat's line is in view. In another channel, or with the line scrolled away, it counts them as now: `● Forge is on · 4 bots working`.
+**Footer:** it leaves out the count of working bots while the chat's line is in view. In another channel, or with the line scrolled away, it counts them as now: `● Pixelbots is on · 4 bots working`.
 
 **Other states**
 - **60×20:** no sidebar, the same line. The footer is `⏎ send   esc screens, channels   ^c stop reading` and `● on`, which fits exactly.
 - **Long chat:** at the newest message the line is always in view, and older rows scroll out above it.
-- **A bot couldn't answer:** the count falls, and Forge's one notice at the end names it.
-- **Forge stopped:** the line stays, and the footer says `× Forge stopped`.
+- **A bot couldn't answer:** the count falls, and Pixelbots’ one notice at the end names it.
+- **Pixelbots stopped:** the line stays, and the footer says `× Pixelbots stopped`.
 
 **Left out**
 - `2 have answered`: the answers are right above.

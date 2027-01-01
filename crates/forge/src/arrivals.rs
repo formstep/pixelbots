@@ -12,7 +12,7 @@ use forge_proto::{CardComing, ComesIn, ComingNow, DidntComeIn, NotInWhy, Trouble
 /// What to do about a file of yours in the way.
 pub const COMMIT_OR_STASH: &str = "Until you commit or stash them, a yes brings nothing in.";
 
-/// What Forge does with a card's work now: its state, and the rest, with
+/// What Pixelbots does with a card's work now: its state, and the rest, with
 /// each bot as it's `shown_as` there.
 ///
 /// ``● comes in…`` and `` · `cargo test` runs on it and main together``.
@@ -160,7 +160,7 @@ pub fn no_place(way: &ComesIn, onto: &str) -> Option<String> {
     Some(format!("{what}, so there's nowhere to bring it."))
 }
 
-/// What stands under Forge's words about a card's work, and isn't Forge's.
+/// What stands under Pixelbots’ words about a card's work, and isn't Pixelbots’.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Beside {
     /// The files in conflict.

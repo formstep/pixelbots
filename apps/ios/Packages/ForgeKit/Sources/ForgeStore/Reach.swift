@@ -54,7 +54,7 @@ public struct Reach: Hashable, Sendable {
             return againAt.map { "Trying again at \(clock($0))." }
                 ?? "Wait a minute, then try again."
         }
-        let why = "It may be asleep or off, or Forge isn't running."
+        let why = "It may be asleep or off, or Pixelbots isn't running."
         return [kind == .macAway ? why : nil, age(in: calendar)].compactMap(\.self).joined(separator: " ")
     }
 

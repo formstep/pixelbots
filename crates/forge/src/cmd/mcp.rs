@@ -20,7 +20,7 @@ pub enum McpCommand {
     Tools { server: String },
     /// Start a server and list its tools, to see that it works.
     Test { server: String },
-    /// Give a server what it needs to let Forge in, kept on this Mac: sign
+    /// Give a server what it needs to let Pixelbots in, kept on this Mac: sign
     /// in, in your browser, or type its token or keys (hidden; read from
     /// standard input, a line each, when that isn't a terminal).
     Connect { server: String },
@@ -103,7 +103,7 @@ async fn connect(client: &Client, factory: Option<String>, server: String) -> an
     };
     let names = match info.connect {
         McpConnect::Nothing => {
-            anyhow::bail!("{server} needs nothing to connect: it lets Forge in as it is")
+            anyhow::bail!("{server} needs nothing to connect: it lets Pixelbots in as it is")
         }
         McpConnect::SignIn => Vec::new(),
         McpConnect::Token => vec!["token".to_string()],
@@ -177,7 +177,7 @@ fn server_line(s: &McpServerInfo) -> String {
     let connected = if s.connected {
         String::new()
     } else {
-        format!(" · not connected (`forge mcp connect {}`)", s.id)
+        format!(" · not connected (`pixelbots mcp connect {}`)", s.id)
     };
     clean(&format!(
         "{mark} {}  {} · {}{tools}{connected}{error}",
@@ -211,7 +211,7 @@ mod tests {
         s.last_error = Some("it didn't start: GITHUB_TOKEN isn't set".into());
         assert_eq!(
             server_line(&s),
-            "○ github  npx -y server-github · shared · not connected (`forge mcp connect \
+            "○ github  npx -y server-github · shared · not connected (`pixelbots mcp connect \
              github`)\n    last failed: it didn't start: GITHUB_TOKEN isn't set"
         );
     }

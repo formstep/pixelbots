@@ -286,7 +286,8 @@ async fn a_card_in_done_whose_work_is_in_without_your_files_says_that() {
     assert!(matches!(came.files, YourFiles::Behind(_)), "{came:?}");
     let told = told_besides_asks(&mut shop).await;
     assert_eq!(told.title, "Your files don't have #1 yet");
-    let body = "Its work is in main, but your files couldn't be updated. Open Forge to see why.";
+    let body =
+        "Its work is in main, but your files couldn't be updated. Open Pixelbots to see why.";
     assert_eq!(told.body, body);
     let text = std::fs::read_to_string(shop.at().join("src/lib.rs"));
     assert_eq!(text.expect("yours"), "fn yours() {}\n");
@@ -331,7 +332,7 @@ async fn a_card_put_in_done_whose_work_doesnt_come_in_says_so_and_asks_nothing()
         assert_eq!(said, whole);
         let told = told_besides_asks(&mut shop).await;
         assert_eq!(told.title, "#1 didn't come in", "{says}");
-        let body = "It's in Done without its work. Open Forge to see why.";
+        let body = "It's in Done without its work. Open Pixelbots to see why.";
         assert_eq!(told.body, body);
         assert_eq!(card(&shop.client, 1).await.column, CardColumn::Done);
         assert_eq!(shop.main(), main);

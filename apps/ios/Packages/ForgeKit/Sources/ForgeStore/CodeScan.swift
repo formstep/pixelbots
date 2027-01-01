@@ -82,8 +82,8 @@ extension CodeReading {
     var problem: String? {
         switch self {
         case .code: nil
-        case .newer: "This code is from a newer Forge. Update the app."
-        case .none: "That isn't a Forge pairing code."
+        case .newer: "This code is from a newer version of Pixelbots. Update the app."
+        case .none: "That isn't a Pixelbots pairing code."
         }
     }
 }

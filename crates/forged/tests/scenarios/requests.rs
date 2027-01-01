@@ -242,7 +242,7 @@ async fn a_request_says_that_its_folder_isnt_linked_and_starts_once_it_is() {
         .await
         .expect_err("nowhere to work");
     assert_eq!(refused.code, code::CONFLICT, "{}", refused.message);
-    let why = "`forge folder link app <path>`";
+    let why = "`pixelbots folder link app <path>`";
     assert!(refused.message.contains(why), "{}", refused.message);
     assert_eq!(runs(&client).await.len(), 1, "nothing started");
 

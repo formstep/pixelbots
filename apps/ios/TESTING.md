@@ -53,7 +53,7 @@ Generate the project with `xcodegen generate` in `apps/ios`, then run separately
 from the Mac suite:
 
 ```sh
-xcodebuild test -project apps/ios/Forge.xcodeproj -scheme Forge \
+xcodebuild test -project apps/ios/Pixelbots.xcodeproj -scheme Pixelbots \
   -destination id=0AA96E43-40CC-4A44-9A84-A041F9FE4853 \
   -parallel-testing-enabled NO -derivedDataPath apps/ios/build/xcode \
   -resultBundlePath apps/ios/build/prompt-final.xcresult \

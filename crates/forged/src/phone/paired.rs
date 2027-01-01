@@ -54,8 +54,8 @@ pub(super) enum Refused {
     NoNumber,
     #[error("phone {0} isn't paired")]
     NotPaired(u32),
-    /// As `forge phone list` says it.
-    #[error("No phone is paired. Pair one with forge phone pair.")]
+    /// As `pixelbots phone list` says it.
+    #[error("No phone is paired. Pair one with pixelbots phone pair.")]
     NonePaired,
     #[error("phone.toml can't be written: {0}")]
     Io(#[from] io::Error),

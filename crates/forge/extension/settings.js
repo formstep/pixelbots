@@ -1,4 +1,4 @@
-/** The settings page: which sites bots may read, where they may act, and whether Forge is there. */
+/** The settings page: which sites bots may read, where they may act, and whether Pixelbots is there. */
 import { permissionFor, siteIn, sites, switchedOn, switchOn } from './sites.js'
 
 const at = (id) => document.getElementById(id)
@@ -36,7 +36,7 @@ async function showSites() {
 async function showState() {
   const { trouble } = await chrome.runtime.sendMessage('state')
   at('state').className = trouble === null ? '' : 'off'
-  at('state').textContent = trouble === null ? 'Connected to Forge.' : `Not connected to Forge: ${trouble} It tries again every half minute.`
+  at('state').textContent = trouble === null ? 'Connected to Pixelbots.' : `Not connected to Pixelbots: ${trouble} It tries again every half minute.`
 }
 
 at('add').addEventListener('submit', async (event) => {
