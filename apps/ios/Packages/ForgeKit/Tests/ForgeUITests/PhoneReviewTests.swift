@@ -46,7 +46,9 @@ import Testing
     @Test func aLinkedBotScrollsItsSelectedFaceIntoView() async throws {
         let demo = try await Demo()
         for setting in [Setting.dark, .light] {
-            let stage = try await Stage(PhoneBots(session: demo.session, store: demo.store, bot: "designer"), of: demo.session, setting)
+            let whereabouts = Whereabouts()
+            whereabouts.tap(.bots)
+            let stage = try await Stage(PhoneBots(session: demo.session, store: demo.store, bot: "designer"), of: demo.session, setting, whereabouts)
             let face = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label.hasPrefix("designer,") })
             #expect(face.frame.minX >= 0 && face.frame.maxX <= setting.screen.width)
             try stage.picture().keep("review-linked-bot-\(setting.name)")
@@ -57,6 +59,12 @@ import Testing
         let demo = try await Demo()
         let stage = try await Stage(PhoneBots(session: demo.session, store: demo.store), of: demo.session)
         let heard = try await stage.heard()
+        let face = try #require(heard.first { $0.role == "AXButton" && $0.label.hasPrefix("tester,") })
+        let now = try #require(heard.first { $0.label == "Now" })
+        // The strip reserves exactly its 92-point choice height. AX's
+        // text/scroll alignment can add less than a line's inner leading.
+        let gap = now.frame.minY - face.frame.maxY
+        #expect(gap >= Space.xxl && gap <= Space.xxl + Space.m)
         let question = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("Check the file in Excel") })
         #expect(question.label.components(separatedBy: "tester").count == 2)
         #expect(question.label.contains("needs you"))

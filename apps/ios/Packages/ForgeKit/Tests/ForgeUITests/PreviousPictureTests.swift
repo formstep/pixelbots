@@ -244,6 +244,7 @@ struct PreviousPictures {
         let stage = try await stage(demo.session, setting)
         try await stage.scrollUp(by: 300)
         try #require(try await stage.heard().first { $0.label == "To your previous message" }).press()
+        let laneEnd = try #require(try await stage.heard().first { $0.label == "To your previous message" }).frame.maxY + Space.s
         for step in 0..<4 {
             let heard = try await stage.heard()
             let words = heard.filter { $0.label == "More of a long message." && $0.frame.minY > 250 }
@@ -251,9 +252,10 @@ struct PreviousPictures {
             let down = try #require(heard.first { $0.label == "To the newest message" })
             // Between the bubble's edge and its words, from the first of them
             // to over the way to the newest message.
+            let visibleTop = max(first.frame.minY, laneEnd)
             let side = CGRect(
-                x: first.frame.minX - Space.l + 1, y: first.frame.minY, width: Space.l - 2,
-                height: down.frame.minY - Space.m - Space.xxl - first.frame.minY)
+                x: first.frame.minX - Space.l + 1, y: visibleTop, width: Space.l - 2,
+                height: down.frame.minY - Space.m - Space.xxl - visibleTop)
             let picture = try stage.picture()
             #expect(picture.isOnly(.raised, in: side, setting.scheme), "step \(step)")
             #expect(words.allSatisfy { $0.frame.minX == first.frame.minX })
@@ -522,9 +524,9 @@ struct PreviousPictures {
         #expect(try #require(newest.first { $0.label == "Message 100." }).frame.maxY < prompt.frame.minY)
     }
 
-    /// Nothing covers a message at the lane: it passes behind it and is seen.
+    /// The lane hides what passes behind it; the message below is still whole-color.
     @Test(arguments: [Setting.dark, .light])
-    func aMessageCutByTheLanePassesBehindIt(_ setting: Setting) async throws {
+    func aMessageCutByTheLaneIsHiddenBehindIt(_ setting: Setting) async throws {
         let demo = try await Demo(link: HistoryLink(total: 100, yours: [65, 75]))
         let stage = try await stage(demo.session, setting)
         try await stage.scrollUp(by: 300)
@@ -542,7 +544,7 @@ struct PreviousPictures {
         let picture = try stage.picture()
         let band = { CGRect(x: cut.frame.minX, y: $0, width: cut.frame.width, height: Space.s) }
         #expect(picture.has(.text, in: band(top), setting.scheme), "under the lane it has its full color")
-        #expect(picture.has(.text, in: band(top - Space.s), setting.scheme), "and behind it too")
+        #expect(picture.isOnly(.canvas, in: band(top - Space.s), setting.scheme), "no fragment is readable behind the lane")
         try picture.keep("previous-cut-\(setting.name)")
     }
 

@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The clear, reserved lane. Fading a positional button never collapses it;
-/// recovery remains usable even when there is no room to read a message. On a
-/// phone the messages pass behind it, and what stands in it is on glass.
+/// The reserved lane. Fading a positional button never collapses it;
+/// recovery remains usable even when there is no room to read a message.
+/// On a phone its solid ground hides every message fragment behind it.
 struct PreviousLane: View {
     let state: PreviousMessage.State
     let showsButton: Bool
