@@ -159,6 +159,10 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
         // What bots show you is yours to look at.
         (method::RESULT_LIST, Value::Null),
         (
+            method::RESULT_LIST,
+            json!({ "project": MAIN, "before": { "at_ms": 7, "card": 1 } }),
+        ),
+        (
             method::RESULT_PICTURE,
             json!({ "card": 1, "side": "after" }),
         ),

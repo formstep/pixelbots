@@ -30,13 +30,35 @@ public enum PictureSide: String, Codable, Sendable, CaseIterable {
 
 /// For `result.list`.
 public struct ResultsParams: Codable, Hashable, Sendable {
-    /// The existing local result.list window, until project pagination exists.
+    /// The most results in one reply, on either connection.
     public static let maximum = 200
 
     public var factory: String
     public var limit: Int
+    /// A project asks for `ResultPage`; absent keeps the legacy array reply.
+    public var project: String?
+    public var before: ResultCursor?
 
-    public init(factory: String, limit: Int) { (self.factory, self.limit) = (factory, limit) }
+    public init(factory: String, limit: Int, project: String? = nil, before: ResultCursor? = nil) {
+        (self.factory, self.limit) = (factory, limit)
+        (self.project, self.before) = (project, before)
+    }
+}
+
+/// An exclusive position in newest-first result order, including timestamp ties.
+public struct ResultCursor: Codable, Hashable, Sendable {
+    public var atMs: Int
+    public var card: Int
+
+    public init(atMs: Int, card: Int) { (self.atMs, self.card) = (atMs, card) }
+}
+
+/// A project's results visible to this connection. Total is independent of
+/// the cursor and limit; next is nil when there are no more results.
+public struct ResultPage: Decodable, Hashable, Sendable {
+    public var results: [ResultInfo]
+    public var total: Int
+    public var next: ResultCursor?
 }
 
 /// For `result.picture`.
