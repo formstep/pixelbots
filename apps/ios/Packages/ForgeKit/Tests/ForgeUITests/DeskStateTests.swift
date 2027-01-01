@@ -215,7 +215,7 @@ import Testing
         try keep(stage, "left-\(scheme)", "waiting")
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label.contains("tester was interrupted") })
-        for button in ["Go on", "Give it up…", "See what it did", "Open card"] {
+        for button in ["Go on", "Give it up…", "Open work"] {
             #expect(heard.contains { $0.role == "AXButton" && $0.label == button }, "\(button)")
         }
         try #require(heard.first { $0.role == "AXButton" && $0.label == "Next question" }).press()

@@ -3,8 +3,9 @@ import SwiftUI
 /// A one-line question centers on its face and controls. Once its text
 /// wraps beyond their tap-height row, all three start at the top instead.
 struct QuestionHeadLayout: Layout {
-    let spacing: CGFloat
+    /// Which part takes the room the others leave.
     let flexible: Int
+    let spacing: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let sizes = sizes(proposal, subviews)

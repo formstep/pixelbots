@@ -29,7 +29,7 @@ struct AskView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            let head = isDesk ? AnyLayout(QuestionHeadLayout(spacing: Space.s, flexible: 0))
+            let head = isDesk ? AnyLayout(QuestionHeadLayout(flexible: 0, spacing: Space.s))
                 : AnyLayout(HStackLayout(alignment: .top, spacing: Space.s))
             head {
                 AskHead(page: page, look: look, talk: talk)
@@ -156,7 +156,7 @@ private struct AskHead: View {
     }
 
     private var line: some View {
-        let row = isDesk ? AnyLayout(QuestionHeadLayout(spacing: Space.m, flexible: 1))
+        let row = isDesk ? AnyLayout(QuestionHeadLayout(flexible: 1, spacing: Space.m))
             : AnyLayout(HStackLayout(alignment: .top, spacing: Space.m))
         return row {
             if page.bot != nil {
