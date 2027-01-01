@@ -61,6 +61,24 @@ struct AfterSendingTests {
         #expect(!receipt.resolve(runs: [], messages: [answers[0]]).expires)
     }
 
+    @Test func aRunThatEndsWithoutAnAnswerIsNotWaitedFor() throws {
+        let designer = try run()
+        let receipt = receipt([designer])
+        let silent = receipt.resolve(runs: [try run("designer", "completed", "done")], messages: [])
+        #expect(silent.starts.words == "designer finished without an answer")
+        #expect(silent.mark == nil && silent.message == "mine" && silent.expires)
+        for status in ["cancelled", "rejected"] {
+            let stopped = receipt.resolve(runs: [try run("designer", status, "stopped")], messages: [])
+            #expect(stopped.starts.words == "designer was stopped" && stopped.expires)
+        }
+        // Its answer may be read a moment after its end, and another may still work.
+        let answer = MessageInfo(seq: 11, id: "answer", author: "designer", authorKind: .known(.bot), text: "Ready", runId: designer.id)
+        #expect(receipt.resolve(runs: [try run("designer", "completed", "done")], messages: [answer]).message == "answer")
+        let both = self.receipt([designer, try run("developer")])
+            .resolve(runs: [try run("designer", "completed", "done")], messages: [])
+        #expect(both.mark == .working && !both.expires)
+    }
+
     private var postJSON: String {
         """
         {"message":{"seq":1000,"id":"mine","channel":"all","author":"you","author_kind":"you","text":"Check this","ts_ms":1},

@@ -35,7 +35,7 @@ final class AfterSending {
         }
         let expires = !runs.isEmpty && runs.allSatisfy { run in
             answers.contains { $0.runId == run.id } || run.standing == .known(.asksYou)
-                || run.standing == .known(.failed)
+                || run.standing == .known(.failed) || Self.isOver(run)
         }
         // A question or failure newer than an answer takes its place. Never
         // infer a reply from a run's truncated `said` field.
@@ -54,9 +54,20 @@ final class AfterSending {
                 starts: Starts(bot: answer.author, .name(inALine(answer.author)), .words(" " + (brief(answer.text) ?? fromFirstSentence(answer.text) ?? ""))),
                 mark: nil, message: answer.id, expires: expires)
         }
+        // Nobody is left to wait for. An answer that still comes takes its place.
+        if expires, let last = runs.max(by: { $0.updatedAtMs < $1.updatedAtMs }) {
+            let words = last.status == .known(.completed) ? " finished without an answer" : " was stopped"
+            return Line(
+                starts: Starts(bot: last.bot, .name(inALine(last.bot)), .words(words)),
+                mark: nil, message: message.id, expires: true)
+        }
         return Line(
             starts: .sent(runs.map(\.bot), "in the chat", isBusy: isBusy && runs.allSatisfy { $0.status == .known(.queued) }),
             mark: runs.isEmpty ? nil : .working, message: message.id, expires: runs.isEmpty)
+    }
+
+    private static func isOver(_ run: RunSummary) -> Bool {
+        [.known(.completed), .known(.cancelled), .known(.rejected)].contains(run.status)
     }
 
     func seen(_ line: Line, for time: Duration) {

@@ -561,6 +561,8 @@ and the moving working mark at the end. A busy bot says “**designer** answers 
 run ends”. Once a message from that run arrives it shows the face, **designer** and the
 start of the answer, without Markdown. A bot asking says “**designer** needs you”, with
 its needs-you mark; a failed bot says “**designer** got stuck”, with the failure mark.
+One that ended without answering says “**designer** finished without an answer” or “**designer** was
+stopped”, unless another bot is still at work on it.
 Several bots begin with “Waiting for answers from **designer** and **developer**”, then
 show the newest answer. Unknown content never supplies a guessed answer.
 
@@ -575,7 +577,7 @@ ground. Neither a tab arriving nor leaving moves its prompt or Talk button.
 Tapping opens the actual conversation at the answer's message, or your sent message
 while there is no answer. Back returns to the same page and position. No ×. The receipt
 goes when opened or when another message is sent. While still awaiting a bot it stays,
-including across pages. Once every bot has answered, needs you or got stuck, it goes
+including across pages. Once every bot has answered, ended, needs you or got stuck, it goes
 after about 15 seconds of being visible: hidden, background and question time do not
 count. It is one line, truncated at the end; VoiceOver reads the whole line once per
 change, not again on changing pages. This state is kept only in this window's memory,
