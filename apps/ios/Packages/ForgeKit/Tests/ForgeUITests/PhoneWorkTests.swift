@@ -75,7 +75,7 @@ import Testing
         let stage = try await Stage(
             PushedScreen(session: demo.session, place: .card(83), tab: .projects),
             of: demo.session, .dark, at: .card(83))
-        let stop = try #require(try await stage.heard().first { $0.label == "Stop developer" })
+        let stop = try #require(try await stage.heard().first { $0.label == "Stop backend-developer" })
         #expect(stop.isOn)
         stop.press()
         try await stage.settle()
@@ -84,7 +84,7 @@ import Testing
         let away = try await Stage(
             PushedScreen(session: demo.session, place: .card(83), tab: .projects),
             of: demo.session, .dark, at: .card(83))
-        #expect(try await away.heard().first { $0.label == "Stop developer" }?.isOn == false)
+        #expect(try await away.heard().first { $0.label == "Stop backend-developer" }?.isOn == false)
         #expect(!link.calls.contains(.runCancel))
         try away.picture().keep("phone-work-away-dark")
     }

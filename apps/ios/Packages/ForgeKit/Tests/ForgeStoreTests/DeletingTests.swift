@@ -75,8 +75,8 @@ private final class NoAnswerLink: DeskLink {
         let store = FactoryStore(id: "acme", link: link, clock: .demo())
         #expect(await store.deletion(of: .project("shop")) == .refused(.project("shop"), why: Unanswered.noWay.said))
         #expect(await store.delete(.project("shop")) != nil)
-        #expect(await store.deletion(of: .bot("qa")) == .refused(.bot("qa"), why: Unanswered.noWay.said))
-        #expect(await store.delete(.bot("qa")) != nil)
+        #expect(await store.deletion(of: .bot("tester")) == .refused(.bot("tester"), why: Unanswered.noWay.said))
+        #expect(await store.delete(.bot("tester")) != nil)
         #expect(link.asked() == [])
     }
 
@@ -86,27 +86,27 @@ private final class NoAnswerLink: DeskLink {
         let store = FactoryStore(id: "acme", link: DemoLink(), clock: .demo())
         store.show([.bots, .projects, .board(project: "shop")])
         await store.settled()
-        let its = { (store[board: "shop"].value?.cards ?? []).filter { $0.assignee == .bot("reviewer") } }
+        let its = { (store[board: "shop"].value?.cards ?? []).filter { $0.assignee == .bot("code-reviewer") } }
         let open = its().filter { $0.column != .known(.done) }.map(\.number)
         try #require(!open.isEmpty)
         let deleting = Deleting()
-        await deleting.ask(.bot("reviewer"), in: store)
+        await deleting.ask(.bot("code-reviewer"), in: store)
         guard case .bot(let what) = deleting.asked else { Issue.record("\(deleting.asked as Any)"); return }
         #expect(what.projects.contains("shop") && what.cards >= open.count)
-        #expect(store.bots.value?.contains { $0.id == "reviewer" } == true, "asking deletes nothing")
+        #expect(store.bots.value?.contains { $0.id == "code-reviewer" } == true, "asking deletes nothing")
         deleting.asked = nil
         await deleting.delete(.bot(what.bot))
         await store.settled()
         #expect(deleting.asked == nil)
-        #expect(store.bots.value?.contains { $0.id == "reviewer" } == false)
-        #expect(store.project("shop")?.bots.contains("reviewer") == false)
+        #expect(store.bots.value?.contains { $0.id == "code-reviewer" } == false)
+        #expect(store.project("shop")?.bots.contains("code-reviewer") == false)
         store.retry([.board(project: "shop")])
         await store.settled()
         #expect(its().allSatisfy { $0.column == .known(.done) })
         let numbers = store[board: "shop"].value?.cards.map(\.number) ?? []
         #expect(open.allSatisfy(numbers.contains))
         await deleting.delete(.bot(what.bot))
-        #expect(deleting.asked == .failed("there's no bot `reviewer`"))
+        #expect(deleting.asked == .failed("there's no bot `code-reviewer`"))
     }
 
     /// The Mac says it with its factories: on the iPhone too, what a deleted
@@ -116,23 +116,23 @@ private final class NoAnswerLink: DeskLink {
         let store = try world.acme
         store.show([.bots])
         await store.settled()
-        let look = try #require(store.looks["qa"])
+        let look = try #require(store.looks["tester"])
         let bots = try await DemoLink().call(ForgeWire.Method.botList, Wire.encode(FactoryParams(factory: "acme")))
         let all = try #require(JSONSerialization.jsonObject(with: bots) as? [[String: Any]])
-        let qa = try #require(all.first { $0["id"] as? String == "qa" })
+        let qa = try #require(all.first { $0["id"] as? String == "tester" })
         let written = { (value: Any) in
             String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
         }
-        world.link.answer(.botList, try written(all.filter { $0["id"] as? String != "qa" }))
+        world.link.answer(.botList, try written(all.filter { $0["id"] as? String != "tester" }))
         world.link.answer(
             .factoryList,
             try written([
                 ["id": "acme", "name": "acme", "state": "ok",
-                    "deleted_bots": [["id": "qa", "face": qa["face"] ?? [:]]]]
+                    "deleted_bots": [["id": "tester", "face": qa["face"] ?? [:]]]]
             ]))
         try await world.happen("factory.loaded", "factory")
-        #expect(store.bots.value?.contains { $0.id == "qa" } == false)
-        #expect(store.looks["qa"] == look)
+        #expect(store.bots.value?.contains { $0.id == "tester" } == false)
+        #expect(store.looks["tester"] == look)
     }
 
     /// `project.list` or `board.list` without checkout.

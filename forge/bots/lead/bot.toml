@@ -1,7 +1,7 @@
 [bot]
 id = "lead"
 name = "Lead"
-description = "Turns requests into briefs and cards"
+description = "Talks with you, plans the work and hands it to the other bots"
 
 [context]
 knowledge = ["glossary", "adr", "briefs"]

@@ -17,12 +17,12 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../starter/bots/lead/system.md"),
     ),
     (
-        "bots/domain-expert/bot.toml",
-        include_str!("../starter/bots/domain-expert/bot.toml"),
+        "bots/glossary-keeper/bot.toml",
+        include_str!("../starter/bots/glossary-keeper/bot.toml"),
     ),
     (
-        "bots/domain-expert/system.md",
-        include_str!("../starter/bots/domain-expert/system.md"),
+        "bots/glossary-keeper/system.md",
+        include_str!("../starter/bots/glossary-keeper/system.md"),
     ),
     (
         "bots/designer/bot.toml",
@@ -33,28 +33,28 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../starter/bots/designer/system.md"),
     ),
     (
-        "bots/developer/bot.toml",
-        include_str!("../starter/bots/developer/bot.toml"),
+        "bots/backend-developer/bot.toml",
+        include_str!("../starter/bots/backend-developer/bot.toml"),
     ),
     (
-        "bots/developer/system.md",
-        include_str!("../starter/bots/developer/system.md"),
+        "bots/backend-developer/system.md",
+        include_str!("../starter/bots/backend-developer/system.md"),
     ),
     (
-        "bots/qa/bot.toml",
-        include_str!("../starter/bots/qa/bot.toml"),
+        "bots/tester/bot.toml",
+        include_str!("../starter/bots/tester/bot.toml"),
     ),
     (
-        "bots/qa/system.md",
-        include_str!("../starter/bots/qa/system.md"),
+        "bots/tester/system.md",
+        include_str!("../starter/bots/tester/system.md"),
     ),
     (
-        "bots/reviewer/bot.toml",
-        include_str!("../starter/bots/reviewer/bot.toml"),
+        "bots/code-reviewer/bot.toml",
+        include_str!("../starter/bots/code-reviewer/bot.toml"),
     ),
     (
-        "bots/reviewer/system.md",
-        include_str!("../starter/bots/reviewer/system.md"),
+        "bots/code-reviewer/system.md",
+        include_str!("../starter/bots/code-reviewer/system.md"),
     ),
     (
         "bots/ops/bot.toml",
@@ -65,12 +65,12 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../starter/bots/ops/system.md"),
     ),
     (
-        "bots/retro-bot/bot.toml",
-        include_str!("../starter/bots/retro-bot/bot.toml"),
+        "bots/process-coach/bot.toml",
+        include_str!("../starter/bots/process-coach/bot.toml"),
     ),
     (
-        "bots/retro-bot/system.md",
-        include_str!("../starter/bots/retro-bot/system.md"),
+        "bots/process-coach/system.md",
+        include_str!("../starter/bots/process-coach/system.md"),
     ),
     (
         "bots/architect/bot.toml",
@@ -85,13 +85,13 @@ pub const FILES: &[(&str, &str)] = &[
 /// The starter's bots, the lead first.
 pub const BOTS: &[&str] = &[
     "lead",
-    "domain-expert",
+    "glossary-keeper",
     "designer",
-    "developer",
-    "qa",
-    "reviewer",
+    "backend-developer",
+    "tester",
+    "code-reviewer",
     "ops",
-    "retro-bot",
+    "process-coach",
     "architect",
 ];
 
@@ -105,6 +105,16 @@ fn file(path: &str) -> Option<&'static str> {
 
 /// Bot `id`'s `bot.toml` and `system.md`, if the starter has it.
 pub fn bot(id: &str) -> Option<(&'static str, &'static str)> {
+    // Pending proposals in existing factories retain their original model
+    // name and exactly the same permissions. New proposals list BOTS only.
+    let id = match id {
+        "developer" => "backend-developer",
+        "domain-expert" => "glossary-keeper",
+        "qa" => "tester",
+        "reviewer" => "code-reviewer",
+        "retro-bot" => "process-coach",
+        id => id,
+    };
     let toml = file(&format!("bots/{id}/bot.toml"))?;
     Some((toml, file(&format!("bots/{id}/system.md"))?))
 }

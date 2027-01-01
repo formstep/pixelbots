@@ -38,7 +38,7 @@ import Testing
         StagedLink(answers: [.approvalList: "[\(asks.joined(separator: ","))]"])
     }
 
-    private func ask(_ id: Int, by bot: String = "qa", in channel: String = "#85", _ ask: String) -> String {
+    private func ask(_ id: Int, by bot: String = "tester", in channel: String = "#85", _ ask: String) -> String {
         """
         {"id": \(id), "status": "pending", "run": null, "requested_by": "\(bot)", "answer": null,
          "channel": \(channel.isEmpty ? "null" : "\"\(channel)\""), "ask": \(ask),
@@ -65,17 +65,17 @@ import Testing
         let session = try await Demo(link: StagedLink()).session
         let asks = [
             (41, [
-                "qa wants to run a command, shop · #85 Check the file in Excel",
+                "tester wants to run a command, shop · #85 Check the file in Excel",
                 "cargo test --workspace --locked", "in, ~/code/shop", "reason, check the export",
                 "as, you, on your Mac", "covers, this one call", "asked, 10:31",
                 "Allow once, asks for Face ID", "Deny, asks for Face ID", AskPage.cantYet,
             ]),
             (42, [
-                "reviewer finished #80. Is it done?, shop · Refund a part of an order",
+                "code-reviewer finished #80. Is it done?, shop · Refund a part of an order",
                 "It reads well and its tests pass.\n\nOne note on rounding is on the card.",
                 "changed, src/refund.rs +84 −3\ntests/refund.rs +41 −2",
                 "done, brings it into main if cargo test passes; your files in ~/code/shop change with it",
-                "asked, 10:36", "Not yet", "Say what's missing, and reviewer works on.",
+                "asked, 10:36", "Not yet", "Say what's missing, and code-reviewer works on.",
                 "Say it's done on your Mac, That brings its changes into your files.",
             ]),
             (43, [
@@ -148,7 +148,7 @@ import Testing
                         """
                         {"kind": "card", "project": "shop", "title": "Export the orders as Excel too",
                          "description": "Add an .xlsx download.", "labels": ["ui"],
-                         "ready": {"assignee": "developer", "starts": "a run of developer"}}
+                         "ready": {"assignee": "backend-developer", "starts": "a run of backend-developer"}}
                         """)
                 ),
                 (
@@ -168,11 +168,11 @@ import Testing
                 ("asks which browsers to test", Self.question),
                 (
                     "mentioned you in shop",
-                    #"{"kind": "mention", "bot": "qa", "channel": "shop", "run": 1, "text": "@you #88 needs it."}"#
+                    #"{"kind": "mention", "bot": "tester", "channel": "shop", "run": 1, "text": "@you #88 needs it."}"#
                 ),
                 (
-                    "bots/developer/bot.toml changed outside Forge",
-                    #"{"kind": "trust", "path": "bots/developer/bot.toml", "change": "changed", "sha256": "x", "diff": \#(diff)}"#
+                    "bots/backend-developer/bot.toml changed outside Forge",
+                    #"{"kind": "trust", "path": "bots/backend-developer/bot.toml", "change": "changed", "sha256": "x", "diff": \#(diff)}"#
                 ),
                 ("May lead read your code?", try #require(Asks.all["read_code"]?.first)),
                 ("Something new waits for you", #"{"kind": "oracle"}"#),
@@ -280,9 +280,9 @@ import Testing
         try await press("Allow once, asks for Face ID", on: stage)
         try await until { demo.store.waitingAsks.first?.id == 42 }
         try await stage.settle()
-        #expect(try await !stage.heard().contains { $0.label.hasPrefix("qa wants") })
+        #expect(try await !stage.heard().contains { $0.label.hasPrefix("tester wants") })
         let list = try await self.stage(demo.session)
-        #expect(try await !list.heard().contains { $0.label.hasPrefix("qa wants") })
+        #expect(try await !list.heard().contains { $0.label.hasPrefix("tester wants") })
         #expect(demo.session.answers.taken == 1)
     }
 
@@ -415,17 +415,17 @@ import Testing
     @Test func itsWordsGoOnTheCard() async throws {
         let store = try await Demo().store
         let asks = store.waitingAsks
-        let qa = Writer(store, .ask(try #require(store.asker(of: asks[0]))))
-        #expect(qa.talk == .card(85) && qa.about == 85 && qa.at == "on #85" && qa.isPage)
-        #expect(qa.whole("Go on") == "Go on", "the card is that bot's own")
+        let tester = Writer(store, .ask(try #require(store.asker(of: asks[0]))))
+        #expect(tester.talk == .card(85) && tester.about == 85 && tester.at == "on #85" && tester.isPage)
+        #expect(tester.whole("Go on") == "Go on", "the card is that bot's own")
         let done = Writer(store, .ask(try #require(store.asker(of: asks[1]))))
-        #expect(done.talk == .card(80) && done.place == .card(.finished, bot: "reviewer"))
+        #expect(done.talk == .card(80) && done.place == .card(.finished, bot: "code-reviewer"))
         // Somebody else's card: it's named, or the card's own bot would get it.
-        let other = Writer(store, .ask(Asker(bot: "qa", card: 83)))
-        #expect(other.whole("Go on") == "@qa Go on" && other.whole("/stop") == "/stop")
-        let chat = Writer(store, .ask(Asker(bot: "qa")))
+        let other = Writer(store, .ask(Asker(bot: "tester", card: 83)))
+        #expect(other.whole("Go on") == "@tester Go on" && other.whole("/stop") == "/stop")
+        let chat = Writer(store, .ask(Asker(bot: "tester")))
         #expect(chat.talk == .lead && chat.place == .page && chat.at == "in the factory's chat")
-        #expect(chat.bot == "qa" && chat.about == nil && chat.whole("Go on") == "@qa Go on")
+        #expect(chat.bot == "tester" && chat.about == nil && chat.whole("Go on") == "@tester Go on")
         // Forge's own ask is nobody's to answer in words.
         var forges = asks[0]
         forges.requestedBy = "forge"

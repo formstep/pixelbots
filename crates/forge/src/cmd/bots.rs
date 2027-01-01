@@ -1,13 +1,21 @@
-//! `forge bot delete`: a bot goes for good, asked about first (ADR 71). A bot
-//! is made and changed by asking one (ADR 38).
+//! Human-only bot identity commands: delete (ADR 71) and rename. A bot is
+//! made and its instructions changed by asking one (ADR 38).
 
 use clap::Subcommand;
 use forge::Client;
 use forge::text::clean;
-use forge_proto::{BotDeleteParams, BotDeletion, method};
+use forge_proto::{BotDeleteParams, BotDeletion, BotRenameParams, BotRenamed, method};
 
 #[derive(Debug, PartialEq, Eq, Subcommand)]
 pub enum BotCommand {
+    /// Give a bot an unused id. Its history, memories and permissions go
+    /// with it. The factory files are left uncommitted for you to inspect.
+    Rename {
+        /// Its current id.
+        bot: String,
+        /// Its new id, e.g. `code-reviewer`.
+        to: String,
+    },
     /// Delete a bot for good: its folder in the factory's repository and its
     /// memories. What it said and did stays, and its open cards, with no bot
     /// on them. Forge commits nothing. You're asked first.
@@ -25,11 +33,31 @@ pub async fn bot(
     factory: Option<String>,
     command: BotCommand,
 ) -> anyhow::Result<()> {
-    let BotCommand::Delete { bot, yes } = command;
-    let params = BotDeleteParams { factory, bot };
-    let said = delete(client, params, |question| super::confirmed(question, yes)).await?;
+    let said = match command {
+        BotCommand::Delete { bot, yes } => {
+            let params = BotDeleteParams { factory, bot };
+            delete(client, params, |question| super::confirmed(question, yes)).await?
+        }
+        BotCommand::Rename { bot, to } => {
+            rename(client, BotRenameParams { factory, bot, to }).await?
+        }
+    };
     println!("{said}");
     Ok(())
+}
+
+async fn rename(client: &Client, params: BotRenameParams) -> anyhow::Result<String> {
+    let renamed: BotRenamed = client.call(method::BOT_RENAME, &params).await?;
+    let mut said = format!(
+        "✓ {} is now called {}; its history, memories and permissions came along. Inspect and commit the factory's file changes.",
+        clean(&renamed.old),
+        clean(&renamed.bot)
+    );
+    for check in renamed.check {
+        said.push('\n');
+        said.push_str(&clean(&check));
+    }
+    Ok(said)
 }
 
 /// Delete a bot if you say yes to `confirmed`'s question, which says what
@@ -105,6 +133,43 @@ fn counted(n: u32, one: &str, more: &str) -> String {
 mod tests {
     use super::*;
     use crate::cmd::fake_forged;
+
+    #[tokio::test]
+    async fn a_rename_passes_both_ids_and_lists_what_the_operator_must_check() {
+        let (client, forged) = fake_forged::start(|call| {
+            fake_forged::ok(
+                call,
+                BotRenamed {
+                    old: "reviewer".into(),
+                    bot: "code-reviewer".into(),
+                    check: vec!["check AGENTS.md".into()],
+                },
+            )
+        })
+        .await;
+        let said = rename(
+            &client,
+            BotRenameParams {
+                factory: Some("acme".into()),
+                bot: "reviewer".into(),
+                to: "code-reviewer".into(),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(said.contains("reviewer is now called code-reviewer"));
+        assert!(said.ends_with("\ncheck AGENTS.md"));
+        drop(client);
+        let calls = forged.calls().await;
+        assert_eq!(
+            calls.iter().map(|c| c.method.as_str()).collect::<Vec<_>>(),
+            [method::HELLO, method::BOT_RENAME]
+        );
+        assert_eq!(
+            calls[1].params,
+            serde_json::json!({"factory":"acme", "bot":"reviewer", "to":"code-reviewer"})
+        );
+    }
 
     fn reviewer() -> BotDeletion {
         BotDeletion {

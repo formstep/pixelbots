@@ -1,7 +1,7 @@
 [bot]
-id = "qa"
-name = "QA"
-description = "Tests the app"
+id = "tester"
+name = "Tester"
+description = "Tries out finished work and adds tests so that it keeps working"
 
 [permissions]
 files = { read = "always", write = "ask", delete = "never" }

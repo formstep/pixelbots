@@ -31,7 +31,7 @@ and the same `y` makes it: see [Let the lead add one](bots.md#let-the-lead-add-o
 **Or make one yourself,** from a shell:
 
 ```sh
-forge project new csv-export --about "Orders as a CSV file" --bots developer,qa --folder shop
+forge project new csv-export --about "Orders as a CSV file" --bots backend-developer,tester --folder shop
 forge project change csv-export --about "Orders and returns as CSV files"
 forge project list
 ```
@@ -168,10 +168,10 @@ A bot never sees a secret. You grant it by name to some of a bot's commands, and
 value in those commands' environment only, after their rules allow them:
 
 ```toml
-# bots/qa/bot.toml
+# bots/tester/bot.toml
 [bot]
-id = "qa"
-name = "QA"
+id = "tester"
+name = "Tester"
 description = "Tests the product and reports what breaks"
 
 [permissions]

@@ -1,12 +1,12 @@
 {
   "bot.list": [
     {
-      "id": "lead", "name": "lead", "description": "Plans the work and writes the cards",
+      "id": "lead", "name": "lead", "description": "Talks with you, plans the work and hands it to the other bots",
       "face": { "shape": 9, "hue": 0 }, "status": "idle", "standing": null, "run": null, "notes": 0,
       "proposes_projects": true, "proposes_bots": true
     },
     {
-      "id": "developer", "name": "developer", "description": "Writes the code and its tests",
+      "id": "backend-developer", "name": "backend-developer", "description": "Builds what runs behind the apps",
       "face": { "shape": 3, "hue": 4 }, "status": "running", "standing": "working", "run": 151, "notes": 0
     },
     {
@@ -14,11 +14,11 @@
       "face": { "shape": 10, "hue": 2 }, "status": "running", "standing": "working", "run": 152, "notes": 0
     },
     {
-      "id": "qa", "name": "qa", "description": "Tests what the others built",
+      "id": "tester", "name": "tester", "description": "Tries out finished work and adds tests so that it keeps working",
       "face": { "shape": 5, "hue": 3 }, "status": "waiting", "standing": "asks_you", "run": 149, "notes": 0
     },
     {
-      "id": "reviewer", "name": "reviewer", "description": "Reads every change before it's done",
+      "id": "code-reviewer", "name": "code-reviewer", "description": "Reads finished changes and says what must be fixed before they're used",
       "face": { "shape": 2, "hue": 5 }, "status": "idle", "standing": null, "run": null, "notes": 0
     },
     {
@@ -30,12 +30,12 @@
     {
       "name": "shop",
       "about": "The shop's orders, payments and receipts, and the till that goes with it.\n\nAmounts are in cents, never in floats.\n\nA file for bookkeeping has semicolons, not commas.",
-      "bots": ["developer", "mobile", "qa", "reviewer", "designer"], "answers": "lead", "open": 8,
+      "bots": ["backend-developer", "mobile", "tester", "code-reviewer", "designer"], "answers": "lead", "open": 8,
       "waits": true, "last_at_ms": 1798108920000, "quiet": false, "folder": "shop",
       "path": "/Users/you/code/shop", "columns": null, "main": true
     },
     {
-      "name": "invoice pdf", "about": "Every order gets an invoice", "bots": ["developer"],
+      "name": "invoice pdf", "about": "Every order gets an invoice", "bots": ["backend-developer"],
       "answers": "lead", "open": 0, "waits": false, "last_at_ms": 1796227200000, "quiet": true,
       "folder": "shop", "path": "/Users/you/code/shop", "columns": null, "main": false
     },
@@ -46,13 +46,13 @@
     },
     {
       "name": "checkout retry", "about": "A payment that failed is tried again",
-      "bots": ["developer"], "answers": "lead", "open": 0, "waits": false,
+      "bots": ["backend-developer"], "answers": "lead", "open": 0, "waits": false,
       "last_at_ms": 1797256800000, "quiet": true, "folder": "shop", "path": "/Users/you/code/shop",
       "columns": null, "main": false
     },
     {
       "name": "csv import", "about": "Shops bring their orders from another system",
-      "bots": ["developer"], "answers": "lead", "open": 0, "waits": false,
+      "bots": ["backend-developer"], "answers": "lead", "open": 0, "waits": false,
       "last_at_ms": 1797591600000, "quiet": true, "folder": "shop", "path": "/Users/you/code/shop",
       "columns": null, "main": false
     },
@@ -63,7 +63,7 @@
     },
     {
       "name": "checkout", "about": "Customers pay in as few steps as they can",
-      "bots": ["developer", "designer"], "answers": "lead", "open": 2, "waits": true,
+      "bots": ["backend-developer", "designer"], "answers": "lead", "open": 2, "waits": true,
       "last_at_ms": 1798108680000, "quiet": false, "folder": "shop",
       "path": "/Users/you/code/shop", "columns": null, "main": false
     }
@@ -92,7 +92,7 @@
       {
         "seq": 616, "id": "01JFW6ZK3T0000000000000616", "channel": "all", "author": "lead",
         "author_kind": "bot",
-        "text": "Yes. It touches the till and the checkout, so I'd make it a project of its own, **gift cards**: designer first, developer after. #97 would move there from shop's backlog.\n\nShall I make it?",
+        "text": "Yes. It touches the till and the checkout, so I'd make it a project of its own, **gift cards**: designer first, backend-developer after. #97 would move there from shop's backlog.\n\nShall I make it?",
         "ts_ms": 1798108380000, "run_id": "01JFW6ZK3T0000000000000147", "reply": 0,
         "visibility": "all", "approval": null, "news": null
       }
@@ -100,7 +100,7 @@
     "shop": [
       {
         "seq": 620, "id": "01JFW6ZK3T0000000000000620", "channel": "shop", "author": "forge",
-        "author_kind": "forge", "text": "#79 done · developer", "ts_ms": 1798039200000,
+        "author_kind": "forge", "text": "#79 done · backend-developer", "ts_ms": 1798039200000,
         "run_id": "01JFW6ZK3T0000000000000141", "reply": null, "visibility": "all",
         "approval": null, "news": null
       },
@@ -125,15 +125,15 @@
       {
         "seq": 636, "id": "01JFW6ZK3T0000000000000636", "channel": "shop", "author": "lead",
         "author_kind": "bot",
-        "text": "qa checks exactly that on #85. It needs your yes for one command before it can.",
+        "text": "tester checks exactly that on #85. It needs your yes for one command before it can.",
         "ts_ms": 1798103640000, "run_id": "01JFW6ZK3T0000000000000144", "reply": 0,
         "visibility": "all", "approval": null, "news": null
       },
       {
         "seq": 640, "id": "01JFW6ZK3T0000000000000640", "channel": "shop", "author": "forge",
-        "author_kind": "forge", "text": "qa asks you on #85", "ts_ms": 1798108300000,
+        "author_kind": "forge", "text": "tester asks you on #85", "ts_ms": 1798108300000,
         "run_id": "01JFW6ZK3T0000000000000149", "reply": null, "visibility": "all",
-        "approval": { "asks": {"id": 41, "what": "qa asks to run `cargo test --workspace --locked`"} },
+        "approval": { "asks": {"id": 41, "what": "tester asks to run `cargo test --workspace --locked`"} },
         "news": null
       }
     ],
@@ -157,7 +157,7 @@
     ],
     "#80": [
       {
-        "seq": 656, "id": "01JFW6ZK3T0000000000000656", "channel": "#80", "author": "reviewer",
+        "seq": 656, "id": "01JFW6ZK3T0000000000000656", "channel": "#80", "author": "code-reviewer",
         "author_kind": "bot",
         "text": "It reads well and its tests pass.\n\nOne note on rounding is on the card.",
         "ts_ms": 1798108560000, "run_id": "01JFW6ZK3T0000000000000148", "reply": 0,
@@ -166,7 +166,7 @@
     ],
     "#83": [
       {
-        "seq": 660, "id": "01JFW6ZK3T0000000000000660", "channel": "#83", "author": "developer",
+        "seq": 660, "id": "01JFW6ZK3T0000000000000660", "channel": "#83", "author": "backend-developer",
         "author_kind": "bot",
         "text": "The export writes semicolons now. The tests for the import are next.",
         "ts_ms": 1798108860000, "run_id": "01JFW6ZK3T0000000000000151", "reply": 0,
@@ -180,7 +180,7 @@
     ],
     "#84": [
       {
-        "seq": 668, "id": "01JFW6ZK3T0000000000000668", "channel": "#84", "author": "developer",
+        "seq": 668, "id": "01JFW6ZK3T0000000000000668", "channel": "#84", "author": "backend-developer",
         "author_kind": "bot",
         "text": "The payment sandbox answered 503 three times. I stopped there, and nothing was charged.",
         "ts_ms": 1798106280000, "run_id": "01JFW6ZK3T0000000000000145", "reply": 0,
@@ -189,7 +189,7 @@
     ],
     "#85": [
       {
-        "seq": 672, "id": "01JFW6ZK3T0000000000000672", "channel": "#85", "author": "qa",
+        "seq": 672, "id": "01JFW6ZK3T0000000000000672", "channel": "#85", "author": "tester",
         "author_kind": "bot",
         "text": "The file opens in Numbers. For Excel I'd like to run the whole suite first, as its dates come from there.",
         "ts_ms": 1798108290000, "run_id": "01JFW6ZK3T0000000000000149", "reply": 0,
@@ -482,7 +482,7 @@
       "routine": null, "asked": null, "said": null
     },
     {
-      "number": 151, "id": "01JFW6ZK3T0000000000000151", "bot": "developer", "channel": "#83",
+      "number": 151, "id": "01JFW6ZK3T0000000000000151", "bot": "backend-developer", "channel": "#83",
       "status": "running", "wait_reason": null, "standing": "working", "authorization": "you_confirmed",
       "mode": "autonomous", "created_at_ms": 1798108740000, "updated_at_ms": 1798108860000,
       "error": null, "tokens_in": 52000, "tokens_out": 4000, "project": "shop", "card": 83,
@@ -499,7 +499,7 @@
       "asked": null, "said": null
     },
     {
-      "number": 149, "id": "01JFW6ZK3T0000000000000149", "bot": "qa", "channel": "#85",
+      "number": 149, "id": "01JFW6ZK3T0000000000000149", "bot": "tester", "channel": "#85",
       "status": "waiting", "wait_reason": "permission", "standing": "asks_you",
       "authorization": "you_confirmed", "mode": "autonomous", "created_at_ms": 1798108260000, "updated_at_ms": 1798108300000,
       "error": null, "tokens_in": 52000, "tokens_out": 4000, "project": "shop", "card": 85,
@@ -508,7 +508,7 @@
       "said": "The file opens in Numbers. For Excel I'd like to run the whole suite first, as its dates come from there."
     },
     {
-      "number": 148, "id": "01JFW6ZK3T0000000000000148", "bot": "reviewer", "channel": "#80",
+      "number": 148, "id": "01JFW6ZK3T0000000000000148", "bot": "code-reviewer", "channel": "#80",
       "status": "completed", "wait_reason": null, "standing": "finished", "authorization": "you_confirmed",
       "mode": "autonomous", "created_at_ms": 1798108290000, "updated_at_ms": 1798108560000,
       "error": null, "tokens_in": 52000, "tokens_out": 4000, "project": "shop", "card": 80,
@@ -523,10 +523,10 @@
       "error": null, "tokens_in": 52000, "tokens_out": 4000, "project": "shop", "card": null,
       "card_title": null, "tainted": false, "taint_sources": [], "routine": null,
       "asked": "Customers ask for gift cards. Can we do that?",
-      "said": "Yes. It touches the till and the checkout, so I'd make it a project of its own, **gift cards**: designer first, developer after. #97 would move there from shop's backlog.\n\nShall I make it?"
+      "said": "Yes. It touches the till and the checkout, so I'd make it a project of its own, **gift cards**: designer first, backend-developer after. #97 would move there from shop's backlog.\n\nShall I make it?"
     },
     {
-      "number": 145, "id": "01JFW6ZK3T0000000000000145", "bot": "developer", "channel": "#84",
+      "number": 145, "id": "01JFW6ZK3T0000000000000145", "bot": "backend-developer", "channel": "#84",
       "status": "failed", "wait_reason": null, "standing": "failed", "authorization": "you_confirmed",
       "mode": "autonomous", "created_at_ms": 1798105800000, "updated_at_ms": 1798106280000,
       "error": "the payment sandbox answered 503", "tokens_in": 52000, "tokens_out": 4000,
@@ -543,7 +543,7 @@
       "said": "The board has 4 cards in progress and nothing blocked."
     },
     {
-      "number": 141, "id": "01JFW6ZK3T0000000000000141", "bot": "developer", "channel": "#79",
+      "number": 141, "id": "01JFW6ZK3T0000000000000141", "bot": "backend-developer", "channel": "#79",
       "status": "completed", "wait_reason": null, "standing": "finished", "authorization": "you_confirmed",
       "mode": "autonomous", "created_at_ms": 1798037400000, "updated_at_ms": 1798039200000,
       "error": null, "tokens_in": 52000, "tokens_out": 4000, "project": "shop", "card": 79,
@@ -553,7 +553,7 @@
   ],
   "approval.list": [
     {
-      "id": 41, "status": "pending", "run": 149, "requested_by": "qa", "channel": "#85",
+      "id": 41, "status": "pending", "run": 149, "requested_by": "tester", "channel": "#85",
       "ask": {
         "kind": "permission", "tool": "run_command",
         "target": {
@@ -566,11 +566,11 @@
       "answer": null, "created_at_ms": 1798108300000
     },
     {
-      "id": 42, "status": "pending", "run": 148, "requested_by": "reviewer", "channel": "#80",
+      "id": 42, "status": "pending", "run": 148, "requested_by": "code-reviewer", "channel": "#80",
       "ask": {
         "kind": "done", "card": 80, "title": "Refund a part of an order", "workflow": null,
         "said": {
-          "bot": "reviewer", "message": "01JFW6ZK3T0000000000000656", "at_ms": 1798108560000,
+          "bot": "code-reviewer", "message": "01JFW6ZK3T0000000000000656", "at_ms": 1798108560000,
           "text": "It reads well and its tests pass.\n\nOne note on rounding is on the card."
         },
         "tainted": false, "edited": [],
@@ -599,7 +599,7 @@
           },
           "by_pull_request": false
         },
-        "starts": [], "stays": [], "sets_off": [], "works_on": "reviewer", "changed": null,
+        "starts": [], "stays": [], "sets_off": [], "works_on": "code-reviewer", "changed": null,
         "agreed_at_ms": null, "missed": null
       },
       "shown": "5f1d3a0c9b7e42688f20c1d4e6a7b3950d8c2f4e1a6b79c3d5e8f0a1b2c4d6e7",
@@ -749,7 +749,7 @@
         "number": 88, "project": "shop", "column": "ready", "place": null,
         "title": "Tax rates for 2026",
         "description": "The rates that change on 1 January, for every country the shop sells in.\n\n- The old rate stays for orders of this year\n- A receipt says which rate it used",
-        "priority": "normal", "labels": [], "assignee": { "bot": "developer" }, "due": null,
+        "priority": "normal", "labels": [], "assignee": { "bot": "backend-developer" }, "due": null,
         "blocked_by": [83], "version": 2, "created_by": { "bot": "lead" },
         "created_at_ms": 1798103160000, "updated_at_ms": 1798106400000, "run": null,
         "waits_for": [83], "workflow": null, "workflow_run": null, "coming": null,
@@ -769,7 +769,7 @@
         "title": "Faster search",
         "description": "A search by name takes 3 seconds in a shop with 40,000 customers. The database can keep an index that makes it immediate.\n\n- Names, mail addresses and order numbers\n- The ten best matches come first",
         "priority": "normal", "labels": [],
-        "assignee": { "bot": "developer" }, "due": null, "blocked_by": [83], "version": 2,
+        "assignee": { "bot": "backend-developer" }, "due": null, "blocked_by": [83], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1798103340000,
         "updated_at_ms": 1798103340000, "run": null, "waits_for": [83], "workflow": null,
         "workflow_run": null, "coming": null, "standing": "waits_for_cards", "on_no_branch": null
@@ -778,11 +778,11 @@
         "number": 83, "project": "shop", "column": "in_progress", "place": null,
         "title": "Semicolons, not commas",
         "description": "The export writes semicolons between its columns, as Excel here needs them. The import still reads both.",
-        "priority": "normal", "labels": [], "assignee": { "bot": "developer" }, "due": null,
+        "priority": "normal", "labels": [], "assignee": { "bot": "backend-developer" }, "due": null,
         "blocked_by": [], "version": 2, "created_by": { "bot": "lead" },
         "created_at_ms": 1798103520000, "updated_at_ms": 1798108740000,
         "run": {
-          "number": 151, "bot": "developer", "status": "running", "wait_reason": null,
+          "number": 151, "bot": "backend-developer", "status": "running", "wait_reason": null,
           "standing": "working"
         },
         "waits_for": [], "workflow": "feature",
@@ -795,11 +795,11 @@
       {
         "number": 84, "project": "shop", "column": "in_progress", "place": null,
         "title": "Retry a failed payment", "description": "", "priority": "normal", "labels": [],
-        "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
+        "assignee": { "bot": "backend-developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1797930000000,
         "updated_at_ms": 1798106280000,
         "run": {
-          "number": 145, "bot": "developer", "status": "failed", "wait_reason": null,
+          "number": 145, "bot": "backend-developer", "status": "failed", "wait_reason": null,
           "standing": "failed"
         },
         "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
@@ -808,11 +808,11 @@
       {
         "number": 85, "project": "shop", "column": "in_progress", "place": null,
         "title": "Check the file in Excel", "description": "", "priority": "normal", "labels": [],
-        "assignee": { "bot": "qa" }, "due": null, "blocked_by": [], "version": 2,
+        "assignee": { "bot": "tester" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1798103580000,
         "updated_at_ms": 1798108260000,
         "run": {
-          "number": 149, "bot": "qa", "status": "waiting", "wait_reason": "permission",
+          "number": 149, "bot": "tester", "status": "waiting", "wait_reason": "permission",
           "standing": "asks_you"
         },
         "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
@@ -836,11 +836,11 @@
         "number": 80, "project": "shop", "column": "review", "place": null,
         "title": "Refund a part of an order",
         "description": "A refund is never more than what was paid.", "priority": "normal",
-        "labels": [], "assignee": { "bot": "reviewer" }, "due": null, "blocked_by": [],
+        "labels": [], "assignee": { "bot": "code-reviewer" }, "due": null, "blocked_by": [],
         "version": 2, "created_by": "you", "created_at_ms": 1797930000000,
         "updated_at_ms": 1798108560000,
         "run": {
-          "number": 148, "bot": "reviewer", "status": "completed", "wait_reason": null,
+          "number": 148, "bot": "code-reviewer", "status": "completed", "wait_reason": null,
           "standing": "finished"
         },
         "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
@@ -876,7 +876,7 @@
       {
         "number": 101, "project": "shop", "column": "backlog", "place": null,
         "title": "Sort customers by name", "description": "", "priority": "normal", "labels": [],
-        "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
+        "assignee": { "bot": "backend-developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": "you", "created_at_ms": 1798101000000, "updated_at_ms": 1798101000000,
         "run": null, "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
         "on_no_branch": null
@@ -940,11 +940,11 @@
       {
         "number": 79, "project": "shop", "column": "done", "place": null,
         "title": "Paginate GET /orders", "description": "", "priority": "normal", "labels": [],
-        "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
+        "assignee": { "bot": "backend-developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1798039200000,
         "run": {
-          "number": 141, "bot": "developer", "status": "completed", "wait_reason": null,
+          "number": 141, "bot": "backend-developer", "status": "completed", "wait_reason": null,
           "standing": "finished"
         },
         "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
@@ -953,7 +953,7 @@
       {
         "number": 78, "project": "shop", "column": "done", "place": null,
         "title": "Export endpoint", "description": "", "priority": "normal", "labels": [],
-        "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
+        "assignee": { "bot": "backend-developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1798023720000, "run": null, "waits_for": [], "workflow": null,
         "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
@@ -961,7 +961,7 @@
       {
         "number": 77, "project": "shop", "column": "done", "place": null,
         "title": "Search by customer", "description": "", "priority": "normal", "labels": [],
-        "assignee": { "bot": "qa" }, "due": null, "blocked_by": [], "version": 2,
+        "assignee": { "bot": "tester" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797959100000, "run": null, "waits_for": [], "workflow": null,
         "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
@@ -969,7 +969,7 @@
       {
         "number": 75, "project": "shop", "column": "done", "place": null,
         "title": "A receipt by mail", "description": "", "priority": "normal", "labels": [],
-        "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
+        "assignee": { "bot": "backend-developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797957600000, "run": null, "waits_for": [], "workflow": null,
         "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
@@ -977,7 +977,7 @@
       {
         "number": 74, "project": "shop", "column": "done", "place": null,
         "title": "Round to the cent", "description": "", "priority": "normal", "labels": [],
-        "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
+        "assignee": { "bot": "backend-developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797938100000, "run": null, "waits_for": [], "workflow": null,
         "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
@@ -985,7 +985,7 @@
       {
         "number": 73, "project": "shop", "column": "done", "place": null,
         "title": "Tax on a refund", "description": "", "priority": "normal", "labels": [],
-        "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
+        "assignee": { "bot": "backend-developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797868800000, "run": null, "waits_for": [], "workflow": null,
         "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
@@ -1000,7 +1000,7 @@
       },
       {
         "number": 71, "project": "shop", "column": "done", "place": null, "title": "Close the day",
-        "description": "", "priority": "normal", "labels": [], "assignee": { "bot": "developer" },
+        "description": "", "priority": "normal", "labels": [], "assignee": { "bot": "backend-developer" },
         "due": null, "blocked_by": [], "version": 2, "created_by": { "bot": "lead" },
         "created_at_ms": 1795510800000, "updated_at_ms": 1797696000000, "run": null,
         "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
@@ -1009,7 +1009,7 @@
       {
         "number": 70, "project": "shop", "column": "done", "place": null,
         "title": "Test the close of a day", "description": "", "priority": "normal", "labels": [],
-        "assignee": { "bot": "qa" }, "due": null, "blocked_by": [], "version": 2,
+        "assignee": { "bot": "tester" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797609600000, "run": null, "waits_for": [], "workflow": null,
         "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
@@ -1017,7 +1017,7 @@
       {
         "number": 68, "project": "shop", "column": "done", "place": null,
         "title": "Change for cash", "description": "", "priority": "normal", "labels": [],
-        "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
+        "assignee": { "bot": "backend-developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797523200000, "run": null, "waits_for": [], "workflow": null,
         "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
@@ -1032,7 +1032,7 @@
       },
       {
         "number": 66, "project": "shop", "column": "done", "place": null, "title": "Pay by card",
-        "description": "", "priority": "normal", "labels": [], "assignee": { "bot": "developer" },
+        "description": "", "priority": "normal", "labels": [], "assignee": { "bot": "backend-developer" },
         "due": null, "blocked_by": [], "version": 2, "created_by": { "bot": "lead" },
         "created_at_ms": 1795510800000, "updated_at_ms": 1797350400000, "run": null,
         "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
@@ -1041,14 +1041,14 @@
       {
         "number": 64, "project": "shop", "column": "done", "place": null,
         "title": "Review the card payment", "description": "", "priority": "normal", "labels": [],
-        "assignee": { "bot": "reviewer" }, "due": null, "blocked_by": [], "version": 2,
+        "assignee": { "bot": "code-reviewer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797264000000, "run": null, "waits_for": [], "workflow": null,
         "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
       },
       {
         "number": 63, "project": "shop", "column": "done", "place": null, "title": "Orders table",
-        "description": "", "priority": "normal", "labels": [], "assignee": { "bot": "developer" },
+        "description": "", "priority": "normal", "labels": [], "assignee": { "bot": "backend-developer" },
         "due": null, "blocked_by": [], "version": 2, "created_by": { "bot": "lead" },
         "created_at_ms": 1795510800000, "updated_at_ms": 1797177600000, "run": null,
         "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
@@ -1065,7 +1065,7 @@
       {
         "number": 60, "project": "shop", "column": "done", "place": null,
         "title": "Customers table", "description": "", "priority": "normal", "labels": [],
-        "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
+        "assignee": { "bot": "backend-developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797004800000, "run": null, "waits_for": [], "workflow": null,
         "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
@@ -1081,7 +1081,7 @@
       {
         "number": 57, "project": "shop", "column": "done", "place": null,
         "title": "Money in cents", "description": "", "priority": "normal", "labels": [],
-        "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
+        "assignee": { "bot": "backend-developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1796832000000, "run": null, "waits_for": [], "workflow": null,
         "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
@@ -1089,14 +1089,14 @@
       {
         "number": 55, "project": "shop", "column": "done", "place": null,
         "title": "Test the totals", "description": "", "priority": "normal", "labels": [],
-        "assignee": { "bot": "qa" }, "due": null, "blocked_by": [], "version": 2,
+        "assignee": { "bot": "tester" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1796745600000, "run": null, "waits_for": [], "workflow": null,
         "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
       },
       {
         "number": 53, "project": "shop", "column": "done", "place": null, "title": "Log in",
-        "description": "", "priority": "normal", "labels": [], "assignee": { "bot": "developer" },
+        "description": "", "priority": "normal", "labels": [], "assignee": { "bot": "backend-developer" },
         "due": null, "blocked_by": [], "version": 2, "created_by": { "bot": "lead" },
         "created_at_ms": 1795510800000, "updated_at_ms": 1796659200000, "run": null,
         "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
@@ -1126,7 +1126,7 @@
       {
         "number": 41, "project": "checkout", "column": "ready", "place": null,
         "title": "A second address", "description": "", "priority": "normal", "labels": [],
-        "assignee": { "bot": "developer" }, "due": null, "blocked_by": [40], "version": 2,
+        "assignee": { "bot": "backend-developer" }, "due": null, "blocked_by": [40], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1797930000000,
         "updated_at_ms": 1798102800000, "run": null, "waits_for": [40], "workflow": null,
         "workflow_run": null, "coming": null, "standing": "waits_for_cards", "on_no_branch": null
@@ -1290,13 +1290,13 @@
       },
       {
         "name": "nightly-e2e", "on": "schedule", "when": "every day at 02:00", "project": "shop",
-        "action": { "kind": "bot", "bot": "qa" },
+        "action": { "kind": "bot", "bot": "tester" },
         "instruction": "Run the end-to-end tests and say what broke.", "guards": ["1 run a day"],
         "switch": "on", "last": null, "next_ms": 1798164000000
       },
       {
         "name": "heal-incident", "on": "error_source", "when": "an incident opens",
-        "project": "shop", "action": { "kind": "bot", "bot": "developer" },
+        "project": "shop", "action": { "kind": "bot", "bot": "backend-developer" },
         "instruction": "Find the cause, fix it if the fix is small, and say what you did.",
         "guards": ["3 runs a day"], "switch": "tripped", "last": null, "next_ms": null
       }

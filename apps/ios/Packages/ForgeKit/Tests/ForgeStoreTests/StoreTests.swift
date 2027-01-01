@@ -588,9 +588,9 @@ import Testing
     @Test func aBotIsBusyWithAnotherRun() async throws {
         let store = try await World.open().acme
         let its = try #require(store.runs.value?.first { $0.number == 151 })
-        #expect(store.isBusy("developer", but: "new"))
-        #expect(!store.isBusy("developer", but: its.id))
-        #expect(!store.isBusy("reviewer", but: "new"))
+        #expect(store.isBusy("backend-developer", but: "new"))
+        #expect(!store.isBusy("backend-developer", but: its.id))
+        #expect(!store.isBusy("code-reviewer", but: "new"))
     }
 
     @Test func aBotsCardsAreThoseOfTheProjectsAtWork() async throws {

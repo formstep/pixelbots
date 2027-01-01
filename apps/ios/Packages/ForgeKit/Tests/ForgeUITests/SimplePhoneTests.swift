@@ -52,7 +52,7 @@ import Testing
         #expect(whereAt.questions(in: demo.store).shown == .ask(41))
         #expect(demo.store.chat(.lead).draft == "Keep these words")
         let heard = try await stage.heard()
-        #expect(heard.contains { $0.label.hasPrefix("qa wants to run a command") })
+        #expect(heard.contains { $0.label.hasPrefix("tester wants to run a command") })
         #expect(heard.filter { $0.label.hasSuffix("asks for Face ID") }.allSatisfy { !$0.isOn })
         try #require(heard.first { $0.label == "Later" }).press()
         try await stage.settle()
@@ -72,13 +72,13 @@ import Testing
         demo.store.chat(.lead).draft = "keep the header"
         let stage = try await Stage(
             FirstScreen(session: demo.session, tab: .bots), of: demo.session, .dark, whereAt)
-        try #require(try await stage.heard().first { $0.label.hasPrefix("developer,") }).press()
+        try #require(try await stage.heard().first { $0.label.hasPrefix("backend-developer,") }).press()
         try await stage.settle()
-        let talk = try #require(try await stage.heard().first { $0.label == "Talk to developer" })
+        let talk = try #require(try await stage.heard().first { $0.label == "Talk to backend-developer" })
         talk.press()
         #expect(whereAt.tab == .chats)
         #expect(whereAt.open[.chats, default: []].isEmpty)
-        #expect(demo.store.chat(.lead).draft == "@developer keep the header")
+        #expect(demo.store.chat(.lead).draft == "@backend-developer keep the header")
         #expect(demo.store.chat(.lead).outgoing.isEmpty)
         #expect(whereAt.takesWords(for: .lead))
         #expect(!whereAt.takesWords(for: .lead))
@@ -89,16 +89,16 @@ import Testing
         let at = Whereabouts()
         at.tap(.projects)
         at.push(.project("shop"))
-        at.push(.bot("developer"))
+        at.push(.bot("backend-developer"))
         let stage = try await Stage(
-            PushedScreen(session: demo.session, place: .bot("developer"), tab: .projects),
-            of: demo.session, .dark, at, at: .bot("developer"))
+            PushedScreen(session: demo.session, place: .bot("backend-developer"), tab: .projects),
+            of: demo.session, .dark, at, at: .bot("backend-developer"))
         let heard = try await stage.heard()
-        #expect(heard.contains { $0.label.hasPrefix("developer,") && $0.isSelected })
+        #expect(heard.contains { $0.label.hasPrefix("backend-developer,") && $0.isSelected })
         #expect(heard.contains { $0.label == "Today" })
-        #expect(heard.contains { $0.label == "Talk to developer" })
+        #expect(heard.contains { $0.label == "Talk to backend-developer" })
         #expect(!heard.contains { $0.role == "AXTextField" })
-        #expect(at.open[.projects] == [.project("shop"), .bot("developer")])
+        #expect(at.open[.projects] == [.project("shop"), .bot("backend-developer")])
         try stage.picture().keep("phone-linked-bot-dark")
     }
 
@@ -149,11 +149,11 @@ import Testing
         let demo = try await Demo()
         let clock = demo.session.clock
         let seen = Seen(demo.store, at: Moment(clock.now(), calendar: clock.calendar), isAway: false)
-        let bot = try #require(demo.store.team.first { $0.id == "developer" })
+        let bot = try #require(demo.store.team.first { $0.id == "backend-developer" })
         let stage = try await Stage(
-            PhoneBotChoice(bot: bot, seen: seen, selected: "qa", choose: {}),
+            PhoneBotChoice(bot: bot, seen: seen, selected: "tester", choose: {}),
             of: demo.session, .dark)
-        let button = try #require(try await stage.heard().first { $0.label.hasPrefix("developer,") })
+        let button = try #require(try await stage.heard().first { $0.label.hasPrefix("backend-developer,") })
         #expect(button.frame.width >= Phone.botChoice)
         #expect(abs(button.frame.height - Phone.botChoiceHeight) < 1)
     }
@@ -175,16 +175,16 @@ import Testing
                     shop.press()
                     #expect(whereAt.open[tab] == [.project("shop")])
                 } else {
-                    let developer = try #require(heard.first { $0.label.hasPrefix("developer,") })
-                    developer.press()
+                    let builder = try #require(heard.first { $0.label.hasPrefix("backend-developer,") })
+                    builder.press()
                     try await stage.settle()
-                    #expect(try await stage.heard().contains { $0.label == "Writes the code and its tests" })
-                    let selected = try #require(try await stage.heard().first { $0.label.hasPrefix("developer,") })
+                    #expect(try await stage.heard().contains { $0.label == "Builds what runs behind the apps" })
+                    let selected = try #require(try await stage.heard().first { $0.label.hasPrefix("backend-developer,") })
                     #expect(selected.isSelected)
                     try stage.picture().keep("simple-bots-selected-\(setting.name)")
                     selected.press()
                     try await stage.settle()
-                    #expect(try await !stage.heard().contains { $0.label == "Writes the code and its tests" })
+                    #expect(try await !stage.heard().contains { $0.label == "Builds what runs behind the apps" })
                 }
             }
         }

@@ -21,7 +21,7 @@ import Testing
         let demo = try await Demo()
         var all: [Stage.Heard] = []
         for tab in Tabs.allCases { all += try await stage(demo, tab).heard() }
-        for place in [Place.project("shop"), .card(83), .bot("developer"), .ask(41)] {
+        for place in [Place.project("shop"), .card(83), .bot("backend-developer"), .ask(41)] {
             all += try await stage(demo, .projects, place: place).heard()
         }
         #expect(!all.isEmpty)
@@ -46,7 +46,7 @@ import Testing
 
     @Test func theTabsRemainOnPushedPages() async throws {
         let demo = try await Demo()
-        for place in [Place.project("shop"), .quiet, .card(83), .bot("developer")] {
+        for place in [Place.project("shop"), .quiet, .card(83), .bot("backend-developer")] {
             let heard = try await stage(demo, .projects, place: place).heard()
             #expect(heard.contains { $0.role == "AXTabGroup" }, "\(place)")
             #expect(!heard.contains { $0.role == "AXTextField" })

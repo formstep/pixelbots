@@ -57,7 +57,7 @@ at once. `n` makes nothing. Commit the new folder to share the bot with your tea
 A bot made so may do as much as one of the bots Forge ships, but never as much as its lead. For more,
 change the `[permissions]` in its `bot.toml` yourself: no bot can.
 
-To have a bot work otherwise from now on, tell the lead: `qa should always test with an empty file`. It
+To have a bot work otherwise from now on, tell the lead: `tester should always test with an empty file`. It
 proposes the new instructions, and you see the lines that go and come. Nothing else of the bot changes.
 If you edited them while the ask waited, `y` writes nothing and you're asked again with yours.
 
@@ -67,6 +67,13 @@ new message.
 This takes a line in `bots/lead/bot.toml`, under `[permissions]`: `bots = "ask"`. A new factory's lead
 has it. In a factory you already have, add it, commit it and run `forge factory reload`; or
 save the file and say yes to it in Waiting. There's no `always`: you say yes to each.
+
+## Rename one
+
+Only you may change a bot's id, on the Mac with its factory. Use
+`forge bot rename reviewer code-reviewer`, not a folder move or an edit to `bot.id`.
+Its history, memories and permissions come along; [renaming a bot](renaming-bots.md)
+says what to finish first and which references to check afterwards.
 
 ## Add a bot yourself
 
@@ -170,7 +177,7 @@ The factory has its `chat`, its `activity`, what was `used`, the `knowledge` all
 the `settings`.
 What you began to write stays with its card, its bot or its chat.
 
-Mention the bots you want, by id (`@qa`) or by the `name` in their `bot.toml`, and they answer. Forge
+Mention the bots you want, by id (`@tester`) or by the `name` in their `bot.toml`, and they answer. Forge
 shows every bot by its id, the lead as `lead`. It first shows `starts docs-writer · ⏎ start · esc edit`: Enter starts them. On a bot's page
 you needn't mention it.
 
@@ -198,8 +205,8 @@ You say which bots are in a project, and what it's about, which every run in it 
 is in the factory's files, so nothing you pull changes them, and no bot can:
 
 ```sh
-forge project new docs --bots docs-writer,reviewer --about "The README and the user guide." --folder shop
-forge project change docs --bots docs-writer,reviewer,qa
+forge project new docs --bots docs-writer,code-reviewer --about "The README and the user guide." --folder shop
+forge project change docs --bots docs-writer,code-reviewer,tester
 forge project list
 ```
 
@@ -212,7 +219,7 @@ lists more than `all`, and says which commands make each channel a project befor
 file. The project made under a channel's name has its messages.
 
 Bots leave each other notes and ask each other questions without you. A bot that writes
-`@developer` starts nothing: it waits in Waiting until you say yes. Its `@you` lands there too.
+`@backend-developer` starts nothing: it waits in Waiting until you say yes. Its `@you` lands there too.
 
 A bot saves memories for its later runs. What it learns in a project stays in that project: its runs
 there start with those memories, the ones that share words with what it's asked first. For something

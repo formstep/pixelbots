@@ -21,7 +21,7 @@ struct Scene: Hashable, CustomTestStringConvertible {
         Scene(name: "project", tab: .projects, place: .project(name))
     }
     static let shop = project("shop")
-    static let bot = Scene(name: "bot", tab: .bots, place: .bot("developer"))
+    static let bot = Scene(name: "bot", tab: .bots, place: .bot("backend-developer"))
     static let used = Scene(name: "used", tab: .chats, place: .used)
     static let all = [chats, projects, bots, shop, bot, used]
 }

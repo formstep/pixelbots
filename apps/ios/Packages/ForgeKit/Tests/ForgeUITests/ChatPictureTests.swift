@@ -30,7 +30,7 @@ import Testing
 
     @Test func aChatOpensAtWhatYouJustSent() async throws {
         let demo = try await Demo()
-        _ = await demo.store.send("Look at the header row @developer", to: .lead)
+        _ = await demo.store.send("Look at the header row @backend-developer", to: .lead)
         let heard = try await stage(demo).heard()
         let yours = try #require(heard.last { $0.label.contains("Look at the header row") })
         let prompt = try #require(heard.first { $0.role == "AXTextField" })
@@ -77,12 +77,12 @@ import Testing
 
     @Test func aTapOnABotWritesItsName() async throws {
         let demo = try await Demo()
-        demo.store.chat(.lead).draft = "Look at the header row @de"
+        demo.store.chat(.lead).draft = "Look at the header row @ba"
         let stage = try await stage(demo)
-        try #require(try await stage.heard().first { $0.label == "developer" }).press()
+        try #require(try await stage.heard().first { $0.label == "backend-developer" }).press()
         let heard = try await stage.heard()
-        #expect(heard.first { $0.role == "AXTextField" }?.value == "Look at the header row @developer ")
-        #expect(!heard.contains { $0.role == "AXButton" && $0.label == "developer" })
+        #expect(heard.first { $0.role == "AXTextField" }?.value == "Look at the header row @backend-developer ")
+        #expect(!heard.contains { $0.role == "AXButton" && $0.label == "backend-developer" })
     }
 
     @Test func whatIsntSentStaysAndSaysWhy() async throws {
@@ -90,7 +90,7 @@ import Testing
         let demo = try await Demo(link: link)
         let refusal = "the factory acme is being loaded again; try in a moment"
         link.refuse(.channelPost, refusal)
-        _ = await demo.store.send("Then the @developer builds it.", to: .lead)
+        _ = await demo.store.send("Then the @backend-developer builds it.", to: .lead)
         let refused = try await stage(demo).heard()
         #expect(refused.contains { $0.label == refusal })
         let buttons = refused.filter { ["Send again", "Delete"].contains($0.label) }
@@ -106,8 +106,8 @@ import Testing
     }
 
     @Test(arguments: [
-        ("Ask @de", ["developer", "designer"]),
-        ("@developer look at #83", ["Sending starts developer"]),
+        ("Ask @ba", ["backend-developer"]),
+        ("@backend-developer look at #83", ["Sending starts backend-developer"]),
         ("@nobody look", ["nobody"]),
     ])
     func theLineOverThePromptSaysWhoStarts(text: String, says: [String]) async throws {

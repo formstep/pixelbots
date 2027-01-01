@@ -103,6 +103,8 @@ async fn a_bot_is_reached_and_stopped_in_the_factorys_chat_a_project_and_on_a_ca
 const AS_BEFORE: &str = "
     ALTER TABLE proposals DROP COLUMN project;
     ALTER TABLE artifacts DROP COLUMN project;
+    DROP TABLE bot_rename_pending;
+    DROP TABLE renamed_bots;
     DROP TABLE factory_pause;
     DROP TABLE bots_leaving;
     ALTER TABLE bot_faces DROP COLUMN deleted;

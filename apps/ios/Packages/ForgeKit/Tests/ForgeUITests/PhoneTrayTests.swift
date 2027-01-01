@@ -87,8 +87,8 @@ import Testing
 
     @Test func missingSnapshotAndUnreadPreviewsCannotApproveDone() async throws {
         let missing = """
-            [{"id":42,"requested_by":"reviewer","channel":"#80","created_at_ms":1,
-              "ask":{"kind":"done","card":80,"title":"Refunds","works_on":"reviewer","starts":[]}}]
+            [{"id":42,"requested_by":"code-reviewer","channel":"#80","created_at_ms":1,
+              "ask":{"kind":"done","card":80,"title":"Refunds","works_on":"code-reviewer","starts":[]}}]
             """
         let demo = try await Demo(link: StagedLink(answers: [.approvalList: missing], answerMeans: DemoLink().answerMeans))
         let absent = try await question(demo, id: 42)
@@ -106,7 +106,7 @@ import Testing
         try await stage.settle()
         let heard = try await stage.heard()
         #expect(heard.count { $0.label == "lead, opens its page" } == 1)
-        #expect(heard.contains { $0.label.hasPrefix("qa wants to run a command") })
+        #expect(heard.contains { $0.label.hasPrefix("tester wants to run a command") })
         try stage.picture().keep("phone-root-chat-dark")
     }
 
