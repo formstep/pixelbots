@@ -783,13 +783,14 @@ below distinguish their words even without color. Without a description, the ori
 ### Chat and its prompt
 
 Chat is the conversation with the lead. Every reply has its bot's small face, name
-and a muted Footnote time over its first bubble, including the lead. At large text
+and a muted Footnote time over its first bubble, including the lead. Leave 32 points
+before the sender line and 12 points between it and the reply or result. At large text
 sizes let the time move under the name. Your time sits below the last bubble.
 Place Change instruction beside it for a single known card. Your words stand at
 the trailing edge on `raised`, a bot's at the leading edge on `panel`. Keep the author's
 identity, Markdown, previous-message navigation and the states of a message being sent.
 
-An accepted result is one leading Button under its bot’s name. Its ground is `panel`, corners `r-bubble`, outline `hair` in `field-edge`. Width `Fixed.resultBubble` (300); without a picture on Mac, `Desk.resultText` (320). Fit After whole in `Fixed.resultPreview` (288 × 198), inset `Fixed.resultInset` (6), corners `r-picture`. The heading shows “Result” and the project. The sentence is Headline `text`, wrapping whole, followed by the card number and full title in Footnote `muted` and the filled “See details” action. Use the same action styling as “Change decision”. Inset the text group `space-l` horizontally and `space-m` vertically with `space-m` between items. Without After omit only the picture. Separate results by `space-s`. The whole bubble opens the work; VoiceOver reads bot, sentence, project, card number, title, “Opens the work”. Replace the acceptance line. Show at most three together, then “4 more in shop” opening that project’s Done.
+An accepted result is one leading Button under its bot’s name. Its ground is `panel`, corners `r-bubble`, outline `hair` in `field-edge`. Width `Fixed.resultBubble` (300); without a picture on Mac, `Desk.resultText` (320). Fit After whole in `Fixed.resultPreview` (288 × 198), inset `Fixed.resultInset` (6), corners `r-picture`. The heading shows “Result” and the project. The sentence is Headline `text`, wrapping whole, followed by the card number and full title in Footnote `muted` and the filled “See details” action. Use the same action styling as “Change decision”. Inset the text group `space-l` horizontally and `space-m` vertically with `space-m` between items. Without After omit only the picture. Use the same sender spacing for consecutive results. The whole bubble opens the work; VoiceOver reads bot, sentence, project, card number, title, “Opens the work”. Replace the acceptance line. Show at most three together, then “4 more in shop” opening that project’s Done.
 
 The preview's height is a maximum, not a reserved letterbox: its visible bottom to the result heading is `space-m` (12), with `Fixed.resultInset` only above and at its sides. Project result lists show the date alone under each title, not the project again. Use “Today” for the same day on both apps; a standalone date begins with a capital. On the phone, start the list `space-2xl` below the head. Leave `space-m` above the picture pair in addition to the text group's `space-s`, and put each Before/After label `space-xs` from its top-aligned picture (Onur, #332).
 

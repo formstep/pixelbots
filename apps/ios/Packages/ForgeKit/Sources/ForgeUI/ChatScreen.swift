@@ -522,6 +522,7 @@ struct ChatScreen: View {
         VStack(alignment: .leading, spacing: 0) {
             if row.isFirst {
                 VStack(alignment: .leading, spacing: Space.m) { head(row.line, messages, seen) }
+                    .padding(.top, Space.s)
                     .padding(.bottom, Space.m)
             }
             if isDesk {
