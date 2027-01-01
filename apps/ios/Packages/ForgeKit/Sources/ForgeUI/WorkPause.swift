@@ -10,13 +10,21 @@ extension EnvironmentValues {
 /// The same native-menu item in both apps. No confirmation: resume undoes it.
 struct WorkMenuItem: View {
     let work: FactoryWork
+    /// The phone supplies native pause/play symbols; the Mac keeps its label.
+    var symbol: String?
 
     var body: some View {
         if work.isAvailable {
-            Button(work.isPaused ? LocalizedStringKey("Resume work") : "Pause all work") {
+            Button {
                 // Capture the choice now, rather than toggling a later state.
                 let paused = work.isPaused
                 Task { if paused { await work.resume() } else { await work.pause() } }
+            } label: {
+                if let symbol {
+                    Label(work.isPaused ? LocalizedStringKey("Resume work") : "Pause all work", systemImage: symbol)
+                } else {
+                    Text(work.isPaused ? LocalizedStringKey("Resume work") : "Pause all work")
+                }
             }
             .disabled(!work.canChange)
         }
