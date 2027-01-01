@@ -12,10 +12,22 @@ import Testing
 /// The marks of a state that the app draws itself (apps/ios/DESIGN.md, Icons).
 @Suite struct StateMarks {
     private static let marks: [(standing: Standing, mark: PixelMark)] = [
-        (.working, .tiles), (.failed, .crack), (.asksYou, .field), (.reached, .warning),
+        (.working, .tiles), (.failed, .crack), (.asksYou, .dot), (.reached, .warning),
     ]
 
     // MARK: Their shapes
+
+    @Test func attentionIsASmallBluePixelDot() throws {
+        let dot = try #require(Symbol.waits.pixels)
+        #expect(dot.wide == 9 && dot.high == 9)
+        let widths = (0..<dot.high).map { row in dot.boxes().count { $0.y == row } }
+        #expect(widths == [3, 7, 7, 9, 9, 9, 7, 7, 3])
+        let blue = Paint(markOf: .asksYou).values
+        for color in [blue.dark, blue.light] {
+            #expect(color & 255 > (color >> 8) & 255)
+            #expect((color >> 8) & 255 > color >> 16)
+        }
+    }
 
     @Test func eachIsMadeOfWholePixelsInItsRoom() {
         for mark in PixelMark.allCases {
@@ -92,16 +104,16 @@ import Testing
     }
 
     /// The others on real pages: each as often as it's said there, and none
-    /// between two pixels. The lead now has a field on its own row.
+    /// between two pixels. The lead now has a dot on its own row.
     /// The old run link opens the work, without its former failure/step marks;
     /// Waiting opens the chat's one question, not its old marked heading.
     @MainActor @Test(arguments: [
-        ("board:shop", PixelMark.crack, 1), ("board:shop", .field, 6), ("run:145", .crack, 0), ("waiting", .field, 4),
+        ("board:shop", PixelMark.crack, 1), ("board:shop", .dot, 6), ("run:145", .crack, 0), ("waiting", .dot, 4),
     ])
     func allAreSharpOnTheirPages(_ place: String, _ mark: PixelMark, _ count: Int) async throws {
         let stage = try await desk(place, Self.window, isInFront: true)
         _ = try stage.picture()
-        let paint = mark == .crack ? Paint.failed : .accentFill
+        let paint = mark == .crack ? Paint.failed : .attention
         #expect(try stage.picture().finds(mark, in: paint, .dark, scale: Drawn.scale) == count)
     }
 
@@ -179,7 +191,7 @@ import Testing
             let marks = VStack(alignment: .leading, spacing: Space.s) {
                 FailureLine(words: "It failed.").fixedSize()
                 WarningLine(words: "It warns.").fixedSize()
-                LeadSymbol(symbol: .waits, paint: .accentFill)
+                LeadSymbol(symbol: .waits, paint: .attention)
                 LeadSymbol(symbol: .failed, paint: .failed)
             }
             let drawn = try draw(marks, on: .panel, false, scheme, scale, isDesk: isDesk)
@@ -187,7 +199,7 @@ import Testing
             let found = [scale, 2 * scale].map { drawn.finds(.crack, in: .failed, scheme, scale: $0) }
             #expect(found == (isDesk ? [1, 1] : [0, 2]), "\(isDesk)")
             #expect(drawn.finds(.warning, in: .bad, scheme, scale: scale) == 1, "\(isDesk)")
-            #expect(drawn.finds(.field, in: .accentFill, scheme, scale: 2 * scale) == 1, "\(isDesk)")
+            #expect(drawn.finds(.dot, in: .attention, scheme, scale: 2 * scale) == 1, "\(isDesk)")
         }
     }
 

@@ -37,7 +37,7 @@ struct PhoneBotChoice: View {
                             .livingMarks(state == .working)
                     }
                 }
-                .frame(height: CGFloat(PixelMark.field.high))
+                .frame(height: CGFloat(PixelMark.dot.high))
             }
             .padding(.horizontal, Space.xs)
             .frame(minWidth: Phone.botChoice)

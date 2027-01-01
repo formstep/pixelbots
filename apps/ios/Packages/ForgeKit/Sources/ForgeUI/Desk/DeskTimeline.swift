@@ -27,7 +27,7 @@ struct DeskTimeline: View {
                 let page = AskPage(ask, place, store.leader, seen.moment)
                 DeskWorkRow(
                     store: store, title: place.title ?? page.head, bot: page.bot,
-                    under: "needs you", mark: .field, hasFace: bot == nil
+                    under: "needs you", mark: .dot, hasFace: bot == nil
                 ) { conversation.does(DeskConversation(question: ask.id)) }
             }
             ForEach(active, id: \.number) { run in

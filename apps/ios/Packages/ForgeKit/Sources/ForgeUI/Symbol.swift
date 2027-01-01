@@ -36,7 +36,7 @@ enum Symbol: String, CaseIterable {
     case done = "checkmark"
     case failed = "crack"
     case works = "tiles"
-    case waits = "field"
+    case waits = "dot"
     case stopped = "stop-filled"
     case warns = "warning"
     case opens = "chevron-right"
@@ -135,7 +135,7 @@ enum Symbol: String, CaseIterable {
         switch self {
         case .works: .tiles
         case .failed: .crack
-        case .waits: .field
+        case .waits: .dot
         case .warns: .warning
         default: nil
         }

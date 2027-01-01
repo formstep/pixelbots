@@ -404,7 +404,7 @@ struct AskNotice: View {
     private var line: some View {
         HStack(spacing: Space.m) {
             Symbol.waits.drawn(beside: .body, measures)
-                .foregroundStyle(Paint.accentFill)
+                .foregroundStyle(Paint.attention)
                 .accessibilityHidden(true)
             Text.coded(what, measures, in: .body)
                 .type(.body)

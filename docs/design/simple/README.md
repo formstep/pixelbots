@@ -15,9 +15,8 @@ The factory runs by itself under its lead. A person comes to talk to the lead, t
 3. **Each reply identifies its author.** The bot's face, name and muted time stand together, including for
    the lead. Your own time stands below your words.
 4. **Keep a card's number** in Chat and on the iPhone work page. List rows still use the title.
-5. **The marks are the ones Onur chose** (`PixelMark`, [DESIGN.md](../../../apps/ios/DESIGN.md#marks)): the moving tiles for a bot at work, the empty field
+5. **The marks are the ones Onur chose** (`PixelMark`, [DESIGN.md](../../../apps/ios/DESIGN.md#marks)): the moving tiles for a bot at work, the blue pixel dot
    for "needs you", the broken block for "got stuck". The same ones under a face, in the sidebar, in a row and in the white button over the prompt.
-   Never a tray, a ring or a dot.
 
 ## Where things are
 

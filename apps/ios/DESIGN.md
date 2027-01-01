@@ -70,9 +70,10 @@ the contrast below.
 | `edge` | `#7C7C7C` | `#747982` | An outline that must be seen: "Answer in words", the field for the pairing code. The line where a card ends and what's said on it begins |
 | `text` | `#F0F0F0` | `#0B0C0E` | Names, titles, what a bot or you wrote, a button's label, "needs you", the chosen tab, an unread dot |
 | `muted` | `#A6A6A6` | `#555A63` | Second lines, labels, times, fact names, Pixelbots’ lines, the prompt's hint, the other tabs |
-| `accent-fill` | `#FFFFFF` | `#1F2126` | The accent, the brightest thing on the screen: the field of what waits for you, the count on the Waiting tab, the send button when it's ready, a first-run button |
+| `accent-fill` | `#FFFFFF` | `#1F2126` | The accent, the brightest thing on the screen: the count on Chat, the send button when it's ready, a first-run button |
 | `on-accent` | `#000000` | `#FFFFFF` | Text and symbols on `accent-fill` |
 | `shade` | `#8C8C8C` | `#A6A6A6` | The neutral grey over the Mac app's sidebar, never more than a sixth of it |
+| `attention` | `#58ABFF` | `#0064CC` | The blue pixel dot for work that needs you |
 | `good` | `#86C79A` | `#1B6E3F` | The mark of "working", an added line |
 | `bad` | `#E39187` | `#AD3527` | The mark of "stopped", a warning's mark, Stop's square, a removed line, "Forget this Mac" |
 | `bad-soft` | `#C79A94` | `#854F49` | Red taken halfway to grey: the mark of what failed or was refused, wherever it stands |
@@ -94,7 +95,7 @@ the contrast below.
 
 **What a color means, and it means only that:**
 
-- **The accent is the person's.** The field of what waits for you, how many wait on its tab, and the send
+- **The accent is the person's.** The count of what waits on Chat and the send
   button when there's something to send. Besides those it has one place: the
   one forward button of a first-run screen. It never colors a word, a tab's symbol, a link, a title, the cursor or a
   decoration. **An answer of an ask never has it.**
@@ -115,6 +116,7 @@ must be seen needs 3 to 1.
 |---|---|---|---|---|
 | `text` | 15.43 | 13.62 | 19.57 | 17.45 |
 | `muted` | 7.22 | 6.38 | 6.93 | 6.18 |
+| `attention` | 7.27 | 6.42 | 5.68 | 5.07 |
 | `good` | 8.92 | 7.87 | 6.27 | 5.59 |
 | `bad` | 7.26 | 6.41 | 6.33 | 5.65 |
 | `bad-soft` | 7.10 | 6.27 | 6.54 | 5.83 |
@@ -320,8 +322,7 @@ set is swapped there and in this table. Fluent draws each icon for several sizes
 
 The old mockups keep the icons they were drawn with, Phosphor's, from `docs/design/ios/fonts`;
 older parts of this file and of the specs still call an icon by Phosphor's name (`tray`,
-`caret-right`, `warning-circle`), and the table says what each is now. What waits for you is an
-inbox: Onur chose a tray on 2026-12-25, as a diamond doesn't say that something waits.
+`caret-right`, `warning-circle`), and the table says what each is now. The blue pixel dot marks what waits for you on both devices.
 
 | Use | Icon | Was |
 |---|---|---|
@@ -403,12 +404,12 @@ The Mac app's own buttons, rows and settings, each at 16:
 ### Marks
 
 Four marks are drawn in whole pixels, as the faces are, and not from the icons' font, whose thin lines blur on a
-screen with one pixel a point. Onur chose the first three on 2026-12-31. Both apps draw the same ones (`PixelMark`, `StateMark`).
+screen with one pixel a point. Both apps draw the same ones (`PixelMark`, `StateMark`).
 
 | Mark | Pixels | Use |
 |---|---|---|
 | `tiles` | 11 × 7 | Working: five tiles in a room for six, and the free place goes through it in an eight |
-| `field` | 13 × 9 | What waits for you: "needs you", "finished", "didn't come in", "can go on", an ask's notice, the head of an ask that no bot asks. An empty field with a cursor that doesn't blink |
+| `dot` | 9 × 9 | A solid, stepped circle in `attention` marks work that needs you, an ask’s notice and the head of a question without a pixelbot |
 | `crack` | 13 × 9 | Failed, refused, not sent, a read that failed |
 | `warning` | 2 × 9 | A warning in an ask or over a card's text, a limit nearly used or reached, a card that can't start |
 
@@ -419,8 +420,8 @@ screen with one pixel a point. Onur chose the first three on 2026-12-31. Both ap
 - **The tiles move calmly:** one slides on in 0.12 s, then all rest for 0.28 s. All on a screen move together, and the
   system moves them while the app sleeps. They rest with Reduce Motion, while the Mac is away, and on the Mac in a
   window that isn't in front. No other mark moves.
-- **A tray is a place, a field is a thing that waits:** the tray is on the Waiting tab, on the sidebar's "Waiting for
-  you", and at the factory's name.
+- **The blue dot** stands beside the status or on its own beside a name. VoiceOver reads the status.
+  The button over the prompt uses the opposite appearance’s blue on its inverted ground.
 - **The mockups** still draw what these replaced: a dot, a tray, a ring and a thin exclamation mark.
 
 ### Faces
@@ -651,7 +652,7 @@ The three marks of work are `PixelMark`'s, never a tray, ring or colored dot.
 | How it stands | Mark | Mark's color | Words |
 |---|---|---|---|
 | Working | `tiles` | `good` | Working, or what the bot is doing, `muted` |
-| Needs you | `field` | `accent-fill` | “needs you”, `text` |
+| Needs you | `dot` | `attention` | “needs you”, `text` |
 | Got stuck | `crack` | `bad-soft` | “got stuck” and what happens next, `muted` |
 | Finished | None in the timeline | | “finished”, `muted` |
 
@@ -721,7 +722,7 @@ anchored at the bottom.
 | Markdown in a message or a card's text | `.md-heading`, `code`, `a`, `ul`, `.table` | A heading is Reading, semibold, in `text`: New York, as the words under it. A table is Subheadline, in Figtree, which has no italic here, so a word in italics stands upright in a table; a cell one line unless it's wider than the text around the table. A table wider than the screen runs to the screen's edge and scrolls sideways by itself. Bullets are muted and hang. Code in a line is monospaced on a chip of `panel`. A link is `mark-link`, underlined. Yours keeps Body/Figtree, including its semibold headings; a bot's keeps Reading/New York. Your bubble spans the available width when it contains code or a table. Its code block is raised, with code in text and the language in muted. |
 | A code block | `.code-block` | Footnote monospaced on `panel`, `r-box`, no outline, its language in muted over it. It wraps, and where a line goes on it's set in by two characters. Past 40 lines, "Show all 212 lines" |
 | A reply being written | `.caret`, `.live` | It stands where it began, and stays there when it's finished. A block caret after the last character, in code too, never on a line alone. Under it the bot's status at the leading edge and Stop at the trailing edge, one such line for each run. A run with no words yet has its line at the chat's end, and there it begins with the bot's face and name. Under one that can go on stands "Let this run go on from your Mac.", Footnote, muted, `space-xs` below; on a run's page it stands before the facts. The Mac that runs Pixelbots has **Go on** beside Stop instead |
-| An ask where it arose | `.ask-notice` | A `panel` row, `r-box`, at least `control` high: `field` in `accent-fill`, the ask's head, `caret-right`. It opens the ask's sheet |
+| An ask where it arose | `.ask-notice` | A `panel` row, `r-box`, at least `control` high: `dot` in `attention`, the ask's head, `caret-right`. It opens the ask's sheet |
 | Pictures | `.pictures`, `.picture` | 132 by 96, `r-picture`, at most four. Yours at the trailing edge over your bubble, a bot's under its words |
 | A picture's note | `.picture-note` | Footnote, muted: "from outside" |
 | A picture not kept | `.picture.gone` | `image` and "no longer kept" on `raised` |
@@ -824,7 +825,7 @@ can be written and is shown as “Not sent yet” until it goes.
 
 One question over the prompt, in place of it. The oldest first, with the position,
 previous and next, and Later. Later restores the prompt and leaves the question-count
-button above it: `field` and “1 question waits” in `on-accent` on `accent-fill`.
+button above it: the blue dot and “1 question waits” in `on-accent` on `accent-fill`.
 Nothing in the prompt is lost. A new question doesn't displace words being written.
 
 The question's head reserves its right edge for Later; its words end before the controls.
@@ -1001,7 +1002,7 @@ ends as Talk.
 
 **One work row.** A face, its work's name in `body`, and how it stands in `footnote`. On one bot's page no face
 is repeated. Parts are small and muted (`footnote`), not bold. No card numbers, runs, steps, facts or boxed board
-cards. Needs you uses `PixelMark.field`; got stuck uses `PixelMark.crack`. Questions are Now rows that open Chat.
+cards. Needs you uses `PixelMark.dot` and got stuck uses `PixelMark.crack`. Questions are Now rows that open Chat.
 A line, one screen pixel, is drawn only between rows that have controls.
 
 **Projects.** The title has linked bot faces beside it, then the first sentence of its `about`. Now, Done, Next,
@@ -1024,7 +1025,7 @@ every screen. In a row it has `space-s` to the ground's edge all round and `spac
 page is about something else, a small one stands on a symbol's tile.
 
 **Under the pointer** a row gets a ground that hangs out 8 at each side, so nothing moves: the text's color at 0.1,
-and at 0.18 while it's pressed or chosen. A chosen row in the sidebar has its symbol in the accent. What has a ground
+and at 0.18 while it's pressed or chosen. Chat and project symbols fill on selection. What has a ground
 of its own gets the same veil in the color of its words. Grounds never touch: a row that touches the next is no
 taller than itself. All of it takes 0.12 s. `FORGE_OVER=1` draws a page as if the pointer were over everything.
 
@@ -1237,7 +1238,7 @@ After Previous message finds and lays out its target, VoiceOver focuses that mes
 
 **Don't**
 
-- Don't use the accent for anything but the mark and the count of what waits for you and what you send, and
+- Don't use the accent for anything but the count of what waits for you and what you send, and
   never for a word.
 - Don't make one answer of an ask bigger, brighter, nearer or earlier than it has to be, and
   never give it the accent or a swipe.
