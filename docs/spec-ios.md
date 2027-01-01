@@ -743,16 +743,18 @@ use the duration it reports. A missing window makes no claim about the allowance
 
 Drawings: `iphone-bots*.png` in [the simpler apps](design/simple/README.md). One page: a horizontal
 strip of 48 × 42 faces, each in a 68 × 92 choice with name and state mark, then one timeline.
-The lead isn't in the strip. The factory's order stays stable. A tap selects that bot and
+The lead is first, followed by the other bots in factory order. A tap selects that bot and
 shows its purpose from `bot.list.description`; another tap clears the selection. Unselected
 faces dim, but their names and marks remain readable. A bot link from a project or work page
 opens this same page with that bot selected, in the current tab, with Back unchanged.
 
 The timeline uses existing `run.list`, `approval.list` and board data: **Now**, **Today**,
-**Yesterday**, with empty parts omitted. Questions are rows under Now, not history; a tap
+**Yesterday**, omitting empty history days. Questions are rows under Now, not history; a tap
 selects that exact question in Chat. Work awaiting acceptance never also appears as finished.
 Work rows have an author face unless one bot is selected, and open the same work page.
-No events says “Nothing has happened yet.” A missing selected bot says it is gone and offers
+When the connected factory reports no current work or questions, keep Now and show “No bots are working right now.”
+A filter names the selected bot instead. Suppress idle text on incomplete or failed reads and while disconnected.
+A missing selected bot says it is gone and offers
 no prompt or invented timeline. Known data stays while the Mac is away.
 
 The prompt writes to the chosen bot, or to the lead while none is. There is no separate list of a bot's cards, old bot chat, or instructions/model/memory

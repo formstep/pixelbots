@@ -106,6 +106,46 @@ import Testing
         #expect(!gone.contains { $0.label == emptyWords })
     }
 
+    @Test func idleBotsKeepNowAboveHistoryAndScopeTheMessageToTheSelection() async throws {
+        let finished = #"""
+            [{"number":148,"id":"148","bot":"code-reviewer","channel":"#80","status":"completed",
+              "standing":"finished","created_at_ms":1798108290000,"updated_at_ms":1798108560000,
+              "project":"shop","card":80,"card_title":"Refund a part of an order"}]
+            """#
+        let idleTeam = #"""
+            [{"id":"lead","name":"lead","description":"Plan the work","face":{"shape":1,"hue":4}},
+             {"id":"code-reviewer","name":"code-reviewer","description":"Review work","face":{"shape":3,"hue":5}}]
+            """#
+        let link = StagedLink(
+            answers: [.botList: idleTeam, .runList: finished, .approvalList: "[]"], isWriting: false)
+        let demo = try await Demo(link: link)
+        let stage = try await Stage(PhoneBots(session: demo.session, store: demo.store), of: demo.session)
+        await demo.session.settled()
+        let idle = "No bots are working right now."
+        let heard = try await stage.heard()
+        let now = try #require(heard.first { $0.label == "Now" })
+        let message = try #require(heard.first { $0.label == idle })
+        let today = try #require(heard.first { $0.label == "Today" })
+        #expect(now.frame.maxY <= message.frame.minY && message.frame.maxY <= today.frame.minY)
+        try stage.picture().keep("bots-now-idle")
+        let lead = try #require(heard.first { $0.role == "AXButton" && $0.label.hasPrefix("lead") })
+        lead.press()
+        let filtered = try await stage.heard()
+        #expect(filtered.contains { $0.label == "lead isn’t working right now." })
+        #expect(!filtered.contains { $0.label == idle })
+        link.answer(.botList, idleTeam.replacingOccurrences(of: #""id":"lead""#, with: #""id":"lead","run":152,"standing":"working""#))
+        demo.store.retry([.bots])
+        await demo.session.settled()
+        #expect(try await !stage.heard().contains { $0.label.contains("working right now.") })
+        link.answer(.botList, idleTeam)
+        demo.store.retry([.bots])
+        await demo.session.settled()
+        link.refuse(.runList, "Unable to load runs.")
+        demo.store.retry([.runs])
+        await demo.session.settled()
+        #expect(try await !stage.heard().contains { $0.label.contains("working right now.") })
+    }
+
     @Test func theLeadIsFirstOnceAndCanBeSelectedAndDeselected() async throws {
         let demo = try await Demo()
         let at = Whereabouts()
@@ -113,6 +153,7 @@ import Testing
         demo.store.chat(.lead).draft = "Keep my draft"
         let stage = try await Stage(PhoneBots(session: demo.session, store: demo.store), of: demo.session, .dark, at)
         try stage.picture().keep("bots-lead")
+        #expect(try await !stage.heard().contains { $0.label == "No bots are working right now." })
         let lead = try #require(demo.store.lead?.id)
         let choices = try await stage.heard().filter { $0.role == "AXButton" && ($0.label == lead || $0.label.hasPrefix("\(lead),")) }
         #expect(choices.count == 1)

@@ -20,8 +20,24 @@ struct PhoneBotTimeline: View {
             if case .card(let number) = moment.place { return !waitingCards.contains(number) }
             return true
         }
-        if !asks.isEmpty || !now.isEmpty {
+        // The strip and timeline refresh separately. A bot can already
+        // show work before its run or question arrives.
+        let isIdle = store.isConnected && !seen.isAway
+            && store.bots.problem == nil && store.bots.value?.contains {
+                (selected == nil || $0.id == selected) && ($0.run != nil || $0.standing != nil)
+            } == false
+            && !runs.contains(where: \.isActive)
+            && store.runs.value != nil && store.runs.problem == nil
+            && store.asks.value != nil && store.asks.problem == nil
+        if !asks.isEmpty || !now.isEmpty || isIdle {
             PhoneSection(name: "Now")
+            if asks.isEmpty && now.isEmpty {
+                if let selected {
+                    EmptyLine("\(inALine(selected)) isn’t working right now.")
+                } else {
+                    EmptyLine("No bots are working right now.")
+                }
+            }
             ForEach(asks, id: \.id) { ask in
                 let place = store.place(of: ask)
                 let page = AskPage(ask, place, store.leader, seen.moment)
@@ -48,9 +64,6 @@ struct PhoneBotTimeline: View {
                     PhoneBotMoment(store: store, moment: moment, look: seen.looks[moment.bot], hasFace: selected == nil)
                 }
             }
-        }
-        if days.isEmpty && asks.isEmpty {
-            EmptyLine("Nothing has happened yet.")
         }
     }
 }

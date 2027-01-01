@@ -1150,7 +1150,7 @@ Draw and build each for every screen. A screen isn't done without them.
 | Gone | One muted sentence: "Card #62 isn't there any more." The prompt stays and writes to the factory's chat. |
 
 - Projects empty: “No projects yet. Ask the lead for one in Chat.”
-- Bots empty: “Nothing has happened yet.” A filter with no work keeps its face and purpose.
+- On iPhone, keep Now above history when idle and show “No bots are working right now.” A filter with no work keeps its face and purpose and names that bot in the message. Only show idle text with current activity and question data.
 - An empty project section isn't drawn. A missing result picture isn't an empty project.
 - First read: keep the head and dock. After 400 ms use still skeletons in the real rows'
   or pictures' places. Never show part of an image as a result.
