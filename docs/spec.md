@@ -2,7 +2,7 @@
 
 **Status:** implementation baseline, final
 **Replaces:** *Initial spec* (v1.0) and *Spec decisions* (rules 1–59). Where this document and those disagree, this document wins.
-**Product:** Forge, a self-healing AI software factory you run from the Mac app
+**Product:** Pixelbots, a Mac app for technical people who use Git to manage their work
 **Language:** Rust · **Platform for v1:** macOS · **Models for v1:** Claude, through Claude Code on your own subscription (ADR 6)
 
 ---
@@ -11,7 +11,13 @@
 
 ## 1. Goal
 
-Forge runs a team of AI bots that build, test, review, document and repair your software, and that get better at it over time. You talk to the team in a chat. You ask for a feature and a bot interviews you, writes a spec and cards, and the right bots do the work. A production error is noticed, fixed, tested, reviewed and merged by the bots, and the fix is watched after deploy. You step in when a bot asks you something, when a check fails three times, or when you want to.
+[PRODUCT.md](../PRODUCT.md) describes the audience, examples and rationale for Git.
+A person describes a goal in chat, follows the work on cards and reviews the results.
+
+For example, a software team can turn a feature request into a spec, implementation,
+tests, review and documentation. Detecting a production error, repairing it and monitoring
+the deployed fix is a longer-term goal. The person steps in when a bot asks a question,
+when a check fails three times or whenever they choose.
 
 ### 1.1 Principles
 

@@ -1,26 +1,34 @@
-# Installing, upgrading and going back
+# Install Pixelbots on Mac
 
-There's no download yet: you build Forge from its repository and a script puts it in place. You
-need a Mac, [Rust](https://rustup.rs) and [Claude Code](https://code.claude.com), signed in.
+## Requirements
+
+- Apple silicon, macOS 27 or later, Xcode with the macOS 27 SDK, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and [Rust](https://rustup.rs).
+- For real work, sign in to [Claude Code](https://code.claude.com) or run `codex login` with ChatGPT. Put the chosen CLI on your login `PATH`. Bots may send the material they read to that provider.
 
 ## Install
 
-From the repository:
+[Build and open the Mac app](../../README.md#try-the-demo). For your own projects, also run
+these commands from the repository root.
 
 ```sh
 scripts/install.sh
-export PATH="$HOME/.local/bin:$PATH"      # in your ~/.zprofile too
-forge
+export PATH="$HOME/.local/bin:$PATH"
+forge doctor
 ```
 
-The script builds `forge` and `forged`, puts both in `~/.local/bin` (`FORGE_BIN` names another
-folder), and installs forged as a login item that runs from there. What you build later in
-`target/` changes nothing about the Forge you use until you run the script again.
+The script installs `forge` and `forged` in `~/.local/bin` (override with `FORGE_BIN`)
+and starts the service at login. Add the export to `~/.zprofile`. Run `forge --help`
+for command-line options.
 
-**Your PATH.** Forge finds programs, for bots' commands and MCP servers alike, on the PATH a login
-shell of yours has. zsh reads `~/.zprofile` for one, and `~/.zshrc` only in a terminal, so a folder
-added there alone is one Forge doesn't look in: some installers (pnpm's, nvm's) write there. After a
-change, `forge doctor` reads your PATH again.
+If you’re in the demo, open the factory menu in the sidebar and choose **Another factory…**.
+Choose **On this Mac**. Select your project folder, name the factory and
+choose where to store its definitions. **Using Codex?** Follow [first conversation](bots.md#your-first-conversation)
+before answering the lead.
+
+## Installation details
+
+Pixelbots finds commands and MCP servers on your login `PATH`. With zsh, put paths
+in `~/.zprofile`. Paths set only in `~/.zshrc` may be missing. Run `forge doctor` after edits.
 
 To try Forge apart from the one you use, give it a home and a folder of its own, and no login
 item:

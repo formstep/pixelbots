@@ -2,8 +2,8 @@
 
 ## What your factory's folder holds
 
-A factory is a folder like this. Forge makes `forge.toml`, the lead and the glossary, and the lead
-proposes the other bots; you add the rest as you need it.
+Pixelbots creates `forge.toml`, the lead and the glossary, and the lead
+proposes other bots. Add the rest as needed.
 
 ```text
 forge.toml              the factory: its id, the default model, budgets
@@ -17,8 +17,8 @@ workflows/*.toml        steps a card or a routine runs through
 mcp/servers.toml        MCP servers bots may use
 ```
 
-It's yours to keep in Git and share with your team. Forge makes no repository of it, so make
-one, once:
+To [share these files through Git](../../PRODUCT.md#why-git), initialize a repository
+in your factory folder if it doesn’t already have one.
 
 ```sh
 git init ~/factories/acme
@@ -31,20 +31,28 @@ too.
 
 ## Your first conversation
 
-A new factory has one bot, the lead, and opens in its chat. If you gave Forge a folder with code, Forge asks
-there whether the lead may read it. A yes lets it read files and Git's history on this Mac without
-asking, also in projects you make later, and nothing more; what it reads goes to Claude. After "not now" it
-asks each time it needs to read.
+A new factory starts with one bot, `lead`. **If you use Codex, select it before answering
+the first question or sending a task.** Signing in leaves Claude Code as the default.
+Run this on the Mac hosting the factory. If you have several factories, use
+`forge --factory YOUR_FACTORY_ID say` in place of `forge say`.
 
-Either way the lead then asks what you want help with. Tell it, and it proposes the first bots, and a project
-if the work takes several cards. Nothing is made until you say yes.
+```sh
+forge say ':model codex gpt-6.1-sol'
+```
 
-If the lead can't start, the chat says why and what to do: Claude Code isn't installed, isn't logged in, or
-your plan's limit is reached.
+If you chose a project folder, Pixelbots asks whether the lead may read it.
+**Yes** allows the lead to read files and Git history in this factory’s projects,
+including future ones. **Not now** keeps those reads subject to approval.
+Either answer starts the lead. Your provider may receive what the bot reads.
 
-To take that yes back, stop Forge (`forge daemon stop`), delete the two `[[grants.lead]]` entries with
+Describe a task. The lead can propose projects and bots for your approval.
+
+> Check our refund policy against the help center. Flag any differences and draft
+> a corrected example for an order with three items and one refund.
+
+To revoke the read grant, stop the service (`forge daemon stop`), delete the two `[[grants.lead]]` entries with
 `action = "read"` and `op = "read"` from the factory's `local.toml` ([where that is](trouble.md)), and open
-Forge again. The lead then asks each time.
+Pixelbots again. The lead then asks each time.
 
 ## Let the lead add one
 
@@ -265,8 +273,22 @@ forge file show docs outline.md --version 2
 
 ## Models and budgets
 
-Claude Code is the default provider. `[defaults] model` in `forge.toml` sets the shared model;
-`[model] model` in `bot.toml` overrides it for one bot. With neither, Claude Code uses its default.
+Use Chat on the Mac running the factory or quote a command in Terminal as
+`forge say ':model'`. See [first setup](#your-first-conversation) for Codex.
+
+| Chat message | Factory setting |
+| --- | --- |
+| `:model` | Show the current choice. |
+| `:model codex gpt-6.1-sol` | Use GPT-6.1 Sol through Codex. |
+| `:model claude sonnet` | Use Sonnet through Claude Code. |
+| `:model default` | Restore Claude Code defaults from the factory and bot files. |
+
+The choice persists on this Mac. It applies at the next start or resume and never
+starts a bot. Use `forge run resume NUMBER` for a run paused at a provider limit.
+On iPhone, **… → Usage & limits** shows the windows each provider reports.
+
+For Claude Code defaults, `[model] model` in `bot.toml` takes precedence over
+`[defaults] model` in `forge.toml`. With neither, Claude Code uses its default.
 
 For this Mac alone, send `:model @code-reviewer codex gpt-6.3-astra` or
 `:model @backend-developer claude sonnet` in chat. Use the bot's id, not its display name.
@@ -274,7 +296,7 @@ For this Mac alone, send `:model @code-reviewer codex gpt-6.3-astra` or
 inheritance. Each bot has one optional local pin per factory, applied at start or resume only
 when the explicit factory provider matches. Switching providers or restoring factory defaults
 leaves other-provider pins inactive. These commands start no run and never change another
-bot's choice. [The README](../../README.md#choosing-a-model) covers factory-wide selection.
+bot's choice.
 
 Every run has a budget: tokens, tool calls, time spent working (not time waiting for you) and a
 time limit for each tool call. The factory's, here with Forge's defaults:
