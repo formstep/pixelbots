@@ -18,12 +18,19 @@ struct PhoneBots: View {
         _selected = State(initialValue: bot)
     }
 
+    /// The bot that's chosen, while the factory has it.
+    private var known: String? {
+        selected.flatMap { id in store.bots.value?.contains { $0.id == id } == true ? id : nil }
+    }
+
     var body: some View {
         Page(
             session, store, tab, needs: store.busyBoards.union([.bots, .projects, .boards, .runs, .asks]),
+            writer: known.map { Writer(store, .bot($0)) },
             problems: [store.bots.problem, store.runs.problem, store.asks.problem],
             isRead: store.bots.value != nil && store.runs.isSettled && store.asks.isSettled,
-            hasPrompt: false
+            // Nobody reads what's written to a bot that isn't there.
+            hasPrompt: selected == nil || known != nil
         ) { _ in
         } content: { seen in
             ScrollViewReader { strip in
@@ -55,9 +62,6 @@ struct PhoneBots: View {
                 PhoneBotTimeline(store: store, seen: seen, selected: selected)
             }
         }
-        .environment(\.phoneTalk, selected.flatMap { id in
-            store.bots.value?.contains { $0.id == id } == true ? .bot(id) : nil
-        })
         .environment(\.pageInset, Phone.pageInset)
         .onChange(of: store.id) { selected = nil }
     }

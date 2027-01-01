@@ -102,7 +102,9 @@ import Testing
     }
 
     @Test func anOlderMacHasNoMenuItemOrPauseNotice() async throws {
-        let demo = try await Demo()
+        let link = StagedLink()
+        link.refuse(.factoryWorkState, "unknown method")
+        let demo = try await Demo(link: link)
         await demo.session.shownWork?.settled()
         let work = try #require(demo.session.shownWork)
         #expect(!work.isAvailable)

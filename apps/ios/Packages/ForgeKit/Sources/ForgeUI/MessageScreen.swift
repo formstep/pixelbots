@@ -18,8 +18,19 @@ struct MessageScreen: View {
     @State private var last: LongText?
     @State private var readings = Readings()
 
+    private var writer: Writer {
+        if case .card(let number) = talk { Writer(store, .about(.card(number))) } else { Writer(store) }
+    }
+
+    private var hint: Hint? {
+        guard let hint = Hint(store.leader, bots: store.bots.value) else { return nil }
+        if case .card = talk { return .aboutThis }
+        if case .lead(let lead) = hint { return .message(lead) }
+        return hint
+    }
+
     var body: some View {
-        Scrolling(session: session, tab: tab, hint: nil) {
+        Scrolling(session: session, tab: tab, hint: hint, writer: writer) {
             if let text = text ?? last {
                 let reading = readings.of("whole", text.words)
                 let bots = Set((store.bots.value ?? []).map(\.id))

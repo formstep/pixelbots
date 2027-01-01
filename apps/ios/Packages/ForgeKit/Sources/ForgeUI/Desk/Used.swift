@@ -33,28 +33,32 @@ struct LimitRings: View {
     }
 }
 
-private struct UsedRing: View {
+struct UsedRing: View {
     /// None while nobody knows it.
     let percent: Int?
     let isNearlyUsed: Bool
+    /// Small, in the phone's top bar, where the number is a percent without saying so.
+    var isInBar = false
 
     @Environment(\.accessibilityReduceMotion) private var isStill
     @State private var share: Double = 0
 
     var body: some View {
-        let line = StrokeStyle(lineWidth: Desk.ringLine, lineCap: .round)
+        let width = isInBar ? Phone.limitLine : Desk.ringLine
+        let size = isInBar ? Phone.limit : Desk.ring
+        let line = StrokeStyle(lineWidth: width, lineCap: .round)
         ZStack {
             Circle().stroke(Paint.raised, style: line)
             Circle()
                 .trim(from: 0, to: share)
                 .stroke(isNearlyUsed ? Paint.failed : .accentFill, style: line)
                 .rotationEffect(.degrees(-90))
-            Text(verbatim: percent.map { "\($0)%" } ?? "?")
-                .type(.title2)
+            Text(verbatim: percent.map { isInBar ? "\($0)" : "\($0)%" } ?? "?")
+                .type(isInBar ? .caption : .title2)
                 .foregroundStyle(Paint.text)
         }
-        .padding(Desk.ringLine / 2)
-        .frame(width: Desk.ring, height: Desk.ring)
+        .padding(width / 2)
+        .frame(width: size, height: size)
         .onChange(of: percent, initial: true) {
             withAnimation(isStill ? nil : Desk.fills) { share = min(1, Double(percent ?? 0) / 100) }
         }

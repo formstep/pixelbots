@@ -103,16 +103,18 @@ precedence over earlier screen descriptions. The iPhone changes are separate fro
 
 ## 5. Talking
 
-**Only Chat has a prompt**, addressed to the lead. Talk to developer, Talk about shop and Talk about this
-open Chat with `@developer `, `shop ` and `#83 ` begun, respectively, preserving an existing draft after that
-prefix and focusing the prompt. No project, bot, work, usage or Settings page has a prompt.
+**A project, a card and a bot have a prompt of their own, as on the iPhone (Onur, 2027-01-01; I§5.4).** It knows
+the page: “skip this” on #83 reaches the lead's chat as “#83 skip this”, words on a project as “About shop: …”,
+words on a bot's page go to that bot. The draft stays with its page, and sending leaves you there. Chat's own
+prompt is addressed to the lead. Usage and Settings have none, nor has what's gone. Only a file's reader keeps
+Talk about shop, which opens Chat with the file carried along.
 
 **After sending** uses the shared receipt of I§5.4, never another prompt. It follows a
 message sent in Chat to the factory's other pages and never appears in Chat itself.
-It is always a standalone `panel` pill with the prompt's hairline edge, centered at
-the bottom of the page where Chat's prompt stands. It is as wide as its words need,
+On a page with a prompt it is a tab on that prompt while it's empty. Elsewhere it is a standalone `panel`
+pill with the prompt's hairline edge, centered at the bottom of the page. That one is as wide as its words need,
 up to the prompt's width. Reserve room after the page's end so nothing stays hidden
-behind it. The header and its Talk button never change. A question owning this place
+behind it. The header never changes. A question owning this place
 takes precedence (placement decided by the operator). It says who you wait for, then the
 newest answer without Markdown, or who needs you or got stuck, on one truncated line.
 Only bots still awaited are named as waiting. Interrupted and suspended work uses Chat's

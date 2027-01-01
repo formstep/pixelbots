@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The reserved lane. Fading a positional button never collapses it;
 /// recovery remains usable even when there is no room to read a message.
-/// On a phone its solid ground hides every message fragment behind it.
+/// On a phone the messages pass behind it.
 struct PreviousLane: View {
     let state: PreviousMessage.State
     let showsButton: Bool
@@ -33,9 +33,6 @@ struct PreviousLane: View {
         .frame(maxWidth: .infinity, minHeight: Space.tap)
         // On a phone it floats close under the bar.
         .padding(.bottom, isDesk ? Space.m : Space.s)
-        .background {
-            if !isDesk { Rectangle().fill(Paint.canvas) }
-        }
     }
 
     @ViewBuilder private var note: some View {

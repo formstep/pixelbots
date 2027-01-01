@@ -15,8 +15,11 @@ struct DeskBot: View {
         Page(
             session, store, .chats,
             needs: store.busyBoards.union([.bots, .projects, .runs, .asks, .boards]),
+            writer: known.map { Writer(store, .bot($0.id)) },
             problems: [store.bots.problem, store.runs.problem, store.projects.problem],
-            isRead: store.bots.isSettled && store.runs.isSettled, hasPrompt: false
+            isRead: store.bots.isSettled && store.runs.isSettled,
+            // Nobody reads what's written to a bot that isn't there.
+            hasPrompt: bot == nil || known != nil
         ) { seen in
             if let known {
                 BotHead(bot: known, look: seen.looks[known.id], works: store.works(known))
@@ -27,9 +30,7 @@ struct DeskBot: View {
         } content: { seen in
             DeskTimeline(store: store, seen: seen, bot: bot)
         }
-        .onDesk(bot.map(inALine) ?? "Bots", saysName: false) {
-            if let bot { DeskTalk(label: "Talk to \(inALine(bot))", words: "@\(bot) ") }
-        }
+        .onDesk(bot.map(inALine) ?? "Bots", saysName: false)
     }
 }
 

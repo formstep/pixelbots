@@ -279,7 +279,7 @@ extension Drawn {
     func finds(
         _ mark: PixelMark, at step: Int = 0, in paint: Paint, _ scheme: ColorScheme, scale: Int
     ) -> Int {
-        let ink = scheme == .dark ? paint.values.dark : paint.values.light
+        let ink = hex(of: paint, scheme)
         let (wide, high) = (mark.wide * scale, mark.high * scale)
         var isInk = [Bool](repeating: false, count: wide * high)
         for box in mark.boxes(at: step) {

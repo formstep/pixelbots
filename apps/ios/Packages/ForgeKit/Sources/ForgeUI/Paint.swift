@@ -36,14 +36,14 @@ enum Paint: String, CaseIterable, ShapeStyle {
     /// `0xRRGGBB` in the dark and in the light.
     var values: (dark: UInt32, light: UInt32) {
         switch self {
-        case .canvas: (0x000000, 0xFFFFFF)
-        case .panel: (0x16171A, 0xF0F2F5)
-        case .raised: (0x26282D, 0xE2E5EA)
-        case .field: (0x0C0D10, 0xFFFFFF)
+        case .canvas: (0x191919, 0xFFFFFF)
+        case .panel: (0x242424, 0xF0F2F5)
+        case .raised: (0x2F2F2F, 0xE2E5EA)
+        case .field: (0x1D1D1D, 0xFFFFFF)
         case .fieldEdge: (0xFFFFFF, 0x000000)
-        case .edge: (0x6E727B, 0x747982)
-        case .text: (0xF5F6F8, 0x0B0C0E)
-        case .muted: (0xA0A4AD, 0x555A63)
+        case .edge: (0x7C7C7C, 0x747982)
+        case .text: (0xF0F0F0, 0x0B0C0E)
+        case .muted: (0xA6A6A6, 0x555A63)
         case .accentFill: (0xFFFFFF, 0x1F2126)
         case .onAccent: (0x000000, 0xFFFFFF)
         case .shade: (0x5F8FC4, 0x7FA8DA)

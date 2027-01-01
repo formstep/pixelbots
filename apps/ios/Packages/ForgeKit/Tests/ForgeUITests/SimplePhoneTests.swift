@@ -74,14 +74,9 @@ import Testing
             FirstScreen(session: demo.session, tab: .bots), of: demo.session, .dark, whereAt)
         try #require(try await stage.heard().first { $0.label.hasPrefix("backend-developer,") }).press()
         try await stage.settle()
-        let talk = try #require(try await stage.heard().first { $0.label == "Talk to backend-developer" })
-        talk.press()
-        #expect(whereAt.tab == .chats)
-        #expect(whereAt.open[.chats, default: []].isEmpty)
-        #expect(demo.store.chat(.lead).draft == "@backend-developer keep the header")
-        #expect(demo.store.chat(.lead).outgoing.isEmpty)
-        #expect(whereAt.takesWords(for: .lead))
-        #expect(!whereAt.takesWords(for: .lead))
+        #expect(try await stage.heard().contains { $0.role == "AXTextField" && $0.label == "Write to backend-developer" })
+        #expect(whereAt.tab == .bots)
+        #expect(demo.store.chat(.lead).draft == "keep the header")
     }
 
     @Test func aBotLinkUsesTheSameTimelineWithinItsCurrentTab() async throws {
@@ -96,34 +91,34 @@ import Testing
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label.hasPrefix("backend-developer,") && $0.isSelected })
         #expect(heard.contains { $0.label == "Today" })
-        #expect(heard.contains { $0.label == "Talk to backend-developer" })
-        #expect(!heard.contains { $0.role == "AXTextField" })
+        #expect(heard.contains { $0.role == "AXTextField" && $0.label == "Write to backend-developer" })
         #expect(at.open[.projects] == [.project("shop"), .bot("backend-developer")])
         try stage.picture().keep("phone-linked-bot-dark")
     }
 
-    @Test func anUnknownBotCannotOfferTalkOrPretendToHaveWork() async throws {
+    @Test func anUnknownBotCannotBeWrittenToOrPretendToHaveWork() async throws {
         let demo = try await Demo()
         let stage = try await Stage(PhoneBots(session: demo.session, store: demo.store, bot: "old-bot"),
             of: demo.session)
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label == "old-bot isn't there any more." })
-        #expect(!heard.contains { $0.label == "Talk to old-bot" || $0.label == "Now" || $0.label == "Today" })
+        #expect(!heard.contains { $0.role == "AXTextField" || $0.label == "Now" || $0.label == "Today" })
     }
 
-    @Test func talkPrefixesAreExactAndRepeatedTapsKeepDrafts() async throws {
+    @Test func notYetBeginsAMessageOnceAndSendsNothing() async throws {
         let demo = try await Demo()
-        for (about, beginning) in [(PhoneTalkAbout.project("shop"), "shop "), (.card(83), "#83 ")] {
-            let whereAt = Whereabouts()
-            demo.store.chat(.lead).draft = "keep these words"
-            whereAt.tap(.projects)
-            whereAt.push(.project("shop"))
-            whereAt.talk(about: about, in: demo.store)
-            whereAt.talk(about: about, in: demo.store)
-            #expect(demo.store.chat(.lead).draft == beginning + "keep these words")
-            #expect(demo.store.chat(.lead).outgoing.isEmpty)
-            #expect(whereAt.open[.projects] == [.project("shop")])
-        }
+        let whereAt = Whereabouts()
+        demo.store.chat(.lead).draft = "keep these words"
+        whereAt.tap(.projects)
+        whereAt.push(.project("shop"))
+        whereAt.write(about: 83, in: demo.store)
+        whereAt.write(about: 83, in: demo.store)
+        #expect(demo.store.chat(.lead).draft == "#83 keep these words")
+        #expect(demo.store.chat(.lead).outgoing.isEmpty)
+        #expect(whereAt.tab == .chats)
+        #expect(whereAt.open[.projects] == [.project("shop")])
+        #expect(whereAt.takesWords(for: .lead))
+        #expect(!whereAt.takesWords(for: .lead))
     }
 
     @Test func aFailureNeverFallsBackToFinished() async throws {
@@ -158,7 +153,7 @@ import Testing
         #expect(abs(button.frame.height - Phone.botChoiceHeight) < 1)
     }
 
-    @Test func projectAndBotTabsReadTheirOwnContentWithoutAPrompt() async throws {
+    @Test func projectAndBotTabsReadTheirOwnContentOverTheLeadsPrompt() async throws {
         let demo = try await Demo()
         for tab in Tabs.allCases.dropFirst() {
             for setting in [Setting.dark, .light] {
@@ -167,7 +162,7 @@ import Testing
                 let stage = try await Stage(
                     FirstScreen(session: demo.session, tab: tab), of: demo.session, setting, whereAt)
                 let heard = try await stage.heard()
-                #expect(!heard.contains { $0.role == "AXTextField" })
+                #expect(heard.contains { $0.role == "AXTextField" && $0.label.hasPrefix("Message lead") })
                 #expect(heard.contains { $0.role == "AXTabGroup" })
                 try stage.picture().keep("simple-\(tab)-\(setting.name)")
                 if tab == .projects {

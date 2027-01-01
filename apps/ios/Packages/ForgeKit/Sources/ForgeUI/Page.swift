@@ -32,6 +32,8 @@ struct Page<Name: View, Content: View>: View {
     @ViewBuilder let name: (Seen) -> Name
     @ViewBuilder let content: (Seen) -> Content
 
+    @Environment(\.isDesk) private var isDesk
+
     /// Whether the first load takes long enough to be seen: the skeleton
     /// shows from then on, and a bot's face looks.
     @State private var isLate = false
@@ -92,6 +94,13 @@ struct Page<Name: View, Content: View>: View {
         if hint != nil, let bot = writer.bot.map(inALine) {
             return writer.about.map { .about(bot, card: $0) } ?? .bot(bot)
         }
+        if hint != nil, case .about(let subject) = writer.target {
+            switch subject {
+            case .card: return .aboutThis
+            case .project(let name): return .aboutProject(inALine(name))
+            }
+        }
+        if !isDesk, case .lead(let lead) = hint { return .message(lead) }
         if hint != nil, case .project(let name) = writer.talk { return .project(inALine(name)) }
         return hint
     }
@@ -252,10 +261,9 @@ private struct DockedList: ViewModifier {
 
     @Environment(\.isDesk) private var isDesk
     @Environment(\.hasTabs) private var hasTabs
-    @Environment(\.phoneTalk) private var phoneTalk
 
     func body(content: Content) -> some View {
-        if isDesk || hint != nil || hasTabs || phoneTalk != nil {
+        if isDesk || hint != nil || hasTabs {
             content.docked(hint, writer, under: head, isWriting: isWriting)
         } else {
             content

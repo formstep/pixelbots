@@ -7,8 +7,6 @@ struct PhoneProjectRow: View {
     let project: ProjectInfo
     let seen: Seen
 
-    @Environment(\.measures) private var measures
-
     private var standing: Standing? {
         if project.waits { return .asksYou }
         let cards = seen.store[board: project.name].value?.cards ?? []
@@ -19,29 +17,51 @@ struct PhoneProjectRow: View {
     }
 
     var body: some View {
-        let words: String? = nil
+        let name = inALine(project.name)
+        let time = seen.moment.brief(project.lastAtMs)
         Opening(
             place: .project(project.name),
-            spoken: [inALine(project.name), words, standing?.word].compactMap(\.self).joined(separator: ", ")
+            spoken: [name, standing?.word, time].compactMap(\.self).joined(separator: ", ")
         ) {
-            HStack(spacing: Space.l) {
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(verbatim: inALine(project.name)).type(.title3).foregroundStyle(Paint.text)
-                    if let words {
-                        Text(verbatim: words).type(.subheadline).foregroundStyle(Paint.muted).lineLimit(2)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            PhoneProjectLine(symbol: .projects, paint: Paint(Hue.standing(for: project.name)), name: name) {
                 if let standing, let mark = standing.mark {
-                    Symbol(mark).drawn(beside: .subheadline, measures)
+                    Symbol(mark).drawn(Space.l)
                         .foregroundStyle(Paint(markOf: standing))
                         .livingMarks(standing == .working)
                 }
-                Symbol.opens.drawn(beside: .subheadline, measures).foregroundStyle(Paint.muted)
+                Text(verbatim: time).type(.subheadline).foregroundStyle(Paint.muted)
             }
-            .padding(.vertical, Space.m)
-            .frame(minHeight: Space.tap)
-            .contentShape(.rect)
         }
+    }
+}
+
+/// A line of the projects: a symbol, a name, and what stands at its end.
+struct PhoneProjectLine<End: View>: View {
+    let symbol: Symbol
+    let paint: Paint
+    let name: String
+    var isQuiet = false
+    @ViewBuilder let end: End
+
+    var body: some View {
+        HStack(spacing: Space.l) {
+            symbol.drawn(Space.xl).foregroundStyle(paint)
+                .frame(width: Space.xl)
+            Text(verbatim: name).type(.body).foregroundStyle(isQuiet ? Paint.muted : .text)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: Space.m) { end }.fixedSize()
+        }
+        .frame(minHeight: Phone.projectRow)
+        .contentShape(.rect)
+    }
+}
+
+extension Hue {
+    /// A project has no color of its own yet: its name decides one, always
+    /// the same, on any device.
+    static func standing(for name: String) -> Hue {
+        let sum = name.unicodeScalars.reduce(UInt32(5381)) { $0 &* 33 &+ $1.value }
+        return allCases[Int(sum % UInt32(allCases.count))]
     }
 }

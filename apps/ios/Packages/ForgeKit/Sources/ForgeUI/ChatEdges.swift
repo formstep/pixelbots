@@ -82,12 +82,22 @@ private struct NewestButton: View {
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        // A solid disc keeps prose and table cells out of the symbol, even
-        // when native glass isn't available (including offscreen renders).
-        .background(Paint.raised, in: .circle)
-        .glassEffect(.regular.interactive(), in: .circle)
+        .modifier(NewestGround())
         .lighterWhenOver(in: Circle())
         .accessibilityLabel("To the newest message")
+    }
+}
+
+/// Glass on a phone, and a solid disc under it in the Mac app.
+private struct NewestGround: ViewModifier {
+    @Environment(\.isDesk) private var isDesk
+
+    func body(content: Content) -> some View {
+        if isDesk {
+            content.background(Paint.raised, in: .circle).glassEffect(.regular.interactive(), in: .circle)
+        } else {
+            content.floating(in: Circle())
+        }
     }
 }
 

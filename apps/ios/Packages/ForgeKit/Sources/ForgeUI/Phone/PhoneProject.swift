@@ -18,8 +18,9 @@ struct PhoneProject: View {
         Page(
             session, store, tab,
             needs: gone ? [.projects] : PhoneResultList.needs(name, in: store).union([.projects, .asks, .board(project: name)]),
+            writer: gone ? nil : Writer(store, .about(.project(name))),
             problems: gone ? [store.projects.problem] : [board.problem, store.projects.problem, store.bots.problem, store.asks.problem, store.shelf[results: name, before: nil].problem],
-            isRead: gone || board.value != nil, hasPrompt: false
+            isRead: gone || board.value != nil, hasPrompt: !gone
         ) { seen in
             if let project { PhoneProjectHead(project: project, seen: seen) }
         } content: { seen in
@@ -42,6 +43,5 @@ struct PhoneProject: View {
             }
         }
         .environment(\.pageInset, Phone.pageInset)
-        .environment(\.phoneTalk, gone ? nil : .project(name))
     }
 }

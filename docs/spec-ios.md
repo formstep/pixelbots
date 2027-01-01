@@ -86,10 +86,8 @@ aren't a standing sentence: until the Mac supplies one, the project's head doesn
 A card now opens one work page within the current tab, not a card conversation. Under its name
 are the project and bot as links; its text keeps the existing author and outside-content warnings.
 Now shows the bot's last words and Stop, only while work can be stopped and after confirmation.
-With the Mac away Stop is off. **Talk about this** begins `#83 ` in Chat and sends nothing.
-Talk on a project page or a selected bot's timeline similarly chooses Chat, begins the project's
-name or `@bot `, preserves the draft after it and focuses the field without sending. The source
-stack is retained. A bot link opens the same timeline with that bot selected, within the
+With the Mac away Stop is off. Every page has a prompt that says what the page shows (§5.4).
+The source stack is retained. A bot link opens the same timeline with that bot selected, within the
 current tab; it never opens a second kind of bot page. The bot strip has 48-point faces and 68 by 92 choices; other names and marks don't dim.
 
 Chat now has the one-line, 52-point prompt with the microphone and Send beside its words.
@@ -112,8 +110,9 @@ and `next`, at most 200 per page. Show more reads the next cursor; a failed page
 ones. The global newest window remains for Chat and the existing work reader. No new method or
 file access is granted.
 
-Chat has one lead face above its name, without repeating that name over replies, and a single
-chat symbol on its tab. The head and foot have solid grounds: no readable words cross controls.
+Chat has the lead's name at the top left, without a face and without repeating it over replies, and a single
+chat symbol on its tab. What scrolls runs to both edges behind the head and the foot, blurred and shaded
+(Onur, 2027-01-01).
 The standalone Waiting list and answer page are removed; old ask links return to Chat at that
 question while retaining the other tab's stack. Work that waits without an ask also comes into
 the question panel with its bot, work, explanation and the existing Mac-only instruction. A phone
@@ -451,11 +450,11 @@ projects and an in-place retry; being away retains the reach line. Neither state
 Drawing: [iphone-chat.png](design/simple/iphone-chat.png). The single conversation with the lead
 opens at its newest line and follows a reply until the person scrolls away. The round newest
 button returns there. Paging older messages and jumping to your previous message preserve the
-draft and the text being read. The lead's face stands above its name; lead replies don't repeat
+draft and the text being read. The lead's name stands at the top left and opens its page; lead replies don't repeat
 that attribution. Other bots retain theirs. The main project's `answers` identifies the lead;
 its wire channel is `all` (ADR 50). A factory without one asks for a bot with @.
 
-Project and work pages have Talk buttons, not conversations or prompts. Question links select
+Project and work pages have a prompt that writes here, not conversations of their own. Question links select
 the exact shared question in Chat (§5.6).
 
 Accepted work comes into the lead chat at `done_at_ms`, or `at_ms` on an older factory, only after
@@ -572,13 +571,13 @@ before the bot's name and words, visibly and for VoiceOver. It stays on the same
 Until the Mac's list of runs is as new as the answer, what its run had read isn't known: the line
 then says “**designer** answered”, without its words. Unknown content never supplies a guessed answer.
 
-On a page with Talk the receipt stands above it, a slightly narrower solid `panel` tab
-with rounded top corners and the control's hairline edge, joined without a gap. On the
-Projects and Bots lists, without Talk, it is a standalone pill on the same ground and
-edge in Talk's place, just above the tabs. A question occupying this place wins: the
+On another page the receipt stands above its empty prompt, a slightly narrower solid `panel` tab
+with rounded top corners and the prompt's hairline edge, joined without a gap. It goes while
+you write there. Without a prompt it is a standalone pill on the same ground and
+edge, just above the tabs. A question occupying this place wins: the
 receipt waits. It never shows in Chat, where the message itself is read. Recipient
 previews, “Not sent yet” and posting errors remain over Chat's prompt on the same new
-ground. Neither a tab arriving nor leaving moves its prompt or Talk button.
+ground. Neither a tab arriving nor leaving moves the prompt.
 
 Tapping opens the actual conversation at the answer's message, or your sent message
 while there is no answer. A reply is found by its displayed reply row (`run_id/reply`),
@@ -591,10 +590,11 @@ and sheet time do not count, including sheets over the Mac window. It is one lin
 change, not again on changing pages. This state is kept only in this window's memory,
 separately for each factory.
 
-**Talk** is the only writing control on another page: “Talk to developer”, “Talk about shop”
-or “Talk about this”. It selects Chat, prefixes `@developer `, `shop ` or `#83 ` to the existing
-draft once, puts the insertion point after the prefix and requests the keyboard. It sends
-nothing and doesn't clear the source tab's stack. Question-specific own words remain in the
+**Every page has the prompt (Onur, 2027-01-01).** “Write about shop” on a project, its next work and its
+results, “Write about this” on a card, “Write to developer” on a bot's page, else the lead's. On a card the
+message is sent to the lead's chat as “#83 …” unless it names #83 already, on a project as “About shop: …”; a
+command is sent as written. A draft belongs to its page and is never sent about another. Sending leaves you on
+the page. What's gone (a project, card or bot that was deleted) has no prompt. Question-specific own words remain in the
 shared question, with the canonical recipient preview and answer checks (§6).
 
 ### 5.5 A picture
@@ -641,7 +641,7 @@ only the normal prompt remains.
 Drawing: [iphone-project.png](design/simple/iphone-project.png). One page in the tab it was
 opened from: its name and 16 × 14 bot faces, then **Now**, **Done**, **Next**. Each face has a
 separate 44-point target. Parts with nothing in them are absent. There is no Files or About
-part and no prompt. A missing standing sentence is omitted, not inferred from instructions.
+part. A missing standing sentence is omitted, not inferred from instructions.
 
 `board.show` supplies the work. Now keeps every card needing the person even if its column
 acts as Done or Next, and conservatively keeps unknown columns. Next has the first three
@@ -650,14 +650,18 @@ The title, bot face and state form one link to the work page. The state uses Pix
 moving tiles, empty field for needs you, broken block for got stuck. Cards cannot be moved here.
 
 Done has up to three accepted results from the project's `result.list` page, newest first.
-Each tile is 173 × 119, with its whole picture, sentence and day, pushed sideways. A tap opens
+Each tile is a card with its whole picture, 173 × 119, sentence and day, pushed sideways. A tap opens
 the work, not the enlarged picture. **All N** uses the reply's true total (§2), and appears when
 more than three exist. No factory-wide results page exists.
 An outside-content warning precedes a tainted result's words and pictures, in both Done and
 the project's full results list. VoiceOver reads that warning before the tile's sentence.
 
 A missing project says so and cannot write. Failed reads retain known content and a retry;
-being away retains the reach line. **Talk about shop** begins the words in Chat (§5.4).
+being away retains the reach line. The prompt writes about the project (§5.4).
+
+**The list of projects** has those you pinned first, then the others, each with its mark and when it was last
+used. A long press offers Pin or Unpin, Move up and Move down, and a row can be dragged to any place. This is kept
+on the phone alone and changes nothing on the Mac. **New project** begins a message to the lead and sends nothing.
 
 ### 5.8 A card
 
@@ -673,7 +677,8 @@ sentence, with project/day/bot, whole Before and After pictures and **What was t
 the original **What was asked**. A merely finished or unaccepted card never receives this
 accepted presentation. Missing work says “This work isn't here any more.” and cannot write.
 
-**Talk about this** returns to Chat with `#83 ` begun, preserving the draft. A pending “Is it
+The prompt writes about this work (§5.4). “Not yet” on its question opens Chat with `#83 ` begun,
+preserving the draft, and sends nothing. A pending “Is it
 done?” is in the shared question tray: signed Yes after Face ID, or the canonical unsigned
 Not yet/own-words route. Nothing on the work page answers it by itself. Steps, activity and
 other run machinery aren't shown.
@@ -732,10 +737,9 @@ The timeline uses existing `run.list`, `approval.list` and board data: **Now**, 
 selects that exact question in Chat. Work awaiting acceptance never also appears as finished.
 Work rows have an author face unless one bot is selected, and open the same work page.
 No events says “Nothing has happened yet.” A missing selected bot says it is gone and offers
-no Talk or invented timeline. Known data stays while the Mac is away.
+no prompt or invented timeline. Known data stays while the Mac is away.
 
-**Talk to developer** begins `@developer ` in Chat, preserving the draft and sending nothing.
-There is no prompt, separate list of a bot's cards, old bot chat, or instructions/model/memory
+The prompt writes to the chosen bot, or to the lead while none is. There is no separate list of a bot's cards, old bot chat, or instructions/model/memory
 page on the phone.
 
 ### 5.11 Routines

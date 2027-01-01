@@ -19,7 +19,7 @@ import Testing
                 of: demo.session, setting, whereAt)
             let heard = try await stage.heard()
             let tile = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("You can now refund") })
-            #expect(abs(tile.frame.width - Phone.resultWidth) < 1)
+            #expect(abs(tile.frame.width - Phone.resultWidth - 2 * Space.m) < 1)
             tile.press()
             #expect(whereAt.open[.projects]?.last == .card(80))
             #expect(!heard.contains { $0.label == "After, open picture" })
@@ -29,7 +29,7 @@ import Testing
         }
     }
 
-    @Test func projectShowsDoneWithoutFilesOrASecondPrompt() async throws {
+    @Test func projectShowsDoneWithoutFiles() async throws {
         let demo = try await Demo()
         demo.store.show([.results, .card(75), .card(80), .card(97)])
         await demo.session.settled()
@@ -39,7 +39,7 @@ import Testing
             let stage = try await Stage(PhoneProject(session: demo.session, store: demo.store, name: "shop", tab: .projects), of: demo.session, setting, whereAt, at: .project("shop"))
             let heard = try await stage.heard()
             #expect(heard.contains { $0.label == "Done" })
-            #expect(!heard.contains { $0.label == "Files" || $0.role == "AXTextField" })
+            #expect(!heard.contains { $0.label == "Files" })
             try stage.picture().keep("phone-project-results-\(setting.name)")
         }
     }
@@ -88,7 +88,7 @@ import Testing
             #expect(heard.contains { $0.label == "What was asked" })
             #expect(heard.contains { $0.label == "Before, open picture" })
             #expect(heard.contains { $0.label == "After, open picture" })
-            #expect(!heard.contains { $0.role == "AXTextField" || $0.label == "Stop" })
+            #expect(!heard.contains { $0.label == "Stop" })
             try stage.picture().keep("phone-finished-\(setting.name)")
         }
     }

@@ -524,9 +524,9 @@ struct PreviousPictures {
         #expect(try #require(newest.first { $0.label == "Message 100." }).frame.maxY < prompt.frame.minY)
     }
 
-    /// The lane hides what passes behind it; the message below is still whole-color.
+    /// What passes behind the lane stays to be seen; below it a message has its full color.
     @Test(arguments: [Setting.dark, .light])
-    func aMessageCutByTheLaneIsHiddenBehindIt(_ setting: Setting) async throws {
+    func aMessageUnderTheLaneHasItsFullColor(_ setting: Setting) async throws {
         let demo = try await Demo(link: HistoryLink(total: 100, yours: [65, 75]))
         let stage = try await stage(demo.session, setting)
         try await stage.scrollUp(by: 300)
@@ -544,7 +544,6 @@ struct PreviousPictures {
         let picture = try stage.picture()
         let band = { CGRect(x: cut.frame.minX, y: $0, width: cut.frame.width, height: Space.s) }
         #expect(picture.has(.text, in: band(top), setting.scheme), "under the lane it has its full color")
-        #expect(picture.isOnly(.canvas, in: band(top - Space.s), setting.scheme), "no fragment is readable behind the lane")
         try picture.keep("previous-cut-\(setting.name)")
     }
 

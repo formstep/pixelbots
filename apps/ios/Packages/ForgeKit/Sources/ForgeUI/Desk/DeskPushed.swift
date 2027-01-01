@@ -47,7 +47,7 @@ struct DeskPushed: View {
         case .quiet:
             Page(
                 session, store, .chats, needs: [.projects], problems: [store.projects.problem],
-                isRead: store.projects.isSettled, hasPrompt: false
+                isRead: store.projects.isSettled
             ) { _ in } content: { _ in
                 ForEach(store.quietProjects, id: \.name) { project in
                     Opening(place: .project(project.name), spoken: project.name) {

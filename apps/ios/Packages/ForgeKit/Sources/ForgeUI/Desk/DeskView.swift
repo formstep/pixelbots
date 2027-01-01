@@ -202,10 +202,15 @@ public struct DeskView: View {
         if let place = whereabouts.open[whereabouts.tab]?.last {
             switch place {
             case .conversation, .factorysChat, .ask, .questions: return nil
+            // Their own prompt has it.
+            case .card, .asked, .project, .chat, .next, .bot, .old, .activity, .runs, .run, .message, .quiet: return nil
             default: return session.shown
             }
         }
-        return chosen == .chat ? nil : session.shown
+        switch chosen {
+        case .chat, .activity, .bots, .project, .board, .bot: return nil
+        default: return session.shown
+        }
     }
 
     private var sidebarBot: String? {

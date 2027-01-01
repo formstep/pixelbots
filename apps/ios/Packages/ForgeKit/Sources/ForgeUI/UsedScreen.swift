@@ -9,11 +9,6 @@ struct UsedScreen: View {
     let store: FactoryStore
     let tab: Tabs
 
-    /// How long until the Mac is asked again: while it's at its first read or
-    /// wasn't reached yet, and then.
-    private static let soon: Duration = .seconds(2)
-    private static let later: Duration = .seconds(60)
-
     @Environment(\.isDesk) private var isDesk
 
     var body: some View {
@@ -21,8 +16,8 @@ struct UsedScreen: View {
         let shared = store.usage.problem == session.limits.problem ? store.usage.problem : nil
         Page(
             session, store, tab, needs: [.bots, .projects, .runs, .usage],
-            writer: Writer(store, .page(from: "from factory")), problems: [shared], isRead: true,
-            hasLead: false, hasPrompt: false, alsoReads: session.readLimits
+            writer: Writer(store, .page(from: isDesk ? "from factory" : nil)), problems: [shared], isRead: true,
+            hasLead: false, hasPrompt: !isDesk, alsoReads: session.readLimits
         ) { _ in
         } content: { seen in
             let limits = limits(seen, isSaid: shared != nil)
@@ -40,19 +35,7 @@ struct UsedScreen: View {
             .animation(Motion.fade, value: store.usage.isSettled)
         }
         // Anew once the Mac is reached again.
-        .task(id: session.reach == nil, keepLimitsRead)
-    }
-
-    private func keepLimitsRead() async {
-        while !Task.isCancelled {
-            await session.readLimits()
-            try? await Task.sleep(for: isComing ? Self.soon : Self.later)
-        }
-    }
-
-    /// Whether the limits are there in a moment.
-    private var isComing: Bool {
-        session.limits.value?.isComing ?? (session.limits.problem == nil)
+        .task(id: session.reach == nil) { await session.keepLimitsRead() }
     }
 
     private func limits(_ seen: Seen, isSaid: Bool) -> [LimitsPart] {

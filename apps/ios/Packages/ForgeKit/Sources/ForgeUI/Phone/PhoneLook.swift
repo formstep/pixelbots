@@ -18,17 +18,23 @@ enum Phone {
     static let botChoice: CGFloat = 68
     static let botChoiceHeight: CGFloat = 92
     static let workRow: CGFloat = 58
+    static let projectRow: CGFloat = 52
     static let workGap: CGFloat = 14
     static let resultWidth: CGFloat = 173
     static let resultHeight: CGFloat = 119
     static let promptHeight: CGFloat = 52
-    /// Lead over Chat and a face in the Bots strip.
+    /// A face of the three on the Bots tab.
+    static let stackFace: CGFloat = 13
+    /// A face in the Bots strip.
     static let headFace: CGFloat = 48
     static let headFaces: CGFloat = 24
     /// How much of the screen's text a bot's bubble takes at most.
     static let bubbleShare: CGFloat = 0.86
     /// Between the bubbles of one message.
     static let bubbleGap: CGFloat = 3
+    /// The ring of the limit in the top bar.
+    static let limit: CGFloat = 30
+    static let limitLine: CGFloat = 3
     /// The ring of a limit.
     static let ring: CGFloat = 84
     static let ringLine: CGFloat = 5
@@ -39,7 +45,9 @@ enum Phone {
     /// and in the prompt's: what passes behind stays to be seen, and what's
     /// written on the glass reads over it.
     static let pinnedTint = 0.6
-    static let promptTint = 0.45
+    /// How much of the canvas lies over what passes the screen's very edge.
+    static let edgeShade = 0.9
+    static let promptTint = 0.7
 }
 
 /// One face, or the few of a project, on a round ground: who a row of the

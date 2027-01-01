@@ -135,7 +135,7 @@ import Testing
         #expect(phoneBarTitle(.asked(card: 999), store: demo.store, factory: "acme") == "What was asked")
     }
 
-    @Test func theEntirePreviousLaneHasAnOpaqueGround() async throws {
+    @Test func whatPassesBehindThePreviousLaneIsSeen() async throws {
         let demo = try await Demo()
         for setting in [Setting.dark, .light] {
             let stage = try await Stage(
@@ -144,7 +144,7 @@ import Testing
                 of: demo.session, setting)
             let button = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label == "To your previous message" })
             let beside = CGRect(x: 0, y: button.frame.midY, width: Space.s, height: Space.s)
-            #expect(try stage.picture().isOnly(.canvas, in: beside, setting.scheme))
+            #expect(try stage.picture().isOnly(.bad, in: beside, setting.scheme))
         }
     }
 }

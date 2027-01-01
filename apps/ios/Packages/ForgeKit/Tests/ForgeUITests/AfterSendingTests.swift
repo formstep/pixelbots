@@ -209,21 +209,21 @@ struct AfterSendingTests {
     }
 
     @Test(arguments: [Setting.dark, .light])
-    func tabJoinsTalkWithoutMovingIt(setting: Setting) async throws {
+    func theReceiptJoinsAPagesPromptWithoutMovingIt(setting: Setting) async throws {
         let demo = try await Demo(link: StagedLink(answers: [.runList: Self.listed], isWriting: false))
         let at = Whereabouts()
         at.tap(.projects)
         let stage = try await Stage(PhoneProject(session: demo.session, store: demo.store, name: "shop", tab: .projects),
             of: demo.session, setting, at, at: .project("shop"))
-        let before = try #require(try await stage.heard().first { $0.label == "Talk about shop" }).frame
+        let before = try #require(try await stage.heard().first { $0.role == "AXTextField" }).frame
         try stage.picture().keep("receipt-talk-before-\(setting.name)")
         let ticket = at.beginsSending(in: demo.store)
         at.sent(try posted(), in: demo.store, ticket: ticket)
         let heard = try await stage.heard()
-        let talk = try #require(heard.first { $0.label == "Talk about shop" })
+        let talk = try #require(heard.first { $0.role == "AXTextField" })
         let line = try #require(heard.first { $0.label == "Waiting for answer from backend-developer" })
         #expect(talk.frame == before)
-        #expect(abs(line.frame.maxY - talk.frame.minY) < 1)
+        #expect(line.frame.maxY <= talk.frame.minY + 1)
         #expect(line.frame.height >= Space.tap)
         try stage.picture().keep("receipt-talk-after-\(setting.name)")
         demo.store.chat(.lead).take(posted: MessageInfo(seq: 1001, id: "answer", channel: "all", author: "backend-developer", authorKind: .known(.bot), text: "**The list is ready.** There is room for a long answer here.", tsMs: 3, runId: "receipt-run"), note: nil)
@@ -244,18 +244,18 @@ struct AfterSendingTests {
         let window = setting.with { $0.screen = CGSize(width: 1440, height: 900); $0.foot = 0; $0.head = 0 }
         let stage = try await Stage(DeskView(session: demo.session, opening: "project:shop"), of: demo.session, window)
         try stage.picture().keep("receipt-window-before-\(setting.name)")
-        let talkBefore = try #require(try await stage.heard().first { $0.label == "Talk about shop" })
-        talkBefore.press()
+        let before = try #require(try await stage.heard().first { $0.role == "AXTextField" }).frame
+        demo.store.chat(.lead).draft = "keep this"
+        try await stage.write()
+        try #require(stage.draftEditor).insertText("Check this", replacementRange: NSRange(location: NSNotFound, length: 0))
         try await stage.settle()
-        demo.store.chat(.lead).draft = "Check this"
         try #require(try await stage.heard().first { $0.label == "Send" }).press()
         try await until { link.calls.contains(.channelPost) }
         try await stage.settle()
-        try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label == "shop" }).press()
-        try await stage.settle()
+        // You stay on the page, and the chat's own draft is left alone.
+        #expect(demo.store.chat(.lead).draft == "keep this")
         let receipt = try #require(try await stage.heard().first { $0.label == "backend-developer The list is ready." })
-        let talkAfter = try #require(try await stage.heard().first { $0.label == "Talk about shop" })
-        #expect(talkAfter.frame == talkBefore.frame)
+        #expect(try await stage.heard().first { $0.role == "AXTextField" }?.frame == before)
         #expect(receipt.frame.minY > window.screen.height / 2)
         #expect(receipt.frame.height >= Space.tap)
         #expect(receipt.frame.width < Desk.page)
@@ -267,7 +267,7 @@ struct AfterSendingTests {
         let back = try #require(try await stage.heard().first { $0.label == "shop" && $0.frame.minX >= Desk.sidebar.ideal && $0.frame.minY < Space.tap })
         back.press()
         try await stage.settle()
-        #expect((try await stage.heard()).contains { $0.label == "Talk about shop" })
+        #expect((try await stage.heard()).contains { $0.role == "AXTextField" && $0.label == "Write about shop" })
     }
 
     @Test(arguments: [false, true])

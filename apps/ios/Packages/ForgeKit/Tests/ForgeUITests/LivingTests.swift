@@ -42,7 +42,7 @@ import Testing
                                     y: Space.margin + CGFloat(down) * step.height + CGFloat(y) * pixel,
                                     width: pixel, height: pixel))
                             let wanted = ink.map { hex(CreatureTones(hue)[$0]) }
-                                ?? (scheme == .dark ? ground.values.dark : ground.values.light)
+                                ?? drawn.hex(of: ground, scheme)
                             if !its.allSatisfy({ Drawn.isNear($0, wanted) }) { wrong += 1 }
                         }
                     }

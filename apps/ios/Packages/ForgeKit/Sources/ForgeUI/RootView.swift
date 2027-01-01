@@ -50,6 +50,8 @@ public struct RootView: View {
         }
         .onChange(of: session.reach) { _, reach in say(reach) }
         .task { session.start() }
+        // For the ring at the top right.
+        .task(id: session.reach == nil) { await session.keepLimitsRead() }
     }
 
     /// The reach line is read when it comes.
@@ -75,22 +77,19 @@ public struct RootView: View {
                             // Its whole width and no glass: what doesn't fit
                             // the system's button becomes "…".
                             ToolbarItem(placement: .topBarLeading) {
-                                Text(tab.name).type(.title1).foregroundStyle(Paint.text)
-                                    .fixedSize()
-                                    .padding(.leading, Phone.pageInset - Space.l)
-                                    .accessibilityAddTraits(.isHeader)
+                                name(of: tab).fixedSize()
                             }
                             .sharedBackgroundVisibility(.hidden)
                         #else
                             ToolbarItem(placement: .navigation) {
-                                Text(tab.name).type(.title1).foregroundStyle(Paint.text)
-                                    .padding(.leading, Phone.pageInset - Space.l)
-                                    .accessibilityAddTraits(.isHeader)
+                                name(of: tab)
                             }
                         #endif
                     }
                     ToolbarItem(placement: .principal) { Color.clear.accessibilityHidden(true) }
-                    ToolbarItem(placement: .primaryAction) {
+                    // One capsule of glass holds both.
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        PhoneLimit(session: session)
                         PhoneMenu(session: session, pairAgain: pairAgain) {
                             showsSettings = true
                         }
@@ -101,7 +100,12 @@ public struct RootView: View {
                         .pushed(place, in: session)
                 }
         }
-        .solidPhoneBar()
+    }
+
+    private func name(of tab: Tabs) -> some View {
+        Text(tab.name).type(.title3).foregroundStyle(Paint.text)
+            .padding(.leading, Phone.pageInset - Space.l)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -138,10 +142,10 @@ extension Place {
     }
 
     /// Whether the screen puts something of its own in the middle of the bar:
-    /// a chat has the face of who answers there.
+    /// a chat has the name of who answers there.
     var hasItsOwnHead: Bool {
         switch self {
-        case .chat, .factorysChat, .card, .project, .next: true
+        case .chat, .factorysChat, .card, .project, .next, .ask, .questions: true
         default: false
         }
     }
@@ -151,7 +155,7 @@ extension Place {
     /// Whether the page begins with its own name.
     fileprivate var saysItsNameOnThePage: Bool {
         switch self {
-        case .card, .project: true
+        case .card, .project, .factorysChat, .ask, .questions: true
         default: false
         }
     }

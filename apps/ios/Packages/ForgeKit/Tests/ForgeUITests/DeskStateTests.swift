@@ -307,7 +307,7 @@ import Testing
     /// A coarse screen shows each line too, not every other one.
     @Test(arguments: [1, 2]) func aLineStandsBetweenTwoRowsOnAnyScreen(_ scale: Int) throws {
         let rows = Ruled { ForEach(0..<6) { _ in Color.clear.frame(height: 41) } }
-            .frame(width: 40).background(Paint.canvas).environment(\.colorScheme, .dark)
+            .frame(width: 40).background(Paint.canvas).environment(\.colorScheme, .dark).environment(\.isDesk, true)
         let renderer = ImageRenderer(content: rows)
         renderer.scale = CGFloat(scale)
         let drawn = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))

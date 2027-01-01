@@ -26,6 +26,19 @@ final class Whereabouts {
     private var factory: String?
     /// By factory. Only in memory: it's the person's words.
     private var drafts: [String?: String] = [:]
+    /// What's written on a phone's page about one thing stays with that
+    /// thing: "skip this" must never go along to another card.
+    private var draftsAbout: [About: String] = [:]
+
+    private struct About: Hashable {
+        let factory: String?
+        let target: Writer.Target
+    }
+
+    subscript(draftFor target: Writer.Target) -> String {
+        get { draftsAbout[About(factory: factory, target: target)] ?? "" }
+        set { draftsAbout[About(factory: factory, target: target)] = newValue.isEmpty ? nil : newValue }
+    }
 
     /// What's in the prompt of a screen that's no chat and no card: one text
     /// that follows you between those screens. Each factory has its own, as
@@ -102,11 +115,15 @@ final class Whereabouts {
         open(talk)
     }
 
-    /// A phone's Talk button returns to the one conversation. Existing words
-    /// stay after the context; tapping again never duplicates that context.
-    func talk(about context: PhoneTalkAbout, in store: FactoryStore) {
+    /// "Not yet" on a phone begins a message about the card in the one chat.
+    /// Words that wait there stay, and another tap doesn't name it twice.
+    func write(about card: Int, in store: FactoryStore) {
+        write("#\(card) ", in: store)
+    }
+
+    /// Opens the one chat with the beginning of a message.
+    func write(_ beginning: String, in store: FactoryStore) {
         let chat = store.chat(.lead)
-        let beginning = context.beginning
         if !chat.draft.hasPrefix(beginning) { chat.draft = beginning + chat.draft }
         tab = .chats
         open[.chats] = []

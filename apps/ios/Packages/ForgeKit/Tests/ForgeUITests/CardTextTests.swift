@@ -30,7 +30,6 @@ import Testing
         let drawn = try stage.picture()
         #expect(drawn.isOnly(.canvas, in: under(text.frame), setting.scheme), "no bubble")
         #expect(!drawn.has(.bad, setting.scheme))
-        #expect(!heard.contains { $0.role == "AXTextField" }, "only Chat writes")
     }
 
     @Test(arguments: [Setting.dark, .light], [nil, false, true])
@@ -118,7 +117,6 @@ import Testing
         #expect(drawn.has(.botSky, in: who.frame) && drawn.has(.bad, in: who.frame))
         let text = try #require(heard.first { $0.label == Self.asks })
         #expect(text.frame.minY >= who.frame.maxY + Space.m)
-        #expect(!heard.contains { $0.role == "AXTextField" })
     }
 
     @Test(arguments: [nil, "", " \n\n "])
@@ -127,7 +125,7 @@ import Testing
         let heard = try await stage.heard()
         #expect(!heard.contains { $0.label.hasPrefix(Self.before) || $0.label == Self.asks })
         #expect(heard.contains { $0.label == "Print a receipt twice" })
-        #expect(!heard.contains { $0.label == "Today" || $0.role == "AXTextField" })
+        #expect(!heard.contains { $0.label == "Today" })
         #expect(try !stage.picture().has(.bad))
     }
 

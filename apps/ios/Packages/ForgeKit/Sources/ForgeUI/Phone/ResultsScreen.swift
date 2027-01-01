@@ -15,25 +15,16 @@ struct ResultsScreen: View {
     var body: some View {
         let loaded = store.shelf[results: project, before: nil]
         Page(session, store, tab, needs: pages.needs(project),
-             problems: pages.problems(project, in: store), isRead: loaded.value != nil, hasLead: false, hasPrompt: false
+             writer: Writer(store, .about(.project(project))), problems: pages.problems(project, in: store), isRead: loaded.value != nil, hasLead: false
         ) { _ in
-            Color.clear.frame(height: Space.xxl).accessibilityHidden(true)
+            Color.clear.frame(height: Space.s).accessibilityHidden(true)
         } content: { seen in
             let results = pages.results(project, in: store)
             if loaded.value != nil {
                 if results.isEmpty { EmptyLine("When a bot finishes something you can see, it shows you here how it was and how it is.") }
                 ForEach(results, id: \.card) { result in
-                    VStack(alignment: .leading, spacing: Space.s) {
-                        if result.tainted { PhoneResultWarning() }
-                        Opening(place: .card(result.card), spoken: "\(flowing(result.words)). Opens the work") {
-                            Text(verbatim: flowing(result.words)).type(.title2).foregroundStyle(Paint.text)
-                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-                        }
-                        Text(verbatim: seen.moment.heading(result.atMs)).type(.footnote).foregroundStyle(Paint.muted)
-                        PhoneResultPair(store: store, result: result)
-                            .padding(.top, Space.m)
-                    }
-                    .padding(.bottom, Space.xxl)
+                    PhoneResultCard(store: store, result: result, seen: seen)
+                        .padding(.bottom, Space.l)
                 }
                 if let next = pages.next(project, in: store) {
                     Button("Show more") { pages.more(next) }
@@ -42,7 +33,7 @@ struct ResultsScreen: View {
                 }
             }
         }
-        .environment(\.pageInset, Phone.pageInset)
+        .environment(\.pageInset, Phone.chatInset)
     }
 }
 

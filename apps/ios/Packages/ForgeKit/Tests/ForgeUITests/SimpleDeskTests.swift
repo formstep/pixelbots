@@ -55,19 +55,17 @@ import Testing
         #expect(!reading.contains { $0.role == "AXTextField" && $0.label.hasPrefix("Write") })
     }
 
-    @Test func workFromALinkHasNoPromptFactsOrRunAndTalkGoesToChat() async throws {
+    @Test func workFromALinkHasNoFactsOrRunAndItsPromptWritesAboutIt() async throws {
         let (stage, session) = try await stage("card:83")
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label.contains("Semicolons, not commas") })
         #expect(heard.contains { $0.label == "Now" })
         #expect(heard.contains { $0.label == "Stop" })
-        #expect(!heard.contains { $0.role == "AXTextField" })
+        #expect(heard.contains { $0.role == "AXTextField" && $0.label == "Write about this" })
         for word in ["Status", "Last run", "Last change", "With"] {
             #expect(!heard.contains { $0.label == word })
         }
-        try #require(heard.first { $0.label == "Talk about this" }).press()
-        try await stage.settle()
-        #expect(session.shown?.chat(.lead).draft == "#83 ")
+        #expect(session.shown?.chat(.lead).draft.isEmpty == true)
     }
 
     @Test func finishedWorkUsesTheResultTitleAndShowsWhatWasTriedAndAsked() async throws {
@@ -79,7 +77,7 @@ import Testing
         #expect(heard.contains { $0.label.contains("You can now refund single things") })
         #expect(heard.contains { $0.label == "What was tried" })
         #expect(heard.contains { $0.label == "What was asked" })
-        #expect(!heard.contains { $0.role == "AXTextField" || $0.label == "Stop" })
+        #expect(!heard.contains { $0.label == "Stop" })
     }
 
     @Test func stoppingWorkUsesTheExistingCancelAndKeepsThePage() async throws {
@@ -121,30 +119,25 @@ import Testing
         try stage.picture().keep("simple-results-dark")
     }
 
-    @Test func aBotHasATimelineAndTalkOpensTheLeadChat() async throws {
+    @Test func aBotHasATimelineAndAPromptOfItsOwn() async throws {
         let (stage, session) = try await stage("bot:backend-developer")
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label == "Now" })
-        #expect(!heard.contains { $0.role == "AXTextField" || $0.role == "AXRadioButton" })
-        session.shown?.chat(.lead).draft = "keep these words"
-        try #require(heard.first { $0.label == "Talk to backend-developer" }).press()
-        try await stage.settle()
-        #expect(session.shown?.chat(.lead).draft == "@backend-developer keep these words")
+        #expect(!heard.contains { $0.role == "AXRadioButton" })
+        #expect(heard.contains { $0.role == "AXTextField" && $0.label == "Write to backend-developer" })
+        #expect(session.shown?.chat(.lead).draft.isEmpty == true)
     }
 
-    @Test func aProjectIsNowNextAndFilesAndOnlyChatHasAPrompt() async throws {
+    @Test func aProjectIsNowNextAndFilesAndItsPromptWritesAboutIt() async throws {
         let (stage, session) = try await stage("project:shop")
         let heard = try await stage.heard()
-        for name in ["Now", "Next", "Files", "Semicolons, not commas", "Talk about shop"] {
+        for name in ["Now", "Next", "Files", "Semicolons, not commas"] {
             #expect(heard.contains { $0.label.contains(name) }, "\(name)")
         }
-        #expect(!heard.contains { $0.role == "AXTextField" })
+        #expect(heard.contains { $0.role == "AXTextField" && $0.label == "Write about shop" })
         #expect(!heard.contains { $0.label.contains("#83") })
         #expect(!heard.contains { $0.label == "Board" || $0.label == "Chat" && $0.role == "AXRadioButton" })
-        try #require(heard.first { $0.label == "Talk about shop" }).press()
-        try await stage.settle()
-        #expect(session.shown?.chat(.lead).draft == "shop ")
-        #expect(try await stage.heard().contains { $0.role == "AXTextField" })
+        #expect(session.shown?.chat(.lead).draft.isEmpty == true)
     }
 }
 #endif

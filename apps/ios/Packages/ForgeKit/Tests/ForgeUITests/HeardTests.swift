@@ -49,7 +49,7 @@ import Testing
         for place in [Place.project("shop"), .quiet, .card(83), .bot("backend-developer")] {
             let heard = try await stage(demo, .projects, place: place).heard()
             #expect(heard.contains { $0.role == "AXTabGroup" }, "\(place)")
-            #expect(!heard.contains { $0.role == "AXTextField" })
+            #expect(heard.contains { $0.role == "AXTextField" })
         }
     }
 

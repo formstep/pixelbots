@@ -219,8 +219,9 @@ import Testing
         let words = try await stage("you", "**Yes**, and _soon enough_.", .dark)
         let heard = try await words.heard()
         #expect(heard.contains { $0.label.hasPrefix("You, ") && $0.label.hasSuffix(", Yes, and soon enough.") })
-        let left = CGRect(x: Space.margin, y: Stage.bar, width: Space.margin, height: 100)
-        #expect(!(try words.picture().has(.panel, in: left)), "a few words don't need the page")
+        let yours = try #require(heard.first { $0.label.hasPrefix("You, ") }).frame
+        let left = CGRect(x: Space.margin, y: yours.minY, width: Space.margin, height: yours.height)
+        #expect(try words.picture().isOnly(.canvas, in: left), "a few words don't need the page")
     }
 
     @Test func aTablesCellIsHeardWithItsColumn() async throws {
@@ -634,7 +635,7 @@ import Testing
             try await stage.scroll()
             let cut = try await stage.heard()
             #expect(!cut.contains { $0.label.contains("row 373 of") }, "the work page cuts the request")
-            #expect(!cut.contains { $0.role == "AXTextField" })
+            #expect(cut.contains { $0.role == "AXTextField" })
             let all = try #require(cut.first { $0.label == "Show all 17,400 characters" })
             #expect(all.role == "AXButton" && all.frame.height >= Space.tap)
             all.press()
@@ -645,7 +646,7 @@ import Testing
             try await whole.scroll()
             let heard = try await whole.heard()
             #expect(heard.contains { $0.label.contains("row 373 of") }, "\(author)")
-            #expect(!heard.contains { $0.role == "AXTextField" })
+            #expect(heard.contains { $0.role == "AXTextField" })
         }
     }
 

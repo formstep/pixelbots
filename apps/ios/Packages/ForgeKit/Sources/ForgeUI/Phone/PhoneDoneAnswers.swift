@@ -33,7 +33,7 @@ struct PhoneDoneAnswers: View {
                 AnswerButton(words: "Not yet") {
                     guard isOn, giving.standing.takesAnswers, giving.allows(.button) else { return }
                     whereabouts.questions(in: store).later()
-                    whereabouts.talk(about: .card(done.card), in: store)
+                    whereabouts.write(about: done.card, in: store)
                 }
                 .disabled(!isOn || !giving.standing.takesAnswers || !giving.allows(.button))
             }

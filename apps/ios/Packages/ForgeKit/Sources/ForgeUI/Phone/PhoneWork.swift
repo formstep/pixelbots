@@ -4,7 +4,7 @@ import ForgeWire
 import SwiftUI
 
 /// One work page rather than another conversation. Its text retains its
-/// author and outside-content warnings; only Chat has a prompt.
+/// author and outside-content warnings. What you write on it goes to Chat.
 struct PhoneWork: View {
     let session: Session
     let store: FactoryStore
@@ -28,8 +28,9 @@ struct PhoneWork: View {
         let chat = store.chat(.card(number))
         Page(
             session, store, tab, needs: [.bots, .projects, .boards, .runs, .asks, .results, .card(number), .history(.card(number))],
+            writer: gone ? nil : Writer(store, .about(.card(number))),
             problems: gone ? [] : [store[card: number].problem, chat.problem, store.runs.problem, store.shelf.results.problem],
-            isRead: gone || detail != nil, hasPrompt: false
+            isRead: gone || detail != nil, hasPrompt: !gone
         ) { seen in
             if let detail {
                 PhoneWorkHead(detail: detail, seen: seen, result: result)
@@ -52,12 +53,11 @@ struct PhoneWork: View {
             }
         }
         .environment(\.pageInset, Phone.pageInset)
-        .environment(\.phoneTalk, detail == nil || gone ? nil : .card(number))
         .onChange(of: detail != nil && !gone && whereabouts.writesOn == .card(number), initial: true) { _, writes in
             // The old ask page's unsigned Not yet action asks to write on
             // this card. Until #328/#329 replace that route, take it to the
             // one prompt without changing eligibility or sending anything.
-            if writes { whereabouts.talk(about: .card(number), in: store) }
+            if writes { whereabouts.write(about: number, in: store) }
         }
     }
 }

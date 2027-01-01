@@ -13,7 +13,7 @@ struct PhoneProjectNext: View {
         let gone = store.projects.value != nil && store.project(name) == nil
         Page(
             session, store, tab, needs: gone ? [.projects] : [.bots, .projects, .asks, .board(project: name)],
-            problems: [board.problem, store.projects.problem], isRead: gone || board.value != nil, hasPrompt: false
+            writer: gone ? nil : Writer(store, .about(.project(name))), problems: [board.problem, store.projects.problem], isRead: gone || board.value != nil, hasPrompt: !gone
         ) { _ in
             Text("Next").type(.title2).foregroundStyle(Paint.text).accessibilityAddTraits(.isHeader)
         } content: { seen in
@@ -26,6 +26,5 @@ struct PhoneProjectNext: View {
             }
         }
         .environment(\.pageInset, Phone.pageInset)
-        .environment(\.phoneTalk, gone ? nil : .project(name))
     }
 }

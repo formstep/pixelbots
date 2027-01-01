@@ -14,7 +14,7 @@ struct QuietScreen: View {
         Page(
             session, store, tab, needs: [.bots, .projects],
             problems: [store.projects.problem, store.bots.problem],
-            isRead: store.projects.value != nil, hasPrompt: false
+            isRead: store.projects.value != nil
         ) { _ in
         } content: { seen in
             if store.projects.value != nil, store.quietProjects.isEmpty {

@@ -57,6 +57,11 @@ public struct LimitsPart: Hashable, Sendable {
     /// `All your use of Claude counts, also outside Forge.`
     public var about: String?
 
+    /// The one that's nearest its end, of all that are known.
+    public static func nearest(_ lines: [Line]) -> Line? {
+        lines.filter { $0.percent != nil }.max { ($0.percent ?? 0) < ($1.percent ?? 0) }
+    }
+
     /// How old the numbers get before they say of when they are.
     private static let old = 10 * 60 * 1_000
 

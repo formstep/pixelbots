@@ -18,10 +18,11 @@ struct DeskProject: View {
         Group {
             if showsFiles {
                 DeskFiles(session: session, store: store, project: name) { showsFiles = false }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if whereabouts.afterSending(in: store) != nil { DeskReceipt(store: store) }
+                    }
             } else {
-                project.onDesk(inALine(name), saysName: false) {
-                    DeskTalk(label: "Talk about \(inALine(name))", words: "\(name) ")
-                }
+                project.onDesk(inALine(name), saysName: false)
             }
         }
     }
@@ -31,8 +32,9 @@ struct DeskProject: View {
         return Page(
             session, store, .chats, needs: Set([Need.bots, .projects, .runs, .asks, .board(project: name)])
                 .union(store.isHere ? [.files(project: name), .documents, .projectResults(name, before: nil)] : []),
+            writer: Writer(store, .about(.project(name))),
             problems: [read.problem, store.projects.problem, store.isHere ? store.shelf[results: name, before: nil].problem : nil],
-            isRead: read.value != nil, hasPrompt: false
+            isRead: read.value != nil, hasPrompt: store.project(name) != nil
         ) { _ in
             DeskProjectHead(store: store, name: name)
         } content: { _ in

@@ -21,6 +21,9 @@ struct Writer {
         case project(String)
         /// A bot's page: the factory's chat gets it, for that bot.
         case bot(String)
+        /// A page about a project or a card: the lead's chat gets it, and your
+        /// words say what they're about.
+        case about(Subject)
         /// What waits: the bot that asks gets it, on its card if it has one.
         case ask(Asker)
     }
@@ -37,7 +40,7 @@ struct Writer {
     var talk: Talk {
         switch target {
         case .chat(let talk, _): talk
-        case .page, .bot: .lead
+        case .page, .bot, .about: .lead
         case .project(let name): .project(name)
         case .ask(let asker): asker.card.map(Talk.card) ?? .lead
         }
@@ -46,7 +49,7 @@ struct Writer {
     var place: Writing {
         switch target {
         case .chat(_, let place): place
-        case .page, .bot: .page
+        case .page, .bot, .about: .page
         case .project: .project
         case .ask(let asker): asker.card == nil ? .page : .card(asker.state, bot: asker.bot)
         }
@@ -61,7 +64,7 @@ struct Writer {
     var at: String {
         switch target {
         case .chat, .project: "in the chat"
-        case .page, .bot: store.leader.at(Leader.everyones)
+        case .page, .bot, .about: store.leader.at(Leader.everyones)
         case .ask(let asker): asker.card.map { "on #\($0)" } ?? store.leader.at(Leader.everyones)
         }
     }
@@ -71,7 +74,7 @@ struct Writer {
         switch target {
         case .bot(let bot): bot
         case .ask(let asker): asker.bot
-        case .chat, .page, .project: nil
+        case .chat, .page, .project, .about: nil
         }
     }
 
@@ -92,6 +95,7 @@ struct Writer {
             default: break
             }
         }
+        if case .about(let subject) = target { return subject.whole(text) }
         if case .page(let from?) = target { return "\(text)\n\(from)" }
         guard let bot = named, !text.hasPrefix("/"), !text.hasPrefix("!") else { return text }
         return addressed(text, to: bot)
@@ -102,7 +106,7 @@ struct Writer {
         switch target {
         case .bot(let bot): bot
         case .ask(let asker) where !asker.isItsOwn: asker.bot
-        case .chat, .page, .project, .ask: nil
+        case .chat, .page, .project, .about, .ask: nil
         }
     }
 }

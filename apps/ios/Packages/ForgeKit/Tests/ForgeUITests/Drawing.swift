@@ -37,6 +37,11 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
         self.pixels = pixels.map { $0 & 0xFFFFFF }
     }
 
+    /// The value a role has in this picture.
+    func hex(of paint: Paint, _ scheme: ColorScheme) -> UInt32 {
+        scheme == .dark ? paint.values.dark : paint.values.light
+    }
+
     func pixels(_ area: CGRect) -> [UInt32] {
         let scale = CGFloat(Self.scale)
         let across = Int(area.minX * scale)..<Int(area.maxX * scale)
@@ -48,7 +53,7 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
     /// Whether a color is in the picture, near enough: a glyph's thin
     /// strokes mix with the ground.
     func has(_ paint: Paint, _ scheme: ColorScheme) -> Bool {
-        let hex = scheme == .dark ? paint.values.dark : paint.values.light
+        let hex = hex(of: paint, scheme)
         return pixels.contains { Self.isNear($0, hex) }
     }
 
@@ -62,7 +67,7 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
     /// else. The accent is a near black or white, which the edges of letters
     /// go through too.
     func hasMark(_ paint: Paint, _ scheme: ColorScheme) -> Bool {
-        let hex = scheme == .dark ? paint.values.dark : paint.values.light
+        let hex = hex(of: paint, scheme)
         let (wide, high) = (6 * Self.scale, 3 * Self.scale)
         // How many rows of it end at each column.
         var deep = [Int](repeating: 0, count: image.width)
@@ -79,13 +84,13 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
 
     /// The same of an area.
     func has(_ paint: Paint, in area: CGRect, _ scheme: ColorScheme = .dark) -> Bool {
-        let hex = scheme == .dark ? paint.values.dark : paint.values.light
+        let hex = hex(of: paint, scheme)
         return pixels(area).contains { Self.isNear($0, hex) }
     }
 
     /// Whether an area is of one color and nothing shows in it.
     func isOnly(_ paint: Paint, in area: CGRect, _ scheme: ColorScheme = .dark) -> Bool {
-        let hex = scheme == .dark ? paint.values.dark : paint.values.light
+        let hex = hex(of: paint, scheme)
         return pixels(area).allSatisfy { Self.isNear($0, hex) }
     }
 
@@ -109,9 +114,7 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
     /// from side to side, with its ground inside them. Its fill is nearly the
     /// canvas, which says nothing, and what scrolls passes outside them.
     func promptRows(_ scheme: ColorScheme) -> ClosedRange<Int>? {
-        let grounds = [Paint.canvas, .field].map {
-            scheme == .dark ? $0.values.dark : $0.values.light
-        }
+        let grounds = [Paint.canvas, .field].map { hex(of: $0, scheme) }
         let side = 68 * Self.scale
         let across = { (row: Int) in
             pixels[row * image.width + side..<(row + 1) * image.width - side]
@@ -140,7 +143,7 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
 
     /// From the first to the last row a color is in, in points.
     func rows(of paint: Paint, _ scheme: ColorScheme) -> ClosedRange<CGFloat>? {
-        let hex = scheme == .dark ? paint.values.dark : paint.values.light
+        let hex = hex(of: paint, scheme)
         let isIn = { pixels[$0 * image.width..<($0 + 1) * image.width].contains { Self.isNear($0, hex) } }
         let rows = (0..<image.height).filter(isIn)
         guard let first = rows.first, let last = rows.last else { return nil }

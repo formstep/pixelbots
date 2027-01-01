@@ -24,15 +24,15 @@
 
 :root {
   /* color, dark */
-  --canvas: #000000;
-  --panel: #16171A;
-  --raised: #26282D;
-  --field: #0C0D10;           /* the message field: darker than the page in dark, white in light */
+  --canvas: #191919;
+  --panel: #242424;
+  --raised: #2F2F2F;
+  --field: #1D1D1D;           /* the message field: darker than the page in dark, white in light */
   --field-edge: rgba(255, 255, 255, 0.24);
-  --rule: #26282D;
-  --edge: #6E727B;
-  --text: #F5F6F8;
-  --muted: #A0A4AD;
+  --rule: #2F2F2F;
+  --edge: #7C7C7C;
+  --text: #F0F0F0;
+  --muted: #A6A6A6;
   --accent: #FFFFFF;
   --accent-fill: #FFFFFF;
   --on-accent: #000000;

@@ -20,6 +20,10 @@ enum Hint: Hashable {
     case bot(String)
     /// To the bot that asks, on its card.
     case about(String, card: Int)
+    /// To the lead, about the card whose page it is.
+    case aboutThis
+    /// To the lead, about the project whose page it is.
+    case aboutProject(String)
     /// To a card's bot, once its work is finished.
     case missing
     /// The same, once its work didn't come in, twice in a row.
@@ -46,6 +50,8 @@ enum Hint: Hashable {
         case .project(let project): "Write to \(project)" + (isLarge ? "" : " · @ a bot")
         case .bot(let bot): "Write to \(bot)"
         case .about(let bot, let card): "Write to \(bot)" + (isLarge ? "" : " about #\(card)")
+        case .aboutThis: "Write about this"
+        case .aboutProject(let project): "Write about \(project)"
         case .missing: "Say what's missing"
         case .whatToDo: "Say what to do"
         case .note: "Leave a note"
@@ -69,7 +75,7 @@ enum Hint: Hashable {
         case .lead(let lead): "Write to \(lead), or to another bot with @"
         case .message(let lead): "Message \(lead), or a bot with @"
         case .project(let project): "Write to the project \(project), or to a bot with @"
-        case .nameABot, .bot, .about, .missing, .whatToDo, .note: shown(isLarge: false)
+        case .nameABot, .bot, .about, .aboutThis, .aboutProject, .missing, .whatToDo, .note: shown(isLarge: false)
         }
     }
 }
@@ -104,6 +110,7 @@ private struct Docked: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .overlay(alignment: .top) { if isPhone, !isDesk { EdgeShade(edge: .top) } }
             .barred(.bottom) { dock }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
             .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > 0 } action: {
@@ -154,7 +161,6 @@ struct Dock: View {
     @Environment(\.isDesk) private var isDesk
     @Environment(\.hasTabs) private var hasTabs
     @Environment(\.isLeadHome) private var isLeadHome
-    @Environment(\.phoneTalk) private var phoneTalk
     @Environment(\.tabMarks) private var marks
     @Environment(\.run) private var run
     @Environment(\.questionContext) private var questionContext
@@ -182,8 +188,6 @@ struct Dock: View {
                 PromptQuestions(context: questionContext, isWriting: isWriting || !draft.isEmpty, room: questionRoom) {
                     if let hint { prompt(hint) }
                 }
-            } else if !isDesk, let phoneTalk, let store = writer?.store {
-                PhoneTalkButton(about: phoneTalk, store: store)
             } else {
                 if let hint { prompt(hint) }
                 else if !isDesk, let writer, writer.isPage {
@@ -201,8 +205,13 @@ struct Dock: View {
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .background {
-            if isDesk { BottomEdge(over: !showsList ? max(0, free) : fades ? nil : 0) }
-            else { Rectangle().fill(Paint.canvas).ignoresSafeArea(edges: .bottom) }
+            // On a phone what scrolls passes under all of it, blurred by the
+            // system (`barred`).
+            if isDesk {
+                BottomEdge(over: !showsList ? max(0, free) : fades ? nil : 0)
+            } else if isPhone {
+                EdgeShade(edge: .bottom)
+            }
         }
         .onChange(of: isWriting) {
             if isWriting { isAtRest = false }
@@ -235,6 +244,11 @@ struct Dock: View {
         return VStack(spacing: 0) {
             // Always there, so that its height is known to be none, too.
             VStack(spacing: 0) {
+                // What became of the last one from here, until you write again.
+                if let writer, writer.isPage, draft.isEmpty {
+                    ReceiptLine(store: writer.store, joined: true)
+                        .padding(.horizontal, Corner.field)
+                }
                 WorkProblemLine()
                 WorkPauseLine()
                 if let writer = writing {
@@ -276,8 +290,20 @@ struct Dock: View {
 
     /// A chat's own, or the one that follows you between the pages.
     private var draft: String {
-        get { chat?.draft ?? whereabouts.draft }
-        nonmutating set { if let chat { chat.draft = newValue } else { whereabouts.draft = newValue } }
+        get { chat?.draft ?? own.map { whereabouts[draftFor: $0] } ?? whereabouts.draft }
+        nonmutating set {
+            if let chat { chat.draft = newValue }
+            else if let own { whereabouts[draftFor: own] = newValue }
+            else { whereabouts.draft = newValue }
+        }
+    }
+
+    /// The page that keeps its own words.
+    private var own: Writer.Target? {
+        switch writer?.target {
+        case .about?, .bot?: writer?.target
+        default: nil
+        }
     }
 
     private var chat: ChatStore? {

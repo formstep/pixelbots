@@ -25,17 +25,22 @@ struct PhoneProjectDone: View {
                                 if result.tainted { PhoneResultWarning() }
                                 if result.has(.after) {
                                     PhoneResultImage(store: store, result: result, side: .after)
-                                        .frame(width: Phone.resultWidth, height: Phone.resultHeight)
+                                        .frame(width: Phone.resultWidth, height: Phone.resultHeight, alignment: .top)
                                         .clipShape(.rect(cornerRadius: Corner.box))
                                 }
-                                Text(verbatim: flowing(result.words)).type(.body).foregroundStyle(Paint.text)
+                                Text(verbatim: flowing(result.words)).type(.subheadlineSemibold).foregroundStyle(Paint.text)
                                 Text(verbatim: seen.moment.day(result.atMs)).type(.footnote).foregroundStyle(Paint.muted)
                             }
                             .frame(width: Phone.resultWidth, alignment: .leading)
+                            .padding(Space.m)
+                            .frame(maxHeight: .infinity, alignment: .top)
+                            .modifier(ResultGround())
                             .contentShape(.rect)
                         }
                     }
                 }
+                // As high as the highest of them, and no higher.
+                .fixedSize(horizontal: false, vertical: true)
             }
             .scrollIndicators(.hidden)
         }

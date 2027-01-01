@@ -5,7 +5,8 @@ import ForgeWire
 import SwiftUI
 
 /// One piece of work, from Projects, a timeline, Results or a numbered link.
-/// The underlying card and conversation stay intact; only Chat has a prompt.
+/// The underlying card and conversation stay intact. Its prompt writes to the
+/// lead about the card.
 struct DeskCardPage: View {
     let session: Session
     let store: FactoryStore
@@ -18,16 +19,15 @@ struct DeskCardPage: View {
             needs: store.isHere
                 ? [.card(number), .chat(.card(number)), .bots, .projects, .runs, .results]
                 : [.card(number), .chat(.card(number)), .bots, .projects, .runs],
-            problems: [read.problem], isRead: read.value != nil, hasPrompt: false
+            writer: Writer(store, .about(.card(number))),
+            problems: [read.problem], isRead: read.value != nil, hasPrompt: read.value != nil
         ) { _ in
         } content: { _ in
             if let detail = read.value {
                 DeskWorkPage(session: session, store: store, detail: detail)
             }
         }
-        .onDesk("", wide: Desk.workPage, saysName: false) {
-            DeskTalk(label: "Talk about this", words: "#\(number) ")
-        }
+        .onDesk("", wide: Desk.workPage, saysName: false)
     }
 }
 #endif

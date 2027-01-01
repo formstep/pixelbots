@@ -13,7 +13,7 @@ struct Scene: Hashable, CustomTestStringConvertible {
     let tab: Tabs
     var place: Place?
     var testDescription: String { name }
-    var hasPrompt: Bool { self == .chats }
+    var hasPrompt: Bool { true }
     static let chats = Scene(name: "chat", tab: .chats)
     static let projects = Scene(name: "projects", tab: .projects)
     static let bots = Scene(name: "bots", tab: .bots)

@@ -247,7 +247,7 @@ struct ChatScreen: View {
             hint, writer, under: room.head, fades: !showsNewest, isWriting: $isWriting)
         .environment(\.questionContext, talk == .lead ? QuestionContext(store: store, seen: seen) : nil)
         .background(Paint.canvas)
-        .chatBar(isDesk || isGone || talk == .lead ? nil : who(seen))
+        .chatBar(isDesk || isGone ? nil : who(seen), isLead: talk == .lead)
         .watchesAnswers(of: store)
         .modifier(OpensCards())
         .environment(\.messageNames, store.messageNames(includingFiles: isDesk))
@@ -268,12 +268,6 @@ struct ChatScreen: View {
         // It goes while you write, as the tabs do.
         let card = isPinned && !isWriting && !isGone ? card : nil
         VStack(alignment: .leading, spacing: 0) {
-            if !isDesk, talk == .lead {
-                PhoneLeadHead(who: who(seen))
-                    .frame(maxWidth: .infinity)
-                    .padding(.bottom, Space.l)
-                    .background(Paint.canvas)
-            }
             if reach != nil || problem != nil || card != nil {
                 VStack(alignment: .leading, spacing: 0) {
                     if let reach { ChatReach(reach: reach, calendar: session.clock.calendar) }

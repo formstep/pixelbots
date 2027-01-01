@@ -55,21 +55,21 @@ has no Files part. The pictures of the built app in dark and light are what we c
 ## Color
 
 A color is a role. Code and mockups use the role's name, never a hex value. The ground, the greys,
-the text and the accent are the iPhone and the Mac app's own, as Onur asked on 2026-12-31: black, high contrast, glass
+the text and the accent are the iPhone and the Mac app's own, as Onur asked on 2027-01-01, in both apps: soft charcoals like Claude's own app, not black; glass
 for the prompt, and a neutral accent, as bright as the ground is dark, in place of amber. The Mac app's sidebar alone has a light blue shade (`shade`). The bots' hues and what each other color means are the
 terminal's. The light values keep each role's hue and pass
 the contrast below.
 
 | Role | Dark | Light | What it's for |
 |---|---|---|---|
-| `canvas` | `#000000` | `#FFFFFF` | The ground of every screen. The box inside an ask |
-| `panel` | `#16171A` | `#F0F2F5` | A sheet, your bubble, an ask's notice, a code block, the chip behind code in a line |
-| `raised` | `#26282D` | `#E2E5EA` | The capsule of the chosen tab, the prompt's discs, a button or a choice, a picture's ground, a skeleton |
-| `field` | `#0C0D10` | `#FFFFFF` | The prompt |
+| `canvas` | `#191919` | `#FFFFFF` | The ground of every screen. The box inside an ask |
+| `panel` | `#242424` | `#F0F2F5` | A sheet, your bubble, an ask's notice, a code block, the chip behind code in a line |
+| `raised` | `#2F2F2F` | `#E2E5EA` | The capsule of the chosen tab, the prompt's discs, a button or a choice, a picture's ground, a skeleton |
+| `field` | `#1D1D1D` | `#FFFFFF` | The prompt |
 | `field-edge` | white at 24% | black at 18% | The prompt's outline |
-| `edge` | `#6E727B` | `#747982` | An outline that must be seen: "Answer in words", the field for the pairing code. The line where a card ends and what's said on it begins |
-| `text` | `#F5F6F8` | `#0B0C0E` | Names, titles, what a bot or you wrote, a button's label, "needs you", the chosen tab, an unread dot |
-| `muted` | `#A0A4AD` | `#555A63` | Second lines, labels, times, fact names, Forge's lines, the prompt's hint, the other tabs |
+| `edge` | `#7C7C7C` | `#747982` | An outline that must be seen: "Answer in words", the field for the pairing code. The line where a card ends and what's said on it begins |
+| `text` | `#F0F0F0` | `#0B0C0E` | Names, titles, what a bot or you wrote, a button's label, "needs you", the chosen tab, an unread dot |
+| `muted` | `#A6A6A6` | `#555A63` | Second lines, labels, times, fact names, Forge's lines, the prompt's hint, the other tabs |
 | `accent-fill` | `#FFFFFF` | `#1F2126` | The accent, the brightest thing on the screen: the field of what waits for you, the count on the Waiting tab, the send button when it's ready, a first-run button |
 | `on-accent` | `#000000` | `#FFFFFF` | Text and symbols on `accent-fill` |
 | `shade` | `#5F8FC4` | `#7FA8DA` | The light blue over the Mac app's sidebar, never more than a sixth of it |
@@ -113,37 +113,37 @@ must be seen needs 3 to 1.
 
 | Role | Dark on canvas | Dark on panel | Light on canvas | Light on panel |
 |---|---|---|---|---|
-| `text` | 19.42 | 16.58 | 19.57 | 17.45 |
-| `muted` | 8.41 | 7.18 | 6.93 | 6.18 |
-| `good` | 10.65 | 9.09 | 6.27 | 5.59 |
-| `bad` | 8.67 | 7.40 | 6.33 | 5.65 |
-| `bad-soft` | 8.48 | 7.24 | 6.54 | 5.83 |
-| `bot-sky` | 9.51 | 8.11 | 6.16 | 5.49 |
-| `bot-violet` | 8.87 | 7.57 | 6.63 | 5.91 |
-| `bot-teal` | 10.62 | 9.06 | 5.83 | 5.20 |
-| `bot-rose` | 9.78 | 8.35 | 6.12 | 5.46 |
-| `bot-lime` | 11.43 | 9.76 | 6.21 | 5.53 |
-| `bot-orchid` | 7.99 | 6.82 | 6.63 | 5.91 |
-| `bot-indigo` | 6.76 | 5.77 | 13.28 | 11.84 |
-| `bot-ice` | 16.01 | 13.67 | 9.89 | 8.82 |
-| `bot-straw` | 17.46 | 14.91 | 9.95 | 8.88 |
-| `bot-plum` | 6.41 | 5.47 | 13.60 | 12.12 |
-| `bot-moss` | 6.50 | 5.55 | 13.48 | 12.02 |
-| `bot-lilac` | 13.07 | 11.16 | 9.78 | 8.72 |
-| `mark-link` | 13.84 | 11.81 | 10.12 | 9.02 |
-| `code-keyword` | 9.16 | 7.82 | 6.56 | 5.85 |
-| `code-name` | 10.28 | 8.78 | 6.57 | 5.86 |
-| `code-string` | 12.74 | 10.88 | 6.45 | 5.75 |
-| `code-number` | 10.61 | 9.06 | 6.07 | 5.41 |
-| `edge` (needs 3) | 4.36 | 3.72 | 4.38 | 3.90 |
-| `accent-fill` as a mark (needs 3) | 21.00 | 17.92 | 16.11 | 14.36 |
+| `text` | 15.43 | 13.62 | 19.57 | 17.45 |
+| `muted` | 7.22 | 6.38 | 6.93 | 6.18 |
+| `good` | 8.92 | 7.87 | 6.27 | 5.59 |
+| `bad` | 7.26 | 6.41 | 6.33 | 5.65 |
+| `bad-soft` | 7.10 | 6.27 | 6.54 | 5.83 |
+| `bot-sky` | 7.96 | 7.03 | 6.16 | 5.49 |
+| `bot-violet` | 7.42 | 6.55 | 6.63 | 5.91 |
+| `bot-teal` | 8.89 | 7.85 | 5.83 | 5.20 |
+| `bot-rose` | 8.19 | 7.23 | 6.12 | 5.46 |
+| `bot-lime` | 9.57 | 8.45 | 6.21 | 5.53 |
+| `bot-orchid` | 6.69 | 5.90 | 6.63 | 5.91 |
+| `bot-indigo` | 5.66 | 5.00 | 13.28 | 11.84 |
+| `bot-ice` | 13.41 | 11.84 | 9.89 | 8.82 |
+| `bot-straw` | 14.62 | 12.91 | 9.95 | 8.88 |
+| `bot-plum` | 5.37 | 4.74 | 13.60 | 12.12 |
+| `bot-moss` | 5.44 | 4.80 | 13.48 | 12.02 |
+| `bot-lilac` | 10.95 | 9.66 | 9.78 | 8.72 |
+| `mark-link` | 11.58 | 10.23 | 10.12 | 9.02 |
+| `code-keyword` | 7.67 | 6.77 | 6.56 | 5.85 |
+| `code-name` | 8.61 | 7.60 | 6.57 | 5.86 |
+| `code-string` | 10.67 | 9.42 | 6.45 | 5.75 |
+| `code-number` | 8.88 | 7.84 | 6.07 | 5.41 |
+| `edge` (needs 3) | 4.21 | 3.72 | 4.38 | 3.90 |
+| `accent-fill` as a mark (needs 3) | 17.58 | 15.52 | 16.11 | 14.36 |
 
 | On another ground | Dark | Light |
 |---|---|---|
-| `text` on `raised` | 13.64 | 15.50 |
-| `muted` on `raised` | 5.91 | 5.49 |
-| `text` on `field` | 17.97 | 19.57 |
-| `muted` on `field` | 7.78 | 6.93 |
+| `text` on `raised` | 11.75 | 15.50 |
+| `muted` on `raised` | 5.50 | 5.49 |
+| `text` on `field` | 14.79 | 19.57 |
+| `muted` on `field` | 6.92 | 6.93 |
 | `on-accent` on `accent-fill` | 21.00 | 16.11 |
 | `on-stage` on `stage` | 19.46 | 19.46 |
 
@@ -251,8 +251,9 @@ One scale. A distance is one of these or a sum of two.
 - **No line under a row and no line between groups.** The room does it. The app has one line of its own:
   `.card-end`, under a [card's text](#what-was-asked).
 - **No shadow, and no glass of ours.** Depth is the system's: a sheet over a dimmed screen, glass
-  under the top bar's buttons. The prompt is solid.
-- **No border around a group, no card around a row, no color stripe at a side.**
+  under the top bar's buttons and the phone's prompt.
+- **No border around a group, no card around a row, no color stripe at a side.** A result is the one thing
+  that's a card (Onur, 2027-01-01): it's something finished, apart from the next.
 
 ## Layout
 
@@ -260,13 +261,14 @@ Upright, 402 points wide, normal text. Safe areas belong to the system.
 
 Lists and work pages begin at the top. Chat opens at the newest message. A short conversation
 rests over the prompt. The last thing on a page can be scrolled `space-2xl` clear of its dock.
-The system's soft scroll edge treats the scrolling content. The Chat head and dock have a solid
-`canvas` ground so no readable words cross their controls (Onur's small-details check, 2027-01-01).
-No fade drawn by the app.
+**What scrolls is never cut (Onur, 2027-01-01, in place of the solid grounds).** It runs to the screen's top
+and foot behind the bar, the prompt and the tabs, blurred by the system's soft scroll edge. Over it lies
+`canvas`, from nothing to `edgeShade` (0.9) at the very edge (`EdgeShade`), so that the words on the controls
+win. What floats lies over it and takes no room: To newest, the questions, the receipt.
 
 Every tab keeps its own NavigationStack. A link pushes within the tab you're in. Back and
 the system's edge swipe return to the same words, draft, selection and scroll position.
-A question that needs you and a Talk button lead to Chat instead.
+A question that needs you leads to Chat instead.
 
 ## Bars and materials
 
@@ -280,9 +282,11 @@ Each tab is a button in a tab bar, with its name, selected trait and large label
 press. A second tap returns to its first screen, and from there to the top. The keyboard
 takes the tabs' place while you write. A sheet, the lock and a whole picture have no tabs.
 
-The lead's face stands in the middle over Chat, its name underneath in a small glass capsule.
-Projects and Bots have their names in Title 1 at the leading edge of the top bar. All three
-have the system's … menu at the trailing edge. Back is the system's button on a pushed page.
+Chat has the lead's name, Projects and Bots have theirs, in Title 3 at the leading edge of the top bar. The
+lead's name opens its page. No face stands over Chat. At the trailing edge one glass capsule holds the limit
+and the system's … menu. The limit is a ring of 30 points, a 3-point line, with the percentage of the one
+nearest its end inside; it's `bad` once that's nearly used, opens Used, and isn't there before the Mac has
+said it. Back is the system's button on a pushed page.
 
 The menu has Pause all work (Resume work while paused), Used today and Settings. The pause item
 stands only when the Mac supports factory pause, with no confirmation.
@@ -297,7 +301,7 @@ when that replaces the prompt; questions can still be answered. VoiceOver reads 
 While the Mac is away the last-known line stays and Resume is disabled.
 
 Glass is the system's and only for what floats. What scrolls has none. Reduce Transparency
-uses the system's solid treatment. The phone draws neither a gradient nor a shadow.
+uses the system's solid treatment. The phone draws no shadow, and no gradient but `EdgeShade`.
 
 ## Symbols
 
@@ -451,8 +455,8 @@ A bot's face looks left and right while the bot works or while that one bot's ow
   belongs to both. It doesn't move when the title wraps.
 - **The face says who, the second line says what.** No state changes its shape or its color, and no
   dot or badge stands on it.
-- **The face on the Bots tab is no bot's:** the cat's outline without its tones, 8 by 7 pixels of 3 points, in the
-  tabs' greys.
+- **The Bots tab has three faces in a stack,** one over two, as it leads to a list of bots: outlines without
+  tones, each 13 points wide in whole pixels of the screen, in the tabs' greys. None is a bot of the factory.
 - **A bot the factory no longer has** has `circle-dashed` in `muted` in a face's place.
 - **A project's lead is `hash`** in `muted`.
 - **Always beside the bot's name,** in a row whose second line has it, so the hue never carries who it is. VoiceOver
@@ -573,7 +577,31 @@ Keep who made it, the warning for outside content and the reminder that Pixelbot
 asks anything inside a picture. Don't put text over the image. On closing, restore the
 same source, position and draft. A question underneath stays open and unchanged.
 
-### Talk
+### A page's prompt
+
+**Every page has the prompt (Onur, 2027-01-01; in the Mac app a project, a card, a bot and the lists of bots), and it knows the page.** “Write about shop” on a project, its
+next work and its results, “Write about this” on a card, “Write to developer” on a bot's page, “Message lead ·
+@ a bot” elsewhere. What's written on a card goes to the lead's chat as “#83 skip this”, on a project as
+“About shop: …”. Nothing is added when the words name the card already, nor to a command. A draft stays with its
+page and never follows to another card. You stay where you are; the receipt says who's at it. A page whose
+project, card or bot is gone has no prompt.
+
+### Projects, on iPhone
+
+Each is a row of 52: the projects' symbol in a hue its name decides, the name in Body, the mark of what goes on,
+and when it was last used in Subheadline `muted`. Pinned ones stand first under “Pinned”, the rest under
+“Others”; with none pinned there are no labels. A long press opens the system's menu: Pin or Unpin, Move up, Move
+down. Dragged, a row goes anywhere in both parts. The order is this phone's alone. “4 quiet” and “New project”,
+which begins a message to the lead, end the list in `muted`.
+
+### A result, on iPhone
+
+A card: `panel`, `r-field`, a `hair` in `field-edge`, `space-l` to the next. Its pictures stand on `raised` with
+`r-bubble`, and open large. Under them what was done in Headline, and the bot and the day in Subheadline
+`muted`; they open the work. A warning about something from outside comes first, over the pictures too. A
+project's Done tiles have the same ground.
+
+### Talk, on a file in the Mac app
 
 A `panel` capsule with a `hair` outline in `field-edge`, at least `control` high,
 `dockInset` from the sides, above the tabs. The single chat symbol and Headline `text`
@@ -582,13 +610,13 @@ are centered, `space-s` apart. No accent.
 “Talk to developer” begins `@developer `, “Talk about shop” begins `shop ` and
 “Talk about this” begins `#83 ` in Chat. Use the real name or number. Keep the existing
 draft after it. Don't repeat a prefix already there. Focus the prompt with the cursor
-after the prefix. Nothing is sent. No other page has a prompt.
+after the prefix. Nothing is sent.
 
 **After sending, both apps (#341; placement decided by the operator).** A sent message's
 receipt follows you to other pages of this factory, never into Chat. On iPhone it
-stands directly above Talk on the tab ground described under Chat, with no gap.
-The receipt and Talk remain separate controls. On the Projects and Bots lists it
-stands alone as a `tap`-high capsule with fully round ends where Talk would be,
+stands directly above the page's prompt while that's empty, on the tab ground described under Chat, with no gap.
+The receipt and the prompt remain separate controls. Where there's no prompt it
+stands alone as a `tap`-high capsule with fully round ends where that would be,
 above the tabs. On Mac it is always the standalone bottom pill described below. A question takes precedence. One Subheadline line in
 `muted`, bot names semibold in `text`, a face at the start and the state's mark at
 the end; truncate at the end. Fade without moving Talk. No close button. VoiceOver
@@ -694,17 +722,17 @@ anchored at the bottom.
 | Pictures | `.pictures`, `.picture` | 132 by 96, `r-picture`, at most four. Yours at the trailing edge over your bubble, a bot's under its words |
 | A picture's note | `.picture-note` | Footnote, muted: "from outside" |
 | A picture not kept | `.picture.gone` | `image` and "no longer kept" on `raised` |
-| To the newest | `.to-newest` | A round glass button over a solid `raised` circle, with `arrow-down` in `text`, `tap` wide and high, centered, `space-m` over the prompt, only when you've scrolled up. Prose and table cells never show through its symbol |
+| To the newest | `.to-newest` | A round glass button, in the Mac app over a solid `raised` circle, with `arrow-down` in `text`, `tap` wide and high, centered, `space-m` over the prompt, only when you've scrolled up. Prose and table cells never show through its symbol |
 
 - **Your bubble is `panel`, not the accent.** The accent is what you're about to send, not what you sent.
 - **A bot's words are never in a bubble,** and what you say never out of one. Only the text of a card you
   wrote stands without one, as it isn't said to anyone: [a card's text](#what-was-asked).
 
-**Previous message** (`.jump-lane`, `.message-jump`) is a native Button in a solid `canvas` lane below the bar, reach/failure and any pinned card head. A centered capsule of the system's glass (the raised ground in the Mac app), text, Subheadline semibold, arrow-up and words Previous message, space-s apart; space-l at the sides and space-m vertically. Minimum tap each way; whole wrapped label at accessibility sizes. No shadow. Its label for VoiceOver is To your previous message. It floats close under the bar: the lane reserves its measured height during browsing, with space-s under the capsule, so a message you jump to lands clear of it, and the messages pass out of sight behind the entire lane. No readable fragment stands beside or through its capsule. What the lane says instead of the button (nothing earlier, a failure) is on glass too. To newest floats over the messages on a glass disc, space-m over the prompt, and takes no room of its own; in the Mac app it has its own bottom slot (`.chat-bottom`). The person gains a way to recover their question without losing their draft, and loses no system navigation or readable words. In these mockups `.chat-review`, `.chat-chrome` and `.chat-scroll` depict those measured regions, not fixed safe-area values to copy.
+**Previous message** (`.jump-lane`, `.message-jump`) is a native Button in a lane below the bar, which is solid `canvas` in the Mac app and see-through on a phone, reach/failure and any pinned card head. A centered capsule of the system's glass (the raised ground in the Mac app), text, Subheadline semibold, arrow-up and words Previous message, space-s apart; space-l at the sides and space-m vertically. Minimum tap each way; whole wrapped label at accessibility sizes. No shadow. Its label for VoiceOver is To your previous message. It floats close under the bar: the lane reserves its measured height during browsing, with space-s under the capsule, so a message you jump to lands clear of it, and the messages pass behind it, out of sight in the Mac app. What the lane says instead of the button (nothing earlier, a failure) is on glass too. To newest floats over the messages on a glass disc, space-m over the prompt, and takes no room of its own; in the Mac app it has its own bottom slot (`.chat-bottom`). The person gains a way to recover their question without losing their draft, and loses no system navigation or readable words. In these mockups `.chat-review`, `.chat-chrome` and `.chat-scroll` depict those measured regions, not fixed safe-area values to copy.
 
 **No readable chat room:** before suppression, measure the candidate reach/card head, complete previous-message lane including feedback, bottom navigation slot, dock and keyboard. The remaining message viewport must accommodate one complete Reading line plus space-l and space-2xl clearances. Otherwise show plain canvas instead of messages and remove Previous message and To newest together. Keep the reach line, search failure with Try again, or bounded-search result with Look further back, whole and independently scrollable if necessary. These recovery actions are not suppressed with positional navigation. Keep the prompt, draft, anchor and live-follow state unchanged. Continue evaluating the unsuppressed candidate geometry, so hiding controls cannot make the fallback oscillate. Restore the same anchor when room returns; geometry changes do not trigger a search or landing. Hidden messages and positional controls are absent from VoiceOver; feedback is announced once, and recovery buttons retain their existing labels.
 
-**Message viewport edges on a phone:** nothing fades and nothing is covered. The messages pass behind the bar, the lane, To newest and the prompt, and only the system's soft blur is on them at the screen's edges. The two fades that follow are the Mac app's.
+**Message viewport edges on a phone:** nothing fades and nothing is covered. The messages pass behind the bar, the lane, To newest and the prompt, and only the system's soft blur and `EdgeShade` are on them at the screen's edges. The two fades that follow are the Mac app's.
 
 **Message viewport bottom:** `.chat-scroll` fades to canvas over its final space-2xl, before the separate navigation slot. Its bottom padding is space-2xl so the final line or control can scroll wholly above the fade. Reduce Transparency uses a solid cutoff instead. Neither navigation button nor search feedback is faded.
 
@@ -773,7 +801,7 @@ Recipient previews and errors keep their own readable ground above the prompt. T
 
 The tab stands 32 points high, flush with the prompt. Continue the prompt’s `hair` outline in `field-edge` around the tab’s top and sides, with no line across their join. On iPhone, reserve `space-m` of transparent tappable room above the tab, making its Button at least `tap` (44) each way. The prompt keeps its whole hit area.
 
-The tab's ground is solid `panel`, inset `r-field` from each side of the prompt or Talk.
+The tab's ground is solid `panel`, inset `r-field` from each side of the prompt.
 Round its top corners with `r-box`; its bottom is square. Use one leading Subheadline
 line, `muted`, `space-m` horizontal padding, vertically centered in `space-3xl`.
 Truncate at the end; the whole words remain available to VoiceOver. No × or shadow.
@@ -946,8 +974,8 @@ along. Above Chat's prompt, in muted Subheadline, “With export.md · Version 3
 × leaves it out of this message alone. No selected lines or context from Knowledge, and no file from another factory.
 
 **The page.** One head, `Desk.head` (34), with Back naming the origin (“‹ lead”, using its present name,
-“‹ shop”), and Talk at the right. Back, Escape and ⌘[ return to the same position and draft. Only Chat has a
-prompt; Talk begins `@developer `, `shop ` or `#83 ` there. There is no Chat/Board/Files switcher. The reach line
+“‹ shop”). Back, Escape and ⌘[ return to the same position and draft. A project's, a bot's and a work page have
+the prompt of [A page's prompt](#a-pages-prompt) at the foot. There is no Chat/Board/Files switcher. The reach line
 is said once in the head, with Start Forge where the local engine can be started. The centered column is
 `Desk.page` (720, including margins); a work page is `Desk.workPage` (800), as in `mac-work-finished.png`.
 Unfinished work follows `iphone-work.png` in that column (operator, #327). Knowledge and Files retain their list

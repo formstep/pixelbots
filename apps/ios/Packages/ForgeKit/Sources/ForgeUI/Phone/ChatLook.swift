@@ -89,6 +89,28 @@ struct ChatTitle: View {
     }
 }
 
+/// The lead's name at the leading edge of its one chat, as the other tabs
+/// have theirs. It opens the lead's page.
+private struct LeadName: View {
+    let who: ChatWho
+
+    @Environment(Whereabouts.self) private var whereabouts
+
+    var body: some View {
+        Button {
+            if let bot = who.bot { whereabouts.push(.bot(bot)) }
+        } label: {
+            Text(verbatim: who.name).type(.title3).foregroundStyle(Paint.text)
+                .padding(.leading, Phone.pageInset - Space.l)
+                .frame(minHeight: Space.tap)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: who.bot == nil ? who.name : "\(who.name), opens its page"))
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
 /// The button at a project's chat that opens its cards.
 struct CardsButton: View {
     let project: String
@@ -109,8 +131,17 @@ extension View {
     /// A chat's bar on a phone: who answers, and for a project the way to
     /// its cards.
     @ViewBuilder
-    func chatBar(_ who: ChatWho?) -> some View {
-        if let who {
+    func chatBar(_ who: ChatWho?, isLead: Bool) -> some View {
+        if let who, isLead {
+            toolbar {
+                #if os(iOS)
+                    ToolbarItem(placement: .topBarLeading) { LeadName(who: who).fixedSize() }
+                        .sharedBackgroundVisibility(.hidden)
+                #else
+                    ToolbarItem(placement: .navigation) { LeadName(who: who) }
+                #endif
+            }
+        } else if let who {
             toolbar {
                 ToolbarItem(placement: .principal) { ChatTitle(who: who) }
                 if let project = who.project {
