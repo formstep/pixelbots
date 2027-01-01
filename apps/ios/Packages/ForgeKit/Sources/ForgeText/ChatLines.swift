@@ -78,55 +78,63 @@ public struct ChatWords: Sendable {
         _ messages: [MessageInfo], writing: [(id: String, run: String)] = [],
         spots: [String: Spot] = [:]
     ) {
-        // Your shell's output is yours, on the Mac.
-        let answers = Set(messages.filter { $0.authorKind == .known(.forge) }.compactMap { $0.approval?.answers?.id })
-        let shown = messages.filter { message in
-            guard message.authorKind != .known(.shell), !message.omitsNotice else { return false }
+        let answers = Set(messages.lazy.filter { $0.authorKind == .known(.forge) }
+            .compactMap { $0.approval?.answers?.id })
+        var shown: [Word] = []
+        shown.reserveCapacity(messages.count + writing.count)
+        var positions: [Spot] = []
+        positions.reserveCapacity(messages.count + writing.count)
+        for message in messages {
+            // Your shell's output is yours, on the Mac.
+            guard message.authorKind != .known(.shell), !message.omitsNotice else { continue }
             // An answer stands in place of its resolved ask, with your
             // words. A gone ask has no resolution and keeps its whole line.
             if message.authorKind == .known(.forge), let ended = message.ended, ended.how != .unknown,
                let id = message.approval?.asks?.id, answers.contains(id) {
-                return false
+                continue
             }
-            return true
-        }.map { $0.resolvedNotice() }
-        if spots.isEmpty, writing.isEmpty, !zip(shown, shown.dropFirst()).contains(where: { $0.seq > $1.seq }) {
-            words = shown.map(Word.message)
-            return
+            shown.append(.message(message.resolvedNotice()))
+            let spot = spots.isEmpty ? nil : spots[message.replyId]
+            positions.append(spot ?? Spot(after: message.seq, place: 0))
         }
-        let all =
-            shown.map { (Word.message($0), spots[$0.replyId] ?? Spot(after: $0.seq, place: 0)) }
-            + writing.map {
-                (.writing($0.id, run: $0.run), spots[$0.id] ?? Spot(after: .max, place: 0))
-            }
-        words = all.enumerated()
-            .sorted { ($0.element.1, $0.offset) < ($1.element.1, $1.offset) }
-            .map(\.element.0)
+        for reply in writing {
+            shown.append(.writing(reply.id, run: reply.run))
+            positions.append(spots[reply.id] ?? Spot(after: .max, place: 0))
+        }
+        // Usually even the live reply is already in place. When a reply
+        // stayed behind, sort only indices, preserving ties in source order.
+        if zip(positions, positions.dropFirst()).contains(where: { $0 > $1 }) {
+            let order = shown.indices.sorted { positions[$0] < positions[$1] }
+            words = order.map { shown[$0] }
+        } else {
+            words = shown
+        }
     }
 
     /// Place results among the already ordered words, without changing where
     /// streamed replies stand or assigning fabricated server sequence numbers.
     public func showing(_ results: ChatResults) -> ChatWords {
         if results.inserted.isEmpty && results.removed.isEmpty { return self }
-        var changed = words.filter { word in
-            if case .message(let message) = word { return !results.removed.contains(message.id) }
-            return true
+        // Results arrive in time order. Messages can go back in time
+        // after a streamed reply, so keep their order and advance only
+        // the results that precede the next retained message.
+        var pending = results.inserted[...]
+        var changed: [Word] = []
+        changed.reserveCapacity(words.count + pending.count)
+        for word in words {
+            if case .message(let message) = word {
+                if results.removed.contains(message.id) { continue }
+                while let next = pending.first, next.tsMs < message.tsMs {
+                    changed.append(.message(pending.removeFirst()))
+                }
+            }
+            changed.append(word)
         }
-        for message in results.inserted {
-            let at = changed.firstIndex { word in
-                if case .message(let next) = word { return next.tsMs > message.tsMs }
-                return false
-            } ?? changed.endIndex
-            changed.insert(.message(message), at: at)
-        }
+        for result in pending { changed.append(.message(result)) }
         return ChatWords(words: changed)
     }
 
     private init(words: [Word]) { self.words = words }
-
-    fileprivate var messages: [MessageInfo] {
-        words.compactMap { if case .message(let message) = $0 { message } else { nil } }
-    }
 }
 
 /// The lines of a chat. `waiting` are the asks you haven't answered, and
@@ -137,13 +145,14 @@ public func chatLines(
     let known = Dictionary(runs.map { ($0.id, $0) }) { first, _ in first }
     var last: [String: MessageInfo.ID] = [:]
     var told: Set<String> = []
-    for message in chat.messages {
-        guard let run = message.runId else { continue }
+    for case .message(let message) in chat.words {
+        guard let run = message.runId, known[run] != nil else { continue }
         if message.authorKind == .known(.bot) { last[run] = message.id }
         // forged says itself why a run failed.
         if message.authorKind == .known(.forge), message.approval == nil { told.insert(run) }
     }
     var lines: [ChatLine] = []
+    lines.reserveCapacity(chat.words.count + 1)
     // Where each run's newest words end.
     var ends: [String: Int] = [:]
     var earlier: [String: [MessageInfo]] = [:]
@@ -173,7 +182,7 @@ public func chatLines(
             tomorrow = moment.nextDay(after: newest)
         }
         lines.append(line(message, earlier: earlier[message.runId ?? ""] ?? [], waiting))
-        if let run = message.runId, lines.last?.isOfItsRun == true { ends[run] = lines.count }
+        if let run, lines.last?.isOfItsRun == true { ends[run.id] = lines.count }
         if let run, isLast, message.authorKind == .known(.bot), run.endedShort,
             !(run.status == .known(.failed) && told.contains(run.id))
         {
