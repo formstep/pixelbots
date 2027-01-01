@@ -168,7 +168,7 @@ try {
 
   const cli = join(built, "forge");
   await run(cli, ["factory", "init", join(home, "acme"), "--bots", "all", "--code", code]);
-  await run(cli, ["say", "@developer hi"]);
+  await run(cli, ["say", "@backend-developer hi"]);
 
   const beside = {
     ...process.env,

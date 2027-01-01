@@ -55,7 +55,7 @@ name = "look"
 on = "commit"
 
 [action]
-bot = "qa"
+bot = "tester"
 instruction = "Look at the shop."
 T
 mkdir -p workflows
@@ -69,7 +69,7 @@ workspace = "branch"
 [[step]]
 key = "build"
 kind = "bot"
-bot = "developer"
+bot = "backend-developer"
 instruction = "Build what the card asks."
 T
 # Routines start on the Mac they name, and on no other.
@@ -82,7 +82,7 @@ printf '\n[routines]\nhost = "%s"\n' "$(scutil --get LocalHostName)" >>forge.tom
   mac factory reload
   mac folder link shop "$shop"
   mac project new shop --folder shop
-  mac card create "Export button" --project shop --assignee developer --description "A button."
+  mac card create "Export button" --project shop --assignee backend-developer --description "A button."
   # One to delete.
   mac project new attic --folder shop
   mac card create "Old lamp" --project attic --description "It can go."

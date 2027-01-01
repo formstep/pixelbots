@@ -77,7 +77,8 @@ private func written(_ pixels: Pixels) -> [String] {
     #expect(looks["qa"] == Look(face))
 }
 
-/// The mockups show the faces the made-up factory sends.
+/// The mockups show the faces the made-up factory sends, under the names its
+/// bots had when they were drawn.
 @Test func theMockupsHaveTheMadeUpFactorysFaces() throws {
     struct Factory: Decodable {
         struct Bot: Decodable {
@@ -92,11 +93,13 @@ private func written(_ pixels: Pixels) -> [String] {
         Factory.self, "apps/ios/Packages/ForgeKit/Sources/ForgeDemo/Factories/acme.json")
     let css = try Repository.text("docs/design/ios/ios.css")
     let page = try Repository.text("docs/design/ios/bots.html")
+    let drawnAs = ["backend-developer": "developer", "tester": "qa", "code-reviewer": "reviewer"]
     #expect(acme.bots.count == 6)
     for bot in acme.bots {
+        let name = drawnAs[bot.id] ?? bot.id
         let look = Look(Face(shape: bot.face.shape, hue: bot.face.hue))
-        #expect(page.contains("face f-\(bot.id) bot-\(look.hue)\""), "\(bot.id)")
-        let start = try #require(css.range(of: "\n.f-\(bot.id) {"))
+        #expect(page.contains("face f-\(name) bot-\(look.hue)\""), "\(bot.id)")
+        let start = try #require(css.range(of: "\n.f-\(name) {"))
         let rule = css[start.upperBound...].prefix { $0 != "}" }
         // A path for each tone, in rows of pixels, without the empty first and last.
         let drawn = rule.split(separator: "%3Cpath ").dropFirst().map { path in

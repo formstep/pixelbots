@@ -35,17 +35,17 @@ struct DeskLiveTests {
         store.show([
             .bots, .projects, .runs, .asks, .boards, .board(project: "shop"), .routines, .usage,
             .card(1), .fires(of: "look"), .documents, .files(project: "shop"), .results,
-            .memories(of: "developer"), .about("developer"), .settings, .atOnce,
+            .memories(of: "backend-developer"), .about("backend-developer"), .settings, .atOnce,
         ])
         await store.settled()
-        #expect(store.bots.value?.contains { $0.id == "developer" } == true)
+        #expect(store.bots.value?.contains { $0.id == "backend-developer" } == true)
         #expect(store[board: "shop"].value?.cards.map(\.number) == [1])
         #expect(store[card: 1].value?.card.title == "Export button")
         #expect(store.routines.value?.routines.map(\.name) == ["look"])
         #expect(store[fires: "look"].value == [])
         #expect(store.shelf[files: "shop"].value?.isEmpty == true)
-        #expect(store.shelf[memories: "developer"].value?.gone.isEmpty == true)
-        let about = try #require(store.shelf[about: "developer"].value)
+        #expect(store.shelf[memories: "backend-developer"].value?.gone.isEmpty == true)
+        let about = try #require(store.shelf[about: "backend-developer"].value)
         #expect(!about.told.isEmpty && about.rules.contains { $0.what == "read files" })
         #expect(about.rules.allSatisfy { RuleAbout.Mode(rawValue: $0.mode.text) != nil })
         #expect(store.shelf.settings.value != nil)
@@ -174,7 +174,7 @@ struct DeskLiveTests {
         #expect(store.project("shop") != nil)
     }
 
-    /// The routine `look` starts qa, and the workflow `feature` developer.
+    /// The routine `look` starts tester, and the workflow `feature` backend-developer.
     @Test func aBotIsDeletedUnlessSomethingNeedsIt() async throws {
         let (session, store) = try await open()
         defer { session.end() }
@@ -182,23 +182,23 @@ struct DeskLiveTests {
         await store.settled()
         for (bot, says) in [
             ("lead", "It leads the factory. Make another bot the lead first."),
-            ("qa", "The routine look names it. Ask a bot to change that first."),
-            ("developer", "The workflow feature needs it. Ask a bot to change that first."),
+            ("tester", "The routine look names it. Ask a bot to change that first."),
+            ("backend-developer", "The workflow feature needs it. Ask a bot to change that first."),
         ] {
             #expect(await store.deletion(of: .bot(bot)) == .refused(.bot(bot), why: says))
             #expect(await store.delete(.bot(bot)) == .failed(says))
         }
-        let look = try #require(store.looks["reviewer"])
-        guard case .bot(let what) = await store.deletion(of: .bot("reviewer")) else {
-            Issue.record("reviewer can't go")
+        let look = try #require(store.looks["code-reviewer"])
+        guard case .bot(let what) = await store.deletion(of: .bot("code-reviewer")) else {
+            Issue.record("code-reviewer can't go")
             return
         }
-        #expect(what.folder == "bots/reviewer" && what.committed && !what.uncommitted)
+        #expect(what.folder == "bots/code-reviewer" && what.committed && !what.uncommitted)
         #expect((what.memories, what.backups, what.cards) == (0, false, 0))
-        #expect(await store.delete(.bot("reviewer")) == nil)
-        try await until { store.bots.value?.contains { $0.id == "reviewer" } == false }
-        try await until { store.looks["reviewer"] == look }
-        #expect(await store.delete(.bot("reviewer")) == .failed("there's no bot `reviewer`"))
+        #expect(await store.delete(.bot("code-reviewer")) == nil)
+        try await until { store.bots.value?.contains { $0.id == "code-reviewer" } == false }
+        try await until { store.looks["code-reviewer"] == look }
+        #expect(await store.delete(.bot("code-reviewer")) == .failed("there's no bot `code-reviewer`"))
     }
 
     @Test func servicesAndSecretsAreRead() async throws {
@@ -239,7 +239,7 @@ struct DeskLiveTests {
         let run = try #require(store.runs.value?.first { $0.routine == "look" })
         store.show([.run(run.number), .fires(of: "look")])
         await store.settled()
-        #expect(store[run: run.number].value?.run.bot == "qa")
+        #expect(store[run: run.number].value?.run.bot == "tester")
         #expect(store[fires: "look"].value?.first?.run?.number == run.number)
         // It has ended, so forged says why it can't go on.
         #expect(await store.goOn(with: run) != nil)
@@ -251,13 +251,13 @@ struct DeskLiveTests {
         #expect(await store.takeBack(card: 1) != nil, "nothing of it is on its way in")
         let talk = Talk.card(1)
         store.show([.asks, .runs, .card(1), .chat(talk)])
-        let sent = await store.send("@developer build it", to: talk)
+        let sent = await store.send("@backend-developer build it", to: talk)
         guard case .posted = sent else {
             Issue.record("\(sent)")
             return
         }
         try await until {
-            store.chat(talk).messages.contains { $0.author == "developer" }
+            store.chat(talk).messages.contains { $0.author == "backend-developer" }
         }
         await store.settled()
         for ask in store.asks.value ?? [] {

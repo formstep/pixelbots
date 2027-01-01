@@ -420,12 +420,12 @@ struct LiveTests {
         let history = HistoryParams(factory: factory, channel: "all", limit: 50)
         let said: [MessageInfo] = try await link.call(.channelHistory, history)
         // Another test may have written after them.
-        #expect(said.prefix(2).map(\.author) == ["you", "developer"])
-        #expect(said.first?.text == "@developer hi")
+        #expect(said.prefix(2).map(\.author) == ["you", "backend-developer"])
+        #expect(said.first?.text == "@backend-developer hi")
 
         let its = FactoryParams(factory: factory)
         let bots: [BotInfo] = try await link.call(.botList, its)
-        #expect(bots.contains { $0.id == "developer" })
+        #expect(bots.contains { $0.id == "backend-developer" })
         let projects: [ProjectInfo] = try await link.call(.projectList, its)
         let main = try #require(projects.first(where: \.main)?.name)
         let runs: [RunSummary] = try await link.call(.runList, RunsParams(factory: factory, limit: 50))
@@ -469,15 +469,15 @@ struct LiveTests {
 
         // One to a bot starts it, and its answer comes back.
         let asks = PostParams(
-            factory: factory, channel: "all", text: "@developer hi \(id.uuidString)", requestId: UUID())
+            factory: factory, channel: "all", text: "@backend-developer hi \(id.uuidString)", requestId: UUID())
         let posted: PostResult = try await link.call(.channelPost, asks)
         let run = try #require(posted.runs.first)
-        #expect(run.bot == "developer")
+        #expect(run.bot == "backend-developer")
         var answer: MessageInfo?
         for _ in 0..<200 where answer == nil {
             try await Task.sleep(for: .milliseconds(50))
             let now: [MessageInfo] = try await link.call(.channelHistory, history)
-            answer = now.first { $0.runId == run.id && $0.author == "developer" }
+            answer = now.first { $0.runId == run.id && $0.author == "backend-developer" }
         }
         #expect(answer?.text.isEmpty == false)
 
@@ -507,7 +507,7 @@ struct LiveTests {
         let store = try #require(session.shown)
         store.show([.asks])
 
-        let sending = Task { await store.send("@developer say hi to @you", to: .lead) }
+        let sending = Task { await store.send("@backend-developer say hi to @you", to: .lead) }
         guard case .posted = await sending.value else {
             Issue.record("it isn't posted")
             return
