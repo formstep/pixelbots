@@ -153,7 +153,7 @@ import Testing
         "files:shop": ("file.list", "[]", "What the bots write for this project"),
         "memory:backend-developer": ("memory.list", #"{"memories": [], "gone": [], "count": 0, "max": 200}"#, "hasn't noted anything yet"),
         "about:backend-developer": ("bot.about", #"{"told": "", "skills": [], "rules": [], "policies": []}"#, "Nothing of its own"),
-        "done:shop": ("result.list", "[]", "When a bot finishes something you can see"),
+        "done:shop": ("result.list", #"{"results": [], "total": 0}"#, "When a bot finishes something you can see"),
         "bots": ("run.list", "[]", "Nothing has happened yet"),
     ]
 
