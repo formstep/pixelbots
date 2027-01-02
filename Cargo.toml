@@ -20,7 +20,7 @@ forge-mcp = { path = "crates/forge-mcp" }
 forge-phone = { path = "crates/forge-phone" }
 forge-proto = { path = "crates/forge-proto" }
 forge-store = { path = "crates/forge-store" }
-forge-testkit = { path = "crates/forge-testkit" }
+forge-testkit = { path = "crates/forge-testkit", default-features = false }
 forge-text = { path = "crates/forge-text" }
 
 anyhow = "1"
@@ -149,8 +149,9 @@ must_use_candidate = "allow"              # too noisy for internal crates
 debug = false
 incremental = false
 
-[profile.dev.package."*"]
-# Dependencies build optimized once; keeps tests and the fake daemon fast.
+[profile.dev.package.libsqlite3-sys]
+# Keep SQLite fast for the store and daemon tests. Optimizing every
+# dependency also makes Cargo optimize build scripts and proc macros.
 opt-level = 1
 
 [profile.dev.package.forge-text]

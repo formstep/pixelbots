@@ -24,10 +24,8 @@ pub(crate) fn append(
     subject: &str,
     data: Value,
 ) -> Result<Event> {
-    conn.execute(
-        "INSERT INTO events (ts, kind, subject, data) VALUES (?1, ?2, ?3, ?4)",
-        params![ts_ms, kind, subject, data.to_string()],
-    )?;
+    conn.prepare_cached("INSERT INTO events (ts, kind, subject, data) VALUES (?1, ?2, ?3, ?4)")?
+        .execute(params![ts_ms, kind, subject, data.to_string()])?;
     Ok(Event {
         seq: conn.last_insert_rowid(),
         ts_ms,
@@ -123,28 +121,28 @@ pub fn about(conn: &Connection, subject: &str, limit: u32) -> Result<Vec<Event>>
 }
 
 pub fn last_seq(conn: &Connection) -> Result<i64> {
-    Ok(conn.query_row("SELECT COALESCE(MAX(seq), 0) FROM events", [], |r| r.get(0))?)
+    Ok(conn
+        .prepare_cached("SELECT COALESCE(MAX(seq), 0) FROM events")?
+        .query_row([], |r| r.get(0))?)
 }
 
 /// Where a consumer (dispatcher, notifier, ...) has read up to; 0 if never.
 pub fn offset(conn: &Connection, consumer: &str) -> Result<i64> {
     let seq = conn
-        .query_row(
-            "SELECT seq FROM consumer_offsets WHERE consumer = ?1",
-            [consumer],
-            |r| r.get(0),
-        )
+        .prepare_cached("SELECT seq FROM consumer_offsets WHERE consumer = ?1")?
+        .query_row([consumer], |r| r.get(0))
         .optional()?;
     Ok(seq.unwrap_or(0))
 }
 
 /// Advance a consumer, in the same transaction as the work it did.
 pub fn set_offset(tx: &mut Tx<'_>, consumer: &str, seq: i64) -> Result<()> {
-    tx.conn().execute(
-        "INSERT INTO consumer_offsets (consumer, seq) VALUES (?1, ?2)
-         ON CONFLICT(consumer) DO UPDATE SET seq = excluded.seq",
-        params![consumer, seq],
-    )?;
+    tx.conn()
+        .prepare_cached(
+            "INSERT INTO consumer_offsets (consumer, seq) VALUES (?1, ?2)
+             ON CONFLICT(consumer) DO UPDATE SET seq = excluded.seq",
+        )?
+        .execute(params![consumer, seq])?;
     Ok(())
 }
 
@@ -335,6 +333,15 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(store.read(|c| offset(c, "dispatcher")).await.unwrap(), 7);
-        assert_eq!(store.read(|c| offset(c, "other")).await.unwrap(), 0);
+        store
+            .write(3, |tx| {
+                set_offset(tx, "other", 5)?;
+                set_offset(tx, "dispatcher", 9)
+            })
+            .await
+            .unwrap();
+        assert_eq!(store.read(|c| offset(c, "dispatcher")).await.unwrap(), 9);
+        assert_eq!(store.read(|c| offset(c, "other")).await.unwrap(), 5);
+        assert_eq!(store.read(|c| offset(c, "unseen")).await.unwrap(), 0);
     }
 }
