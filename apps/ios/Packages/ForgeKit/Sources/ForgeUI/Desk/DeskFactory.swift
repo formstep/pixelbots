@@ -6,50 +6,14 @@ import SwiftUI
 struct DeskFactory: View {
     let session: Session
     @Environment(\.deskDestination) private var destination
-    @Environment(\.chooseForge) private var chooseForge
-
-    @Environment(\.managesFactories) private var managesFactories
+    @State private var open = false
     @State private var adding = false
     @AppStorage("dogfoodCheckout") private var checkout = ""
     @State private var problem: String?
 
     var body: some View {
         if let shown = session.shownFactory {
-            Menu {
-                Group {
-                    if let work = session.shownWork {
-                        WorkMenuItem(work: work, symbol: work.isPaused ? "play.fill" : "pause.fill")
-                    }
-                    Button("Routines", systemImage: "clock.arrow.circlepath") { destination.does(.routines) }
-                    Button("Used today", systemImage: "chart.pie") { destination.does(.used) }
-                    if session.isHere {
-                        Button("Knowledge", systemImage: "book") { destination.does(.knowledge) }
-                    }
-                    Button("Settings", systemImage: "gearshape") { destination.does(.settings) }
-                        .keyboardShortcut(",")
-                    let others = (session.factories.value ?? []).filter { $0.id != shown.id }
-                    if !others.isEmpty {
-                        Divider()
-                        ForEach(others, id: \.id) { factory in
-                            Button { session.choose(factory.id) } label: {
-                                Label { Text(verbatim: inALine(factory.name)) } icon: { Image(systemName: "building.2") }
-                            }
-                        }
-                    }
-                    if managesFactories {
-                        if others.isEmpty { Divider() }
-                        Button("Dogfood", systemImage: "hammer") { Task { await dogfood() } }
-                    }
-                    if managesFactories || chooseForge != nil { Divider() }
-                    if managesFactories {
-                        Button("New factory…", systemImage: "plus") { adding = true }
-                    }
-                    if let chooseForge {
-                        Button("Change connection…", systemImage: "arrow.triangle.2.circlepath", action: chooseForge.does)
-                    }
-                }
-                .labelStyle(.titleAndIcon)
-            } label: {
+            Button { open = true } label: {
                 HStack(spacing: Space.m) {
                     Text(verbatim: inALine(shown.name)).type(.headline).foregroundStyle(Paint.text).lineLimit(1)
                     Spacer(minLength: Space.s)
@@ -58,7 +22,16 @@ struct DeskFactory: View {
                 .frame(height: Desk.tile)
             }
             .accessibilityLabel(Text(verbatim: inALine(shown.name)))
-            .menuStyle(.button).menuIndicator(.hidden).buttonStyle(DeskRowStyle())
+            .buttonStyle(DeskRowStyle())
+            .popover(isPresented: $open, arrowEdge: .bottom) {
+                DeskFactoryChoices(session: session, close: { open = false }, add: { adding = true }) {
+                    Task { await dogfood() }
+                }
+            }
+            .background {
+                Button("Settings") { open = false; destination.does(.settings) }
+                    .keyboardShortcut(",").hidden().accessibilityHidden(true)
+            }
             .padding(.horizontal, Desk.rowSides).padding(.bottom, Space.s)
             .sheet(isPresented: $adding) { DeskFirst(session: session, adding: true) }
             .alert("Can’t open Dogfood", isPresented: Binding(
@@ -94,6 +67,50 @@ struct DeskFactory: View {
             checkout = root
         } catch {
             problem = error.localizedDescription
+        }
+    }
+}
+
+struct DeskFactoryChoices: View {
+    let session: Session
+    let close: () -> Void
+    let add: () -> Void
+    let dogfood: () -> Void
+
+    @Environment(\.deskDestination) private var destination
+    @Environment(\.chooseForge) private var chooseForge
+    @Environment(\.managesFactories) private var managesFactories
+
+    private func show(_ place: DeskPlace) {
+        close()
+        destination.does(place)
+    }
+
+    var body: some View {
+        FactoryPanel(session: session, close: close) {
+            Button("Routines", systemImage: "clock.arrow.circlepath") { show(.routines) }
+            Button("Used today", systemImage: "chart.pie") { show(.used) }
+            if session.isHere {
+                Button("Knowledge", systemImage: "book") { show(.knowledge) }
+            }
+            Button("Settings", systemImage: "gearshape") { show(.settings) }
+        } more: {
+            if managesFactories || chooseForge != nil {
+                Divider().padding(Space.s)
+            }
+            if managesFactories {
+                Button("Dogfood", systemImage: "hammer") {
+                    close()
+                    dogfood()
+                }
+                Button("New factory…", systemImage: "plus") { close(); add() }
+            }
+            if let chooseForge {
+                Button("Change connection…", systemImage: "arrow.triangle.2.circlepath") {
+                    close()
+                    chooseForge.does()
+                }
+            }
         }
     }
 }

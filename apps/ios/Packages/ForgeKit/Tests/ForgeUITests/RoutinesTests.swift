@@ -11,13 +11,10 @@ import Testing
         let at = Whereabouts()
         at.tap(.projects)
         let menu = try await Stage(
-            PhoneMenu(session: demo.session, pairAgain: nil, usage: {}, settings: {}),
+            PhoneFactoryChoices(session: demo.session, pairAgain: nil, usage: {}, settings: {}, close: {}, help: {}),
             of: demo.session, .dark, at)
-        let button = try #require(try await menu.heard().first { $0.role == "AXMenuButton" })
-        let items = try await menu.openMenu(button)
-        let index = try #require(items.items.firstIndex { $0.title == "Routines" })
-        #expect(items.items[index].image != nil)
-        items.performActionForItem(at: index)
+        let routines = try #require(try await menu.heard().first { $0.role == "AXButton" && $0.label == "Routines" })
+        routines.press()
         #expect(at.open[.projects] == [.routines])
         #expect(StartsAt("routines")?.places == [.routines])
     }

@@ -23,41 +23,71 @@ import Testing
             .factoryList: #"[{"id":"acme","name":"Acme","state":"ok"}]"#
         ]))
         let stage = try await Stage(
-            PhoneMenu(session: demo.session, pairAgain: nil, usage: {}, settings: {})
+            PhoneFactoryChoices(session: demo.session, pairAgain: nil, usage: {}, settings: {}, close: {}, help: {})
                 .environment(Whereabouts()), of: demo.session)
-        let button = try #require(try await stage.heard().first { $0.role == "AXMenuButton" })
-        let menu = try await stage.openMenu(button)
-        #expect(menu.item(withTitle: "Acme") != nil)
-        #expect(menu.item(withTitle: "How to add a repository") != nil)
+        let rows = try await stage.heard().filter { $0.role == "AXButton" }
+        #expect(rows.contains { $0.label.hasPrefix("Acme") && $0.isSelected })
+        #expect(rows.contains { $0.label == "Add repository" })
     }
 
     @Test(arguments: [true, false])
-    func nativeMenuIconsAndLocalKnowledge(_ local: Bool) async throws {
+    func choicesKeepTheSameLeadingEdgeAndShowSelection(_ desk: Bool) async throws {
+        let demo = try await Demo()
+        let stage = try await Stage(
+            Group {
+                if desk { DeskFactoryChoices(session: demo.session, close: {}, add: {}, dogfood: {}) }
+                else {
+                    PhoneFactoryChoices(session: demo.session, pairAgain: nil, usage: {}, settings: {}, close: {}, help: {})
+                        .environment(Whereabouts())
+                }
+            }
+            .environment(\.isDesk, desk).environment(\.managesFactories, desk),
+            of: demo.session)
+        let rows = try await stage.heard().filter { $0.role == "AXButton" }
+        try stage.picture().keep(desk ? "factory-panel-mac" : "factory-panel-phone")
+        let active = try #require(rows.first { $0.label.hasPrefix("acme") })
+        let other = try #require(rows.first { $0.label.hasPrefix("notes-app") })
+        #expect(active.isSelected && !other.isSelected)
+        #expect(active.frame.minX == other.frame.minX && active.frame.maxX == other.frame.maxX)
+        #expect(desk || other.frame.height >= Space.tap)
+        #expect(rows.contains { $0.label.contains("forge.toml is missing") })
+        other.press()
+        try await stage.settle()
+        #expect(demo.session.shown?.id == "notes-app")
+        #expect(try await stage.heard().contains { $0.label.hasPrefix("notes-app") && $0.isSelected })
+    }
+
+    @Test(arguments: [Setting.narrow, .ax5])
+    func aLongFactoryListScrollsToTheLastAction(_ setting: Setting) async throws {
+        let names = (1...16).map { #"{"id":"team-\#($0)","name":"Team number \#($0)","state":"ok"}"# }
+        let demo = try await Demo(link: StagedLink(answers: [
+            .factoryList: #"[{"id":"acme","name":"Acme","state":"ok"},"# + names.joined(separator: ",") + "]"
+        ]))
+        let stage = try await Stage(
+            PhoneFactoryChoices(session: demo.session, pairAgain: nil, usage: {}, settings: {}, close: {}, help: {})
+                .environment(Whereabouts()), of: demo.session, setting)
+        #expect(try await stage.scroll() > 0)
+        let last = try #require(try await stage.heard().first { $0.label == "Add repository" })
+        #expect(last.frame.minY >= 0 && last.frame.maxY <= setting.screen.height)
+        try stage.picture().keep("factory-many-\(setting.name)")
+    }
+
+    @Test(arguments: [true, false])
+    func factoryActionsAndLocalKnowledge(_ local: Bool) async throws {
         let demo = try await (local ? Demo() : Demo(link: StagedLink()))
         var opened: DeskPlace?
         let stage = try await Stage(
-            DeskFactory(session: demo.session)
+            DeskFactoryChoices(session: demo.session, close: {}, add: {}, dogfood: {})
                 .environment(\.managesFactories, local)
                 .environment(\.deskDestination, Handed { opened = $0 }),
             of: demo.session)
-        let button = try #require(try await stage.heard().first { $0.role == "AXMenuButton" })
-        let menu = try await stage.openMenu(button)
-        let items = menu.items.filter { !$0.isSeparatorItem }
-        #expect(items.contains { $0.title == "Routines" })
-        #expect(items.contains { $0.title == "Settings" })
-        #expect(items.contains { $0.title == "Used today" })
-        #expect(items.allSatisfy { $0.image != nil }, "\(items.map(\.title))")
-        #expect(items.allSatisfy { $0.preferredImageVisibility == .visible })
-        #expect((menu.item(withTitle: "Dogfood") != nil) == local)
-        #expect((menu.item(withTitle: "New factory…") != nil) == local)
-        #expect((menu.item(withTitle: "Knowledge") != nil) == local)
-        if local {
-            menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.title == "Knowledge" }))
-            #expect(opened == .knowledge)
-        } else {
-            menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.title == "Routines" }))
-            #expect(opened == .routines)
-        }
+        let items = try await stage.heard().filter { $0.role == "AXButton" }
+        let labels = items.map(\.label)
+        for title in ["Routines", "Settings", "Used today"] { #expect(labels.contains(title)) }
+        for title in ["Dogfood", "New factory…", "Knowledge"] { #expect(labels.contains(title) == local) }
+        let action = try #require(items.first { $0.label == (local ? "Knowledge" : "Routines") })
+        action.press()
+        #expect(opened == (local ? .knowledge : .routines))
     }
 
     @Test(arguments: ["bot:tester", "memory:tester", "about:tester"])

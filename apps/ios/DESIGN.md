@@ -1071,7 +1071,10 @@ Chat, projects, pixelbots and disclosures share a `Desk.tile` icon column, `spac
 `space-xs` above and below and `Desk.divide` between rows. The section headings have `space-m` above
 and a separate `Desk.button` add control. The factory menu uses native system images for Pause all work
 (Resume work while paused), Routines, Used today, Knowledge on this Mac, Settings and other factories.
-Always show both icons and labels on the menu. The local window offers New factory and Dogfood.
+Use the same popover on both platforms. Align each icon in a fixed leading column.
+Keep names aligned with the actions, place status under the name and the selected checkmark at the trailing edge.
+At accessibility sizes omit decorative icons so the names have room to wrap. Keep the selection mark.
+Use a single scrollable list when there are many factories or the text is large. The local window offers New factory and Dogfood.
 Dogfood opens a separate window on the checkout’s own service. Change connection returns to the Mac chooser.
 The pause item is absent on an older Mac without factory-pause support. It has no confirmation.
 

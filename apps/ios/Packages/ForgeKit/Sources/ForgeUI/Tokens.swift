@@ -91,6 +91,9 @@ enum Corner {
 
 /// What has a size of its own and doesn't grow with the text.
 enum Fixed {
+    static let factoryMenuMac: CGFloat = 264
+    static let factoryMenuPhone: CGFloat = 288
+    static let factoryMenuHeight: CGFloat = 540
     static let resultBubble: CGFloat = 300
     static let resultPreview = CGSize(width: 288, height: 198)
     static let resultInset: CGFloat = 6
