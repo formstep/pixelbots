@@ -110,7 +110,10 @@ and `next`, at most 200 per page. Show more reads the next cursor; a failed page
 ones. The global newest window remains for Chat and the existing work reader. No new method or
 file access is granted.
 
-Chat has the lead's name at the top left, without a face in the title, and a single
+Chat, Projects and Bots name their tabs at the top left. A pushed page keeps its short name
+centered next to Back as the content scrolls. Project, Next and Done show the project name below.
+A work page says Card or Result according to the content shown. Opening the original always says Card.
+Chat has no face in its title and has a single
 chat symbol on its tab. What scrolls runs to both edges behind the head and the foot, blurred and shaded
 (Onur, 2027-01-01).
 The standalone Waiting list and answer page are removed; old ask links return to Chat at that
@@ -455,7 +458,7 @@ button jumps there immediately and stays available until the end is measured. A 
 bottom stays where released. If momentum interrupts the jump, retry when the swipe stops.
 Both jump controls have a 44-point tap area around a smaller visible surface.
 Paging older messages and jumping to your previous message preserve the
-draft and the text being read. The lead's name stands at the top left and opens its page. Every bot reply and result
+draft and the text being read. Tapping Chat at the top left opens the lead’s page. Every bot reply and result
 shows its author's face, name and clock time, including replies from the lead. The main project's `answers` identifies the lead;
 its wire channel is `all` (ADR 50). A factory without one asks for a bot with @.
 

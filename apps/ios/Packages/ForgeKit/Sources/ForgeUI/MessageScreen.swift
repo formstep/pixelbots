@@ -50,6 +50,13 @@ struct MessageScreen: View {
                 let cards = text.isInBubble ? [] : store.linkedCards(in: talk)
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if let written = text.written {
+                        if let card, let detail = store[card: card].value {
+                            InlineCardTitle(title: inALine(detail.card.title), number: card)
+                                .type(.title2).foregroundStyle(Paint.text)
+                                .accessibilityAddTraits(.isHeader)
+                                .opensInlineCard()
+                                .padding(.bottom, Space.l)
+                        }
                         WrittenBy(written: written, looks: store.looks)
                     }
                     ForEach(reading.pieces, id: \.self) { parts in

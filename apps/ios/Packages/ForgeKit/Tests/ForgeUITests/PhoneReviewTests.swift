@@ -133,13 +133,14 @@ import Testing
         #expect(question.label.contains("needs you"))
     }
 
-    @Test func aFullRequestNamesTheWorkAndAnUnavailableNameHasAFallback() async throws {
+    @Test func thePhoneNamesResultsCardsAndFullRequests() async throws {
         let demo = try await Demo()
-        demo.store.show([.card(80)])
+        demo.store.show([.card(80), .card(75), .results])
         await demo.session.settled()
-        let title = try #require(demo.store[card: 80].value?.card.title)
-        #expect(phoneBarTitle(.asked(card: 80), store: demo.store, factory: "acme") == inALine(title))
-        #expect(phoneBarTitle(.asked(card: 999), store: demo.store, factory: "acme") == "What was asked")
+        #expect(phoneBarTitle(.card(75), store: demo.store) == "Result")
+        #expect(phoneBarTitle(.originalCard(75), store: demo.store) == "Card")
+        #expect(phoneBarTitle(.asked(card: 80), store: demo.store) == "What was asked")
+        #expect(phoneBarTitle(.asked(card: 999), store: demo.store) == "What was asked")
     }
 
     @Test func whatPassesBehindThePreviousLaneIsSeen() async throws {

@@ -78,20 +78,18 @@ public struct RootView: View {
                 .navigationTitle(Text(tab.name))
                 .toolbarTitleDisplayMode(.inline)
                 .toolbar {
-                    if tab != .chats {
-                        #if os(iOS)
-                            // Its whole width and no glass: what doesn't fit
-                            // the system's button becomes "…".
-                            ToolbarItem(placement: .topBarLeading) {
-                                name(of: tab).fixedSize()
-                            }
-                            .sharedBackgroundVisibility(.hidden)
-                        #else
-                            ToolbarItem(placement: .navigation) {
-                                name(of: tab)
-                            }
-                        #endif
-                    }
+                    #if os(iOS)
+                        // Its whole width and no glass: what doesn't fit
+                        // the system's button becomes "…".
+                        ToolbarItem(placement: .topBarLeading) {
+                            name(of: tab).fixedSize()
+                        }
+                        .sharedBackgroundVisibility(.hidden)
+                    #else
+                        ToolbarItem(placement: .navigation) {
+                            name(of: tab)
+                        }
+                    #endif
                     ToolbarItem(placement: .principal) { Color.clear.accessibilityHidden(true) }
                     ToolbarItem(placement: .primaryAction) {
                         PhoneMenu(session: session, pairAgain: pairAgain, usage: { showsUsage = true }) {
@@ -106,28 +104,32 @@ public struct RootView: View {
         }
     }
 
-    private func name(of tab: Tabs) -> some View {
-        Text(tab.name).type(.title3).foregroundStyle(Paint.text)
+    @ViewBuilder private func name(of tab: Tabs) -> some View {
+        let label = Text(tab.name).type(.title3).foregroundStyle(Paint.text)
             .padding(.leading, Phone.pageInset - Space.l)
             .accessibilityAddTraits(.isHeader)
+        if tab == .chats, let lead = session.shown?.lead {
+            Button { whereabouts.push(.bot(lead.id)) } label: {
+                label.frame(minHeight: Space.tap).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the lead’s page")
+            .accessibilityAddTraits(.isHeader)
+        } else {
+            label
+        }
     }
 }
 
 extension View {
-    /// A pushed screen's bar, with the system's back button. Its current
-    /// tab stays lit; sheets, pictures and the keyboard hide the tabs.
     fileprivate func pushed(_ place: Place, in session: Session) -> some View {
-        let title = phoneBarTitle(place, store: session.shown, factory: session.shownFactory?.name ?? "")
+        let title = phoneBarTitle(place, store: session.shown)
         return self
-            // What the back button's own menu calls it.
-            .navigationTitle(Text(verbatim: title ?? ""))
+            .navigationTitle(Text(verbatim: title))
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
-                if let title, !place.hasItsOwnHead {
+                if !place.hasConversationTitle {
                     ToolbarItem(placement: .principal) { BarTitleView(title: title) }
-                } else if place.saysItsNameOnThePage {
-                    // Or the system writes the name here a second time.
-                    ToolbarItem(placement: .principal) { Color.clear.accessibilityHidden(true) }
                 }
             }
             .hidesSystemTabs()
@@ -145,23 +147,11 @@ extension Place {
         }
     }
 
-    /// Whether the screen puts something of its own in the middle of the bar:
-    /// a chat has the name of who answers there.
-    var hasItsOwnHead: Bool {
-        switch self {
-        case .chat, .factorysChat, .card, .originalCard, .project, .next, .ask, .questions: true
-        default: false
-        }
-    }
-}
-
-extension Place {
-    /// Whether the page begins with its own name.
-    fileprivate var saysItsNameOnThePage: Bool {
-        switch self {
-        case .card, .originalCard, .project, .factorysChat, .ask, .questions: true
-        default: false
-        }
+    /// A receipt that opens a specific conversation has a face and name
+    /// in its toolbar. The main Chat uses the same title as its tab.
+    var hasConversationTitle: Bool {
+        if case .conversation(let talk) = self { return talk != .lead }
+        return false
     }
 }
 

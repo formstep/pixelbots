@@ -15,7 +15,7 @@ struct PhoneProjectNext: View {
             session, store, tab, needs: gone ? [.projects] : [.bots, .projects, .asks, .board(project: name)],
             writer: gone ? nil : Writer(store, .about(.project(name))), problems: [board.problem, store.projects.problem], isRead: gone || board.value != nil, hasPrompt: !gone
         ) { _ in
-            Text("Next").type(.title2).foregroundStyle(Paint.text).accessibilityAddTraits(.isHeader)
+            Text(verbatim: inALine(name)).type(.title2).foregroundStyle(Paint.text).accessibilityAddTraits(.isHeader)
         } content: { seen in
             if gone {
                 EmptyLine("\(inALine(name)) isn't there any more.")

@@ -37,38 +37,32 @@ struct Narrowed: Layout {
     }
 }
 
-/// What stands in the middle of a pushed screen's bar. None where the
-/// screen's own head says it.
-func barTitle(_ place: Place, factory: String) -> String? {
+/// Keep a stable page name in the navigation bar when the item scrolls away.
+/// Legacy destinations name the screen they actually open.
+@MainActor func phoneBarTitle(_ place: Place, store: FactoryStore?) -> String {
     switch place {
     #if os(macOS)
-    case .file(_, let name): inALine(name)
-    case .document: "File"
+    case .file, .document: "File"
     case .botDetail(_, let detail): detail.rawValue
     #endif
-    case .project(let name), .chat(let name), .next(let name), .projectResults(let name): inALine(name)
-    case .factorysChat: inALine(factory)
-    case .conversation: "Chat"
-    case .card(let number), .originalCard(let number), .asked(let number): "#\(number)"
-    case .ask: nil
-    case .questions: "Questions"
+    case .project, .chat: "Project"
+    case .next: "Next"
+    case .projectResults: "Done"
+    case .factorysChat, .conversation, .ask, .questions: "Chat"
+    case .card(let number): store?.phoneResult(for: number) == nil ? "Card" : "Result"
+    case .originalCard: "Card"
+    case .asked: "What was asked"
     case .quiet: "Quiet projects"
-    case .activity: "Activity"
-    case .used: "Used"
-    case .routines: "Routines"
-    case .runs: "Runs"
-    case .old(let bot): "\(inALine(bot))'s old chat"
+    case .activity, .runs, .bot, .old: "Bots"
+    case .used: "Usage & limits"
+    case .routines, .routine: "Routines"
     case .message: "Message"
-    case .bot, .run, .routine: nil
-    }
-}
-
-/// The phone's work and full-request pages name the work, not its number.
-@MainActor func phoneBarTitle(_ place: Place, store: FactoryStore?, factory: String) -> String? {
-    switch place {
-    case .asked(let number): store?[card: number].value.map { inALine($0.card.title) } ?? "What was asked"
-    case .card(let number), .originalCard(let number): store?[card: number].value.map { inALine($0.card.title) } ?? ""
-    default: barTitle(place, factory: factory)
+    case .run(let number):
+        if let card = store?.runs.value?.first(where: { $0.number == number })?.card {
+            phoneBarTitle(.card(card), store: store)
+        } else {
+            "Bots"
+        }
     }
 }
 

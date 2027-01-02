@@ -200,7 +200,11 @@ import Testing
         end.expectBehindBar(setting, name)
         #expect(end.has(.markLink, setting.scheme))
         #expect(!(try await stage.heard().contains { $0.label.hasPrefix(Self.before) }))
-        #expect(barTitle(place, factory: "acme") == "#99")
+        #expect(phoneBarTitle(place, store: demo.store) == "What was asked")
+        #expect(heard.contains { $0.label == "Print a receipt twice" })
+        let number = try #require(heard.first { $0.label == "Open card #99" && $0.role == "AXButton" })
+        number.press()
+        #expect(whereabouts.open[.chats]?.last == .originalCard(99))
     }
 
     @Test func whatsSaidWaitsForTheCardsText() async throws {

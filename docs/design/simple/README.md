@@ -28,7 +28,7 @@ The factory runs by itself under its lead. A person comes to talk to the lead, t
 
 **In the Mac's sidebar the bots stand over the projects, and the lead is the first of them** (Onur, 2026-12-31). There's no row "Chat": the lead's row opens the talk with it, and has its face, its present name, a bot's
 marks and the count of what waits. It's always large and stays in sight at the top while everything under it scrolls. There's no chat of the whole factory beside it: `@developer` is answered
-by developer in the same talk, and everybody's results and questions come there. The iPhone's first tab keeps its chat icon, as the Bots tab is a face already; the lead's name opens its page.
+by developer in the same talk, and everybody's results and questions come there. The iPhone's first tab keeps its chat icon, as the Bots tab is a face already; tapping Chat in the top bar opens the lead’s page.
  `+` beside Projects and Bots on the Mac begins the sentence in the chat, as today.
 
 ## Chat

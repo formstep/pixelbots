@@ -3,6 +3,14 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
+extension FactoryStore {
+    /// The navigation title and the body change together as results arrive.
+    func phoneResult(for number: Int) -> ResultInfo? {
+        guard self[card: number].value?.card.isDone == true else { return nil }
+        return shelf.result(ofCard: number)
+    }
+}
+
 /// One work page rather than another conversation. Its text retains its
 /// author. What you write on it goes to Chat.
 struct PhoneWork: View {
@@ -16,12 +24,8 @@ struct PhoneWork: View {
     private var detail: CardDetail? { store[card: number].value }
     private var gone: Bool { store.isGone(.card(number)) }
 
-    private var result: ResultInfo? {
-        guard detail?.card.isDone == true else { return nil }
-        return store.shelf.result(ofCard: number)
-    }
-
     var body: some View {
+        let result = store.phoneResult(for: number)
         let chat = store.chat(.card(number))
         Page(
             session, store, tab, needs: [.bots, .projects, .boards, .runs, .asks, .results, .card(number), .history(.card(number))],

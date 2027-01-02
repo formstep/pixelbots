@@ -284,9 +284,11 @@ Each tab is a button in a tab bar, with its name, selected trait and large label
 press. A second tap returns to its first screen, and from there to the top. The keyboard
 takes the tabs' place while you write. A sheet, the lock and a whole picture have no tabs.
 
-Chat has the lead's name, Projects and Bots have theirs, in Title 3 at the leading edge of the top bar. The
-lead's name opens its page. No face stands over Chat. The system's … menu stands alone at the trailing edge.
-Back is the system's button on a pushed page.
+Chat, Projects and Bots each use their tab name in Title 3 at the leading edge of the top bar.
+Tapping Chat there opens the lead’s page. The system’s … menu stands alone at the trailing edge.
+A pushed page keeps a short, centered Headline beside the system Back button. Project, Next, Done,
+Card and Result keep the longer project name, work title or result in the scrolling content.
+Bots stays Bots when a face is selected. A specific conversation opened from a receipt keeps its participants.
 
 The menu has Pause all work with `pause.fill` (Resume work with `play.fill` while paused),
 Usage & limits and Settings. Pause appears when the Mac supports it. Show the factories when
@@ -751,7 +753,7 @@ anchored at the bottom.
 **Markdown blocks** (`.chat-md`) use space-m between parts. Lists (`.md-list`, `.md-tasks`, `.md-item`) preserve hanging markers, including static task boxes. Code on the bullet's line begins beside its marker and belongs to that item. A quote (`.quote-block`) has a muted one-point rule per level, at most three, and space-m inside; code and tables remain within it. A table (`.md-table-scroll`, `.md-table`) scrolls sideways alone and has real column headers. A Markdown image is picture, its supplied words and its address; nothing loads. Chat/card hard line breaks stay.
 
 - **A bare address** (`.md-link`) is `mark-link`, underlined, whole, and wraps with the words around it. A text that holds one is at least `tap` high, and the address can be hit in all of that room, never where another line stands. Every link, a card's number too, can be hit over its line's whole height, also where the line under it is right below; a long press that begins on a link selects nothing, one beside it does. A tap asks first, with the whole address. The parentheses round a picture's address are muted.
-- **Your message over 12,000 characters** is cut inside its bubble. "Show all 17,400 characters" stands under the words, on their left edge: Subheadline, muted, `tap` high. It opens a page without a prompt, "Message" in the bar; a card's full request uses the work's name, or "What was asked" when the name isn't available. There your words stay yours: a message is Body on `panel`, `r-bubble`, from `margin` to `margin`, and a card's text is Body without a bubble. A bot's are Reading on the canvas. The reach line and the fades are a list's. In a bot's words and in a card's text another card's number is a link; the number of the card you're on is plain text.
+- **Your message over 12,000 characters** is cut inside its bubble. "Show all 17,400 characters" stands under the words, on their left edge: Subheadline, muted, `tap` high. It opens a page without a prompt, "Message" in the bar; a full request keeps “What was asked” in the bar and shows the work’s title with its card link above the author when available. There your words stay yours: a message is Body on `panel`, `r-bubble`, from `margin` to `margin`, and a card's text is Body without a bubble. A bot's are Reading on the canvas. The reach line and the fades are a list's. In a bot's words and in a card's text another card's number is a link; the number of the card you're on is plain text.
 - **What a bot is for** is drawn as Markdown on its page, all of it in Subheadline, muted, code and bold words too. Code keeps its chip of `panel`, and a link is `mark-link` and asks first. In the list of bots it has no marks.
 - **A table is as wide as its columns,** not as the page. Columns are `space-l` apart, and a cell has half of `space-xs` over and under it. The line under the head is `hair`, muted, as wide as the columns, with `space-xs` over and under it. A cell is one line until it's wider than the text around the table, then it wraps at that width. A wider table scrolls: a bot's runs to the screen's edge, but in a quote, a list or your bubble it stays inside that.
 

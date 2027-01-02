@@ -260,7 +260,7 @@ struct ChatScreen: View {
             hint, writer, under: room.head, fades: !showsNewest, isWriting: $isWriting)
         .environment(\.questionContext, talk == .lead ? QuestionContext(store: store, seen: seen) : nil)
         .background(Paint.canvas)
-        .chatBar(isDesk || isGone ? nil : who(seen), isLead: talk == .lead)
+        .chatBar(isDesk || isGone || talk == .lead ? nil : who(seen))
         .watchesAnswers(of: store)
         .modifier(OpensCards())
         .environment(\.messageNames, store.messageNames(includingFiles: isDesk, catalog: catalog))

@@ -21,7 +21,7 @@ struct ResultsScreen: View {
              hasLead: false, hasPrompt: !gone
         ) { _ in
             if !gone {
-                Text("Done").type(.title2).foregroundStyle(Paint.text)
+                Text(verbatim: inALine(project)).type(.title2).foregroundStyle(Paint.text)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.leading, Phone.pageInset - Phone.chatInset)
                     .padding(.bottom, Space.m)
