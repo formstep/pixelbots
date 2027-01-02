@@ -19,7 +19,7 @@ struct DeskAsleep: View {
             AppMark()
             if isDogfood {
                 AloneTitle("Dogfood isn’t connected")
-                AloneWords("Run `pixelbots dogfood` in the Pixelbots repository, then try again.")
+                AloneWords("Run `\(Dogfood.startCommand)` in the Pixelbots repository, then try again.")
             } else {
                 AloneTitle(starting.isOn ? "Starting Pixelbots" : "Pixelbots isn't running")
                 AloneWords(

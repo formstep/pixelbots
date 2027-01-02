@@ -29,7 +29,7 @@ import Testing
                 .environment(\.startForge) { "must never start" }, of: none, Self.window)
         let heard = try await stage.heard()
         #expect(!heard.contains { $0.label == "Start Pixelbots" })
-        #expect(heard.contains { $0.label.contains("pixelbots dogfood") })
+        #expect(heard.contains { $0.label.contains("pixelbots dogfood daemon start") })
     }
 
     @Test func forgeIsStartedHere() async throws {

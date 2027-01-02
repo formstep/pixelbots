@@ -52,13 +52,13 @@ struct DeskFactory: View {
             let panel = NSOpenPanel()
             panel.canChooseFiles = false
             panel.canChooseDirectories = true
-            panel.message = "Choose the Pixelbots repository where you run Dogfood."
+            panel.message = "Choose the Pixelbots repository folder that contains .dogfood."
             panel.prompt = "Open Dogfood"
             guard await panel.begin() == .OK, let folder = panel.url else { return }
             root = folder.resolvingSymlinksInPath().path
         }
         guard Dogfood.isRunning(in: root) else {
-            problem = "Run “pixelbots dogfood” in the Pixelbots repository, then choose that folder here."
+            problem = "Run “\(Dogfood.startCommand)” in the Pixelbots repository, then choose that folder here."
             return
         }
         do {
@@ -120,6 +120,8 @@ extension EnvironmentValues {
 }
 
 enum Dogfood {
+    static let startCommand = "pixelbots dogfood daemon start"
+
     private static func home(in root: String) -> URL {
         URL(filePath: root).appending(path: ".dogfood/home")
     }

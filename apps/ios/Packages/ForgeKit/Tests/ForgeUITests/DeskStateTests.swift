@@ -126,7 +126,7 @@ import Testing
         try await until { session.reach != nil }
         try await stage.settle()
         let labels = try await stage.heard().map(\.label)
-        #expect(labels.count { $0.contains("pixelbots dogfood") } == 1)
+        #expect(labels.count { $0.contains("pixelbots dogfood daemon start") } == 1)
         #expect(!labels.contains { $0 == "Start Pixelbots" || $0.contains("Run forge") })
     }
 

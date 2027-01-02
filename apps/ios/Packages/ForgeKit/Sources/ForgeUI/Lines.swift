@@ -156,7 +156,7 @@ struct ReachLine: View {
         #if os(macOS)
         if isDogfood, device == .here, reach.kind == .macAway {
             let age = reach.words(in: calendar, on: device, canStart: true)
-            let command = "Run pixelbots dogfood in the Pixelbots repository to reconnect."
+            let command = "Run \(Dogfood.startCommand) in the Pixelbots repository to reconnect."
             return age.isEmpty ? command : "\(command) \(age)"
         }
         #endif
