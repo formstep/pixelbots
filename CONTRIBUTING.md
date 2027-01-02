@@ -11,7 +11,14 @@ For a suspected vulnerability, [report it privately](SECURITY.md).
 4. Open a pull request against `main`. Explain the user impact, how you tested it and what you could not verify.
 
 GitHub Actions are off. The maintainer runs `bash scripts/check.sh` locally
-on the commit being integrated. Only @formstep can merge into `main`.
+on the commit being integrated. Preview the selection with `bash scripts/check.sh --plan`.
+It includes branch changes since the common ancestor with local `main`, staged and
+unstaged edits, and untracked files. Use `--base REF` to compare against another
+branch or commit. SwiftUI-only work in ForgeUI runs ForgeKit tests and compiles
+the package for the iOS simulator without running Rust. Shared inputs, unknown
+paths and empty comparisons fall back to the full suite. Use `--full` to force it.
+
+Only @formstep can merge into `main`.
 
 Keep personal data, credentials and private project files out of issues,
 commits and screenshots. See the [license](LICENSE) before contributing.

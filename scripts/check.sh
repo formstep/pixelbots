@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Every check Forge has, in one place (.github/workflows/ci.yml calls this
-# script), so what goes into `main` is checked the same way here and there.
+# Run the affected checks locally. --plan lists them, --base REF changes the
+# comparison point and --full runs the same entire suite as CI.
 #
 # Run it from a clean checkout of the commit, not the shared working tree:
 #   git worktree add --detach <dir> <sha> && bash <dir>/scripts/check.sh
@@ -39,13 +39,92 @@ export FORGE_HOME FORGE_NO_LAUNCHD=1
 made="$FORGE_HOME"
 trap 'rm -rf "$made"' EXIT
 
+# Compare the entire branch to local main, even in a detached worktree.
+# Keep additions, deletions and both sides of renames. A shared or unknown
+# input must never silently drop an integration check.
+plan=no
+base_ref=
+scope=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --full) scope=full ;;
+    --plan) plan=yes ;;
+    --base)
+      shift
+      [ -n "$1" ] || { echo "Missing --base revision" >&2; exit 2; }
+      base_ref=$1 ;;
+    *) echo "Usage: bash scripts/check.sh [--base REF] [--full] [--plan]" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+changes() {
+  git diff --no-renames --name-only -z "$base" HEAD -- &&
+    git diff --no-renames --name-only -z --cached HEAD -- &&
+    git diff --no-renames --name-only -z -- &&
+    git ls-files --others --exclude-standard -z
+}
+
+select_steps() {
+  local path kit=apps/ios/Packages/ForgeKit ui=apps/ios/Packages/ForgeKit/Sources/ForgeUI
+  changes > "$made/paths" || { scope=full; return; }
+  while IFS= read -r -d '' path; do
+    case "$path" in
+      # Public entry points also have callers in the app targets outside ForgeKit.
+      "$ui"/RootView.swift|"$ui"/Entry/EntryView.swift|"$ui"/Talk/Ears.swift|"$ui"/Desk/DeskAccess.swift|\
+      "$ui"/Desk/DeskStart.swift|"$ui"/Desk/DeskView.swift|"$kit"/Sources/ForgeDemo/DemoLink.swift)
+        scope=full; return ;;
+      # The Rust wire round-trip test reads these shared fixtures directly.
+      "$kit"/Sources/ForgeDemo/Factories/*) scope+=" kit simulator rust" ;;
+      "$ui"/*|"$kit"/Sources/ForgeDemo/*|"$kit"/Sources/ForgeText/*)
+        scope+=" kit simulator" ;;
+      apps/ios/App/Assets.xcassets/LaunchGround.colorset/Contents.json) scope+=" kit" ;;
+      "$kit"/Tests/*|apps/ios/DESIGN.md|docs/spec-ios.md|docs/spec-mac.md|docs/design/ios/*|docs/design/simple/*)
+        scope+=" kit" ;;
+      crates/*/tests/*.rs|docs/spec.md) scope+=" rust" ;;
+      crates/forge/extension/*) scope+=" extension rust" ;;
+      scripts/try_reader.py) scope+=" extension" ;;
+      relay/test/cases.json) scope+=" relay rust" ;;
+      relay/test/*) scope+=" relay" ;;
+      scripts/skill_sources.py|scripts/test_skill_sources.py) scope+=" skills" ;;
+      scripts/forge_storage.py|scripts/test_forge_storage.py) scope+=" storage" ;;
+      README.md|CONTRIBUTING.md|docs/HANDOFF.md|docs/PROGRESS.md) scope+=" docs" ;;
+      *) scope=full; return ;;
+    esac
+  done < "$made/paths"
+  [ -n "$scope" ] || scope=full
+}
+
+if [ -n "$base_ref" ]; then
+  ref=$(git rev-parse --verify --end-of-options "$base_ref^{commit}") || exit 2
+else
+  ref=refs/heads/main
+fi
+if [ "$scope" = full ] || [ "${CI:-}" = true ]; then
+  scope=full
+elif base=$(git merge-base --all "$ref" HEAD 2>/dev/null) && [[ "$base" =~ ^[0-9a-f]+$ ]]; then
+  select_steps
+else
+  scope=full
+fi
+
+if [ "$scope" = full ]; then
+  echo "check.sh: full suite"
+else
+  echo "check.sh: affected checks since $base (including local edits)"
+fi
+
 failed=""
 
 step() {
-  local name="$1"
-  shift
+  local group="$1" name="$2"
+  shift 2
+  if [ "$scope" != full ] && [ "$group" != always ] && [[ " $scope " != *" $group "* ]]; then
+    return 0
+  fi
   echo
   echo "==> $name"
+  if [ "$plan" = yes ]; then return 0; fi
   local start=$SECONDS
   if "$@"; then
     echo "<== $name passed ($((SECONDS - start))s)"
@@ -148,20 +227,37 @@ phone_package() {
     cargo test "${at[@]}" --locked --no-fail-fast
 }
 
-step "format" cargo fmt --all --check
-step "file size" file_size
-step "skill sources" python3 -B scripts/test_skill_sources.py
-step "dogfood storage" python3 -B scripts/test_forge_storage.py
-step "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
-step "test" cargo test --workspace --locked --no-fail-fast
-step "relay" relay
-step "phone package" phone_package
-step "ios package" ios_package
-step "ios app" ios_app
-step "mac app" mac_app
-step "Pixelbots extension" extension
-step "oldest Rust" oldest_rust
-step "dependencies (cargo-deny)" dependencies
+# Compile iOS-specific SwiftUI without linking the app's Rust phone framework.
+ios_simulator() {
+  (cd apps/ios/Packages/ForgeKit &&
+    xcodebuild -quiet -scheme ForgeKit -destination 'generic/platform=iOS Simulator' \
+      -derivedDataPath "$PWD/../../build/check-kit" -jobs 4 build)
+}
+
+if [ "$scope" != full ]; then
+  step always "whitespace" git diff --check "$base" --
+fi
+step rust "format" cargo fmt --all --check
+step rust "file size" file_size
+step full "check selection" python3 -B scripts/test_check_scope.py
+step skills "skill sources" python3 -B scripts/test_skill_sources.py
+step storage "dogfood storage" python3 -B scripts/test_forge_storage.py
+step rust "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
+step rust "test" cargo test --workspace --locked --no-fail-fast
+step relay "relay" relay
+step full "phone package" phone_package
+step kit "ios package" ios_package
+# The full iOS app build already compiles the package for the simulator.
+if [ "$scope" != full ]; then
+  step simulator "ios simulator" ios_simulator
+fi
+step full "ios app" ios_app
+step full "mac app" mac_app
+step extension "Pixelbots extension" extension
+step full "oldest Rust" oldest_rust
+step full "dependencies (cargo-deny)" dependencies
+
+if [ "$plan" = yes ]; then exit 0; fi
 
 echo
 if [ -n "$failed" ]; then
