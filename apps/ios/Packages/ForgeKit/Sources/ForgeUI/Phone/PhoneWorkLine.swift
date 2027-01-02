@@ -8,6 +8,7 @@ struct PhoneWorkLine: View {
     let look: Look?
     var hasFace = true
     var time: String?
+    var number: Int?
 
     var body: some View {
         HStack(alignment: .top, spacing: Phone.workGap) {
@@ -16,14 +17,14 @@ struct PhoneWorkLine: View {
                     .frame(width: Space.lead, height: Space.lead)
                     .padding(.top, Space.xs)
             }
-            VStack(alignment: .leading, spacing: Space.xs / 2) {
-                Text(verbatim: title).type(.body).foregroundStyle(Paint.text)
+            VStack(alignment: .leading, spacing: Space.xs) {
+                InlineCardTitle(title: title, number: number).type(.body).foregroundStyle(Paint.text)
                 SecondLineView(line: second)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let time {
                 Text(verbatim: time).type(.footnote).foregroundStyle(Paint.muted)
-                    .padding(.top, Space.m)
+                    .padding(.top, Space.xs)
             }
         }
         .padding(.vertical, Space.s)

@@ -43,8 +43,9 @@ struct PhoneBotTimeline: View {
                 Opening(place: .ask(ask.id), spoken: [page.bot.map(inALine), title, "needs you"].compactMap { $0 }.joined(separator: ", ")) {
                     PhoneWorkLine(
                         title: title, second: SecondLine(.status(.asksYou)),
-                        look: page.bot.flatMap { seen.looks[$0] }, hasFace: selected == nil)
+                        look: page.bot.flatMap { seen.looks[$0] }, hasFace: selected == nil, number: place.card)
                 }
+                .opensInlineCard()
             }
             ForEach(now, id: \.id) { moment in
                 PhoneBotMoment(store: store, moment: moment, look: seen.looks[moment.bot], hasFace: selected == nil)

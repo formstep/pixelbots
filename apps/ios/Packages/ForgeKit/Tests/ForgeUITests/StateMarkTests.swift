@@ -84,9 +84,8 @@ import Testing
 
     /// On the Mac's pages the moving tiles stand to the pixel where they rest
     /// with Reduce Motion: in the sidebar, on a card, in a chat's line.
-    // The simple project and bot pages name the current work without a
-    // second tiles mark. The two working bots still have theirs in the sidebar.
-    @MainActor @Test(arguments: [("board:shop", 2), ("bot:backend-developer", 2)])
+    // Two working bots in the sidebar, plus each active work row.
+    @MainActor @Test(arguments: [("board:shop", 4), ("bot:backend-developer", 3)])
     func theyMoveWhereTheyRest(_ place: String, _ count: Int) async throws {
         var setting = Self.window
         setting.isStill = false

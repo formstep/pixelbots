@@ -8,8 +8,6 @@ struct CardHead: View {
     /// The cards that start once it's done.
     let then: [Int]
     let looks: Looks
-    /// That what's in the title may not be meant for you.
-    let warning: String?
     var showsDependencies = true
 
     @Environment(\.measures) private var measures
@@ -17,12 +15,12 @@ struct CardHead: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            Text(verbatim: held(inALine(card.title)))
-                .type(hasFacts ? .title2 : .headline)
+            InlineCardTitle(title: held(inALine(card.title)), number: showsDependencies ? nil : card.number, current: true)
+                .type(hasFacts || !showsDependencies ? .title2 : .headline)
                 .foregroundStyle(Paint.text)
-            if let warning { WarningLine(words: warning) }
             if !hasFacts {
                 stands
+                    .livingMarks(!showsDependencies && card.state == .working)
                     .type(.subheadline)
                     .foregroundStyle(Paint.muted)
             }
@@ -37,8 +35,8 @@ struct CardHead: View {
     }
 
     private var spoken: String {
-        let title = [inALine(card.title), warning].compactMap(\.self).joined(separator: ". ")
-        return "\(title), \(facts.joined(separator: ", "))"
+        let suffix = showsDependencies ? "" : " #\(card.number)"
+        return "\(inALine(card.title))\(suffix), \(facts.joined(separator: ", "))"
     }
 
     /// Its column, who it's for, and what holds it or what it holds.
@@ -66,7 +64,8 @@ struct CardHead: View {
 
     private var stands: Text {
         let words = facts.map { Text(verbatim: $0) }
-        let line = words.dropFirst().enumerated().reduce(words[0]) { line, fact in
+        let first = !showsDependencies && card.state == .working ? Text.status(.working, measures) : words[0]
+        let line = words.dropFirst().enumerated().reduce(first) { line, fact in
             guard fact.offset == 0, case .bot(let bot) = card.assignee else {
                 return Text("\(line) · \(fact.element)")
             }

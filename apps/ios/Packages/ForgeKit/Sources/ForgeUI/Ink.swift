@@ -65,7 +65,7 @@ struct Ink {
                         linked += before
                         let title: String
                         if case .card(let number) = link.destination {
-                            title = "#\(number) · \(link.label)"
+                            title = "\(link.label) #\(number)"
                         } else {
                             title = link.label
                         }

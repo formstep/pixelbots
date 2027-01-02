@@ -64,17 +64,17 @@ private struct ResultView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            if result.tainted { DeskOutside() }
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Button { whereabouts.push(.card(result.card)) } label: {
-                    Text(verbatim: inALine(result.words)).type(.title2).foregroundStyle(Paint.text)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(.rect)
+            Button { whereabouts.push(.card(result.card)) } label: {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    InlineCardTitle(title: inALine(result.words), number: result.card)
+                        .type(.title2).foregroundStyle(Paint.text)
+                    ResultCaption(result: result, moment: moment).type(.footnote)
                 }
-                .buttonStyle(.plain).hovered(taller: 0)
-                ResultCaption(result: result, moment: moment).type(.footnote)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
             }
+            .buttonStyle(.plain).hovered(taller: 0)
+            .opensInlineCard()
             if result.has(.after) { DeskResultPictures(store: store, result: result) }
         }
     }
@@ -105,7 +105,6 @@ struct DeskAskedResult: View {
         let result = store.shelf.results.value?.first { $0.card == done.card }
         VStack(alignment: .leading, spacing: Space.l) {
             if let result {
-                if result.tainted { DeskOutside() }
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(verbatim: "What \(inALine(result.bot)) shows you")
                         .type(.subheadline)

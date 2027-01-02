@@ -103,7 +103,6 @@ struct DeskMemory: View {
         var words = [moment.when(memory.updatedAtMs)]
         if memory.byYou { words.append("from you") }
         if let learned = memory.learned(store.leader) { words.append(learned) }
-        if memory.tainted { words.append("after reading something from outside") }
         return words.joined(separator: " · ")
     }
 

@@ -64,7 +64,7 @@ import Testing
         let ink = Ink(markup: markup, cards: [], measures: Measures(.large), scheme: .dark, names: names)
         let line = try #require(markup.blocks.first.flatMap { if case .line(let line) = $0 { line } else { nil } })
         let words = ink.words(of: line)
-        #expect(ink.spoken(words).hasPrefix("shop #83 · Refunds @backend-developer shop"))
+        #expect(ink.spoken(words).hasPrefix("shop Refunds #83 @backend-developer shop"))
         let links = words.runs[\.link].compactMap { $0.0 }.filter(MessageDestination.isInternal)
         #expect(links == [MessageDestination.project("shop").url, MessageDestination.card(83).url,
                           MessageDestination.bot("backend-developer").url])
@@ -105,8 +105,8 @@ import Testing
         let card = try #require(heard.first { $0.role == "AXButton" && $0.label == "Open card #80" })
         let outcome = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("See details") })
         if !desk {
-            // The tap target uses the left inset instead of widening the gap after the number.
-            #expect(abs(card.frame.minX - outcome.frame.minX) < 1)
+            #expect(card.frame.minX > outcome.frame.minX + Space.l)
+            #expect(outcome.frame.contains(CGPoint(x: card.frame.midX, y: card.frame.midY)))
             #expect(card.frame.width >= Space.tap && card.frame.height >= Space.tap)
         }
         card.press()

@@ -108,10 +108,10 @@ struct SectionLabel: View {
 
     var body: some View {
         Text(verbatim: name)
-            .type(isDesk ? .headline : .body)
+            .type(isDesk ? .headline : .subheadlineSemibold)
             .foregroundStyle(isDesk ? Paint.text : .muted)
             .padding(.top, isFirst ? isDesk ? 0 : Space.m : isDesk ? Space.xxxl : Space.xxl)
-            .padding(.bottom, isDesk ? Space.s : Space.xs)
+            .padding(.bottom, Space.s)
             .accessibilityAddTraits(.isHeader)
     }
 }

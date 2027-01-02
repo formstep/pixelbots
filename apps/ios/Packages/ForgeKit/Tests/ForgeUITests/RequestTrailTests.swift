@@ -133,8 +133,13 @@ import Testing
         try await until { demo.store[card: 80].value != nil && demo.store.shelf.results.value != nil }
         try await stage.scroll()
         let heard = try await stage.heard()
-        let titleFrames = Set(heard.filter { $0.label == title }.map { $0.frame.debugDescription })
-        #expect(titleFrames.count == 1, "one drawn title; SwiftUI may expose the same element twice")
+        // Selectable Mac text includes the inline suffix in its value.
+        // The phone speaks the number through the adjacent action.
+        let titles = heard.filter {
+            $0.label == title || (desk && !hasResult && $0.label == "\(title)\u{a0}#80")
+        }
+        let titleFrames = Set(titles.map { $0.frame.debugDescription })
+        #expect(titleFrames.count == 1, "one drawn title in \(heard.map(\.label))")
         #expect(!heard.contains { $0.label == "What the card asks for, written by you" })
         if hasResult { #expect(heard.contains { $0.label == "What the card asks for" }) }
     }

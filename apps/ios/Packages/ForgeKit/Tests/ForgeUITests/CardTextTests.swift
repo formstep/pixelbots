@@ -12,8 +12,6 @@ import Testing
     private nonisolated static let lead = #"{"bot": "lead"}"#
     private nonisolated static let asks = "One for the customer, one for the shop."
     private static let before = "What the card asks for, written by "
-    private nonisolated static let warning = "A run that read content from outside wrote on this card"
-    private nonisolated static let ofTitle = "A run that read content from outside wrote its title"
 
     @Test(arguments: [Setting.dark, .light])
     func yoursStandsBareUnderTheTitle(_ setting: Setting) async throws {
@@ -37,37 +35,33 @@ import Testing
         let stage = try await stage(card(Self.asks, by: Self.lead, tainted: tainted), setting)
         let heard = try await stage.heard()
         let who = try #require(heard.first { $0.label.hasPrefix(Self.before) })
-        let warns = tainted == true
-        #expect(who.label == "\(Self.before)lead" + (warns ? ". \(Self.warning)" : ""))
+        #expect(who.label == "\(Self.before)lead")
         #expect(who.role == "AXHeading")
         let text = try #require(heard.first { $0.label == Self.asks })
         #expect(abs(text.frame.minY - who.frame.maxY - Space.m) < 1)
         let drawn = try stage.picture()
         #expect(drawn.has(.botSky, in: who.frame, setting.scheme))
-        #expect(drawn.has(.bad, in: who.frame, setting.scheme) == warns)
-        #expect(drawn.has(.bad, setting.scheme) == warns)
+        #expect(!drawn.has(.bad, in: who.frame, setting.scheme))
+        #expect(!drawn.has(.bad, setting.scheme))
         #expect(!heard.contains { $0.label.hasPrefix("lead, ") }, "it's no message")
     }
 
     @Test(arguments: [Setting.dark, .light], [
-        (asks, you, ofTitle), (asks, #""forge""#, ofTitle), (nil, you, warning), (nil, lead, warning),
-    ] as [(String?, String, String)])
-    func aTitleFromOutsideIsWarnedOf(
-        _ setting: Setting, _ card: (text: String?, by: String, says: String)
+        (asks, you), (asks, #""forge""#), (nil, you), (nil, lead),
+    ] as [(String?, String)])
+    func aTitleKeepsItsNameWithoutAnOutsideNotice(
+        _ setting: Setting, _ card: (text: String?, by: String)
     ) async throws {
         let stage = try await stage(self.card(card.text, by: card.by, tainted: true), setting)
         let heard = try await stage.heard()
         let head = try #require(heard.first { $0.label == "Print a receipt twice" })
-        let warning = try #require(heard.first { $0.label == card.says })
-        #expect(warning.frame.minY >= head.frame.maxY)
-        #expect(heard.filter { $0.label.contains("content from outside") }.count == 1, "once")
+        #expect(!heard.contains { $0.label.contains("content from outside") })
         let drawn = try stage.picture()
         try drawn.keep("card-title-outside-\(setting.name)")
-        let marked = CGRect(x: Phone.pageInset, y: warning.frame.minY,
-                            width: warning.frame.maxX - Phone.pageInset, height: warning.frame.height)
-        #expect(drawn.has(.bad, in: marked, setting.scheme))
+        #expect(!drawn.has(.bad, setting.scheme))
         if card.text != nil {
             let text = try #require(heard.first { $0.label == Self.asks })
+            #expect(text.frame.minY >= head.frame.maxY)
             #expect(!drawn.has(.bad, in: under(text.frame), setting.scheme))
         }
     }
@@ -81,12 +75,12 @@ import Testing
             let stage = try await stage(card(Self.asks, by: by, tainted: tainted))
             let heard = try await stage.heard()
             let who = try #require(heard.first { $0.label.hasPrefix(Self.before) })
-            #expect(who.label == "\(Self.before)\(name)" + (tainted ? ". \(Self.warning)" : ""))
+            #expect(who.label == "\(Self.before)\(name)")
             let text = try #require(heard.first { $0.label == Self.asks })
             #expect(abs(text.frame.minY - who.frame.maxY - Space.m) < 1)
             let drawn = try stage.picture()
             #expect(drawn.has(.muted, in: who.frame))
-            #expect(drawn.has(.bad, in: who.frame) == tainted)
+            #expect(!drawn.has(.bad, in: who.frame))
         }
     }
 
@@ -114,7 +108,7 @@ import Testing
         let heads = heard.filter { $0.role == "AXHeading" && $0.label.hasPrefix(Self.before) }
         #expect(heads.map(\.level) == (first.hasPrefix("# ") ? [1, 2] : [1]))
         let drawn = try stage.picture()
-        #expect(drawn.has(.botSky, in: who.frame) && drawn.has(.bad, in: who.frame))
+        #expect(drawn.has(.botSky, in: who.frame) && !drawn.has(.bad, in: who.frame))
         let text = try #require(heard.first { $0.label == Self.asks })
         #expect(text.frame.minY >= who.frame.maxY + Space.m)
     }
@@ -139,7 +133,7 @@ import Testing
         try await until { demo.store[card: 99].value?.descriptionBy == .bot("lead") }
         func expectLeads() async throws {
             let heard = try await stage.heard()
-            #expect(heard.contains { $0.label == "\(Self.before)lead. \(Self.warning)" })
+            #expect(heard.contains { $0.label == "\(Self.before)lead" })
             #expect(heard.contains { $0.label == "A bot's words now." })
             #expect(!heard.contains { $0.label == Self.asks || $0.label == "\(Self.before)you" })
         }
@@ -162,7 +156,7 @@ import Testing
         let opening = try await stage.heard()
         let start = try #require(opening.first { $0.label == "It begins here." })
         let section = try #require(opening.first { $0.label == "What was asked" })
-        // The author and outside-content warning can wrap under the section.
+        // The author can wrap under the section.
         #expect(start.frame.minY >= section.frame.maxY)
         #expect(start.frame.maxY < setting.screen.height / 2)
         try await stage.scroll()
@@ -191,13 +185,13 @@ import Testing
         let whos = heard.filter { $0.label.hasPrefix(Self.before) }
         let who = try #require(whos.first)
         #expect(whos.count == 1 && who.role == "AXHeading")
-        #expect(who.label == "\(Self.before)\(isYours ? "you" : "lead. \(Self.warning)")")
+        #expect(who.label == "\(Self.before)\(isYours ? "you" : "lead")")
         let text = try #require(heard.first { $0.label == "It begins here." })
         #expect(text.frame.minX == Space.margin)
         let top = try stage.picture()
         try top.keep("\(name)-\(setting.name)")
         #expect(top.isOnly(.canvas, in: under(text.frame), setting.scheme))
-        #expect(top.has(.bad, setting.scheme) == !isYours)
+        #expect(!top.has(.bad, setting.scheme))
         #expect(top.has(.botSky, setting.scheme) == !isYours)
         if !isYours { #expect(abs(text.frame.minY - who.frame.maxY - Space.m) < 1) }
         try await stage.scroll()
@@ -229,7 +223,7 @@ import Testing
         #expect(said.frame.minY > Stage.bar && said.frame.maxY < 760, "\(said.frame)")
         let section = try #require(heard.first { $0.label == "What was asked" })
         #expect(said.frame.maxY < section.frame.minY)
-        #expect(said.frame.minX == Phone.pageInset + Space.l)
+        #expect(said.frame.minX == Phone.pageInset)
     }
 
     private func under(_ frame: CGRect) -> CGRect {

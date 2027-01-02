@@ -84,20 +84,7 @@ struct DeskReadingRow: View {
     let choose: () -> Void
 
     var body: some View {
-        if let card {
-            DeskRowGround(isChosen: isChosen) {
-                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                    CardNumberLink(number: card).type(.callout)
-                    Button(action: choose) {
-                        words.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isChosen ? .isSelected : [])
-                }
-            }
-        } else {
-            regularRow
-        }
+        regularRow.opensInlineCard()
     }
 
     private var regularRow: some View {
@@ -117,10 +104,10 @@ struct DeskReadingRow: View {
 
     private var words: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            Text(verbatim: title)
+            InlineCardTitle(title: title, number: card)
                 .type(.callout)
                 .foregroundStyle(Paint.text)
-                .lineLimit(2)
+                .lineLimit(card == nil ? 2 : nil)
                 .multilineTextAlignment(.leading)
             if let under {
                 HStack(spacing: Space.s) {
@@ -163,20 +150,6 @@ struct DeskText: View {
         let longest = text.split { $0 != "`" }.map(\.count).max() ?? 0
         let fence = String(repeating: "`", count: max(3, longest + 1))
         return "\(fence)\(kind)\n\(text)\n\(fence)"
-    }
-}
-
-/// What a bot read outside may have found its way into this.
-struct DeskOutside: View {
-    var body: some View {
-        Label {
-            Text("Written after reading something from outside. Check it before you rely on it.")
-        } icon: {
-            Symbol.warns.drawn(Desk.icon)
-        }
-        .type(.footnote)
-        .foregroundStyle(Paint.text)
-        .padding(.bottom, Space.m)
     }
 }
 #endif

@@ -32,7 +32,9 @@ struct PhoneProjectWork {
             return SecondLine(.status(state))
         case .known(.working):
             let who = card.run?.bot ?? bot(card)
-            return SecondLine(.words(who.map { "\(inALine($0)) is working" } ?? "Working"))
+            var working = Standing.working
+            working.word = who.map { "\(inALine($0)) is working" } ?? "Working"
+            return SecondLine(.status(working))
         default:
             if let state = card.state { return SecondLine(.status(state)) }
             return SecondLine(.words(bot(card).map(inALine) ?? "No bot yet"))

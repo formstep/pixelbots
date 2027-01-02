@@ -7,6 +7,7 @@ import SwiftUI
 /// and a line on it.
 struct DeskPageHead<Under: View>: View {
     let title: String
+    var card: Int?
     var look: Look?
     var works = false
     var hasFace = false
@@ -20,11 +21,12 @@ struct DeskPageHead<Under: View>: View {
             }
             VStack(alignment: .leading, spacing: Space.xs) {
                 HStack(spacing: Space.m) {
-                    Text(verbatim: held(title))
+                    InlineCardTitle(title: held(title), number: card)
                         .type(.title1)
                         .foregroundStyle(Paint.text)
                         .textSelection(.enabled)
                         .accessibilityAddTraits(.isHeader)
+                        .opensInlineCard()
                     menu
                 }
                 under

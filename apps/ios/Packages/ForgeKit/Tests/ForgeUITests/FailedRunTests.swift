@@ -5,8 +5,7 @@ import Testing
 @testable import ForgeStore
 @testable import ForgeUI
 
-/// Why a run failed has the mark of what failed, and that it had read content
-/// from outside the one of a warning (DESIGN.md, "Icons").
+/// The failure keeps its own mark regardless of what the pixelbot read.
 @MainActor
 @Suite(.serialized) struct FailedRun {
     nonisolated static let answer = """
@@ -21,7 +20,7 @@ import Testing
     nonisolated static let outside = "It has read content from outside: a web page."
 
     @Test(arguments: [Setting.dark, .light])
-    func failedWorkAndItsOutsideRunKeepTheirOwnMarks(_ setting: Setting) async throws {
+    func failedWorkKeepsItsReasonWithoutAnOutsideNotice(_ setting: Setting) async throws {
         let detail = try #require(JSONSerialization.jsonObject(with: Data(Self.answer.utf8)) as? [String: Any])
         let runObject = try #require(detail["run"])
         let run = String(decoding: try JSONSerialization.data(withJSONObject: runObject), as: UTF8.self)
@@ -49,17 +48,11 @@ import Testing
                                    of: demo.session, setting, whereabouts, at: .card(84))
         let workHeard = try await work.heard()
         let failure = try #require(workHeard.first { $0.label == Self.why })
-        let warning = try #require(workHeard.first { $0.label == Self.outside })
-        #expect(warning.frame.maxY <= failure.frame.minY)
-        let words = try #require(workHeard.first { $0.label == "The payment was not retried." })
-        #expect(warning.frame.maxY <= words.frame.minY)
-        #expect(!workHeard.contains { $0.label == Written.warnsOfTitle })
+        #expect(!workHeard.contains { $0.label.contains("content from outside") })
+        #expect(workHeard.contains { $0.label == "The payment was not retried." })
         let whyMarked = failure.frame.offsetBy(dx: -Space.lead - Space.m, dy: 0).union(failure.frame)
         #expect(try work.picture().has(.failed, in: whyMarked, setting.scheme))
         #expect(try !work.picture().has(.bad, in: whyMarked, setting.scheme))
-        let marked = CGRect(x: Phone.pageInset, y: warning.frame.minY,
-                            width: warning.frame.maxX - Phone.pageInset, height: warning.frame.height)
-        #expect(try work.picture().has(.bad, in: marked, setting.scheme))
         try work.picture().keep("phone-failed-work-\(setting.name)")
     }
 
@@ -71,11 +64,10 @@ import Testing
         let heard = try await stage.heard()
         let drawn = try stage.picture()
         try drawn.keep("run-failed-\(device)-\(setting.name)")
-        for (words, mark, other) in [(why, Paint.failed, Paint.bad), (outside, .bad, .failed)] {
-            let line = try #require(heard.first { $0.label.contains(words) }).frame
-            let start = line.offsetBy(dx: -lead, dy: 0).union(line)
-            #expect(drawn.has(mark, in: start, setting.scheme), "\(words)")
-            #expect(!drawn.has(other, in: start, setting.scheme), "\(words)")
-        }
+        #expect(!heard.contains { $0.label.contains(outside) })
+        let line = try #require(heard.first { $0.label.contains(why) }).frame
+        let start = line.offsetBy(dx: -lead, dy: 0).union(line)
+        #expect(drawn.has(.failed, in: start, setting.scheme))
+        #expect(!drawn.has(.bad, in: start, setting.scheme))
     }
 }

@@ -20,27 +20,34 @@ struct PhoneWorkNow: View {
         let bot = reply?.bot ?? message?.author ?? run?.bot ?? PhoneProjectWork.bot(card)
         let failure = run?.status == .known(.failed) ? run?.error.map(flowing) : nil
         if run?.isActive == true || words != nil || failure != nil || card.waitsForYou {
-            PhoneSection(name: run?.isActive == true || card.waitsForYou ? "Now" : "Latest update")
+            let writing = reply != nil && run?.isActive == true
+            let showAuthor = writing || bot != PhoneProjectWork.bot(card)
+            let time = reply == nil ? message.map { seen.moment.when($0.tsMs) } : nil
+            PhoneSection(
+                name: run?.isActive == true || card.waitsForYou ? "Now" : "Latest update",
+                time: showAuthor ? nil : time)
             VStack(alignment: .leading, spacing: Space.s) {
-                if let bot {
+                if showAuthor, let bot {
                     Who(name: inALine(bot), look: seen.looks[bot],
-                        time: reply == nil ? message.map { seen.moment.when($0.tsMs) } : nil,
-                        isWriting: reply != nil && run?.isActive == true)
+                        time: time, isWriting: writing)
                 }
-                if let warning = run?.outsideWarning { WarningLine(words: warning) }
                 if let words, !words.isEmpty {
                     MarkdownView(text: words, cards: store.linkedCards(in: .card(card.number)))
                         .equatable()
                         .modifier(OpensCards())
-                } else {
+                } else if failure?.isEmpty != false {
                     SecondLineView(line: PhoneProjectWork.second(card))
                 }
-                if let failure, !failure.isEmpty { FailureLine(words: failure) }
+                if let failure, !failure.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                        Symbol.failed.drawn(Space.l).foregroundStyle(Paint.failed)
+                            .accessibilityLabel("Failed")
+                        Text(verbatim: failure).type(.body).foregroundStyle(Paint.text)
+                    }
+                }
                 if let run, run.isActive { PhoneStopWork(store: store, run: run) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Space.l)
-            .background(Paint.panel, in: .rect(cornerRadius: Corner.field))
             if let ask = store.waitingAsks.first(where: { store.place(of: $0).card == card.number }) {
                 Opening(place: .ask(ask.id), spoken: "Read and answer") {
                     Text("Read and answer").type(.subheadlineSemibold).foregroundStyle(Paint.text)

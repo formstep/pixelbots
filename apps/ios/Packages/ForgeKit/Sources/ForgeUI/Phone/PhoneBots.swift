@@ -48,12 +48,15 @@ struct PhoneBots: View {
                     if let bot { strip.scrollTo(bot, anchor: .center) }
                 }
             }
-            .frame(height: Phone.botChoiceHeight)
+            .frame(minHeight: Phone.botChoiceHeight)
             .padding(.top, Space.s)
             if let bot = store.bots.value?.first(where: { $0.id == selected }) {
-                Text(verbatim: briefOrWritten(bot.description))
-                    .type(.body).foregroundStyle(Paint.text)
-                    .padding(.vertical, Space.s)
+                let purpose = briefOrWritten(bot.description)
+                if !purpose.isEmpty {
+                    Text(verbatim: purpose)
+                        .type(.subheadline).foregroundStyle(Paint.muted)
+                        .padding(.vertical, Space.s)
+                }
             }
             if let selected, store.bots.value != nil, !store.team.contains(where: { $0.id == selected }) {
                 EmptyLine("\(inALine(selected)) isn't there any more.")

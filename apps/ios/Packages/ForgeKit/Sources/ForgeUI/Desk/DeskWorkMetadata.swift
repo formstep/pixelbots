@@ -21,9 +21,15 @@ struct DeskWorkMetadata: View {
     }
 
     var body: some View {
-        HStack(spacing: Space.s) {
-            CardNumberLink(number: card.number)
-            Text("·")
+        Flowing {
+            if result == nil {
+                HStack(spacing: Space.xs) {
+                    if card.state == .working {
+                        StateMark(standing: .working).accessibilityHidden(true)
+                    }
+                    Text(verbatim: card.state?.word ?? inALine(card.shownIn.name))
+                }
+            }
             if let project = card.project {
                 if store.projects.value?.contains(where: { $0.name == project }) == true {
                     Button { whereabouts.push(.project(project)) } label: {
@@ -33,22 +39,21 @@ struct DeskWorkMetadata: View {
                 } else {
                     Text(verbatim: inALine(project))
                 }
-                Text("·")
             }
             Text(verbatim: session.moment.heading(result?.atMs ?? card.updatedAtMs))
             if let bot {
-                Text("·")
-                FaceView(look: store.looks[bot], pixel: Pixel.name)
-                if store.team.contains(where: { $0.id == bot }) {
-                    Button { whereabouts.push(.bot(bot)) } label: {
-                        Text(verbatim: inALine(bot)).underline().fontWeight(.semibold)
+                HStack(spacing: Space.xs) {
+                    FaceView(look: store.looks[bot], pixel: Pixel.name)
+                    if store.team.contains(where: { $0.id == bot }) {
+                        Button { whereabouts.push(.bot(bot)) } label: {
+                            Text(verbatim: inALine(bot)).underline().fontWeight(.semibold)
+                        }
+                        .buttonStyle(.plain).foregroundStyle(Paint.text)
+                    } else {
+                        Text(verbatim: inALine(bot))
                     }
-                    .buttonStyle(.plain).foregroundStyle(Paint.text)
-                } else {
-                    Text(verbatim: inALine(bot))
                 }
             }
-            Spacer(minLength: 0)
         }
         .type(.footnote).foregroundStyle(Paint.muted)
     }

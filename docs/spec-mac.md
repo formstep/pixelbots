@@ -80,11 +80,11 @@ precedence over earlier screen descriptions. The iPhone changes are separate fro
 - **A bot** is its face, name, one line on what it is for, then Now and its timeline by day. On that bot's
   page the work rows have no repeated face. Questions are rows under Now; clicking one opens that question in Chat.
 - **One work row** is the bot's face, the work's name and underneath how it stands. Project rows show
-  the underlined card number before the title in Now and Next, including expanded lists.
+  the underlined card number immediately after the title in Now and Next, including expanded lists.
   Clicking a number on a work row, result, file or work page opens the original card, with its title,
-  column, assignee, priority, related cards, warnings and full request. Omit runs and steps.
+  column, assignee, priority, blocking cards and full request. Omit runs and steps.
 - **All results of a project**, not a global page, has accepted finished work newest first: its sentence,
-  card number and day under the sentence, and before and after beside each other,
+  underlined number at the end of the sentence, day underneath, and before and after beside each other,
   332 points wide. The same day says “Today” in both apps; standalone dates begin with a capital. The app asks `result.list` with
   the project and a limit of 200. Done's All n uses the reply's true total, not the bounded factory window.
   Show more reads `next` as `before` in the next request, retaining earlier results and their scroll position.
@@ -92,8 +92,8 @@ precedence over earlier screen descriptions. The iPhone changes are separate fro
 - **Pictures** on a work page, in a Done question and among a project's comparisons share one large viewer:
   Before or After above it, arrows to change, Escape or a click beside it to close. The page or question stays
   behind it. Clicking a project's Done thumbnail opens the work page instead.
-- **One piece of work** is the same page from Chat, Projects, Bots or a link. Its second line links to the
-  original card, project and bot. The sidebar marks the project. Back names the origin (including the lead's
+- **One piece of work** is the same page from Chat, Projects, Bots or a link. The number after its title opens the
+  original card. The metadata links to the project and bot. The sidebar marks the project. Back names the origin (including the lead's
   present name), and Back, ⌘[ or Escape returns to the same position and draft. Unfinished work shows its status and title,
   then Now or Latest update with the bot's last words, followed by What was asked.
   Active work includes Stop. Stop first confirms the named work and lists every active run on that card by its bot, not merely the bot whose last words are shown. “Keep working” is the default and Escape's safe choice. If those runs change while the confirmation is open, replace it with the new list before Stop is available again; an old callback cannot confirm the new scope. “Bots they asked for help stop too.” stands after the list: this sentence represents the question-started helpers that `run.cancel` also ends, whose identities the current app contract does not expose. It does not narrow or redefine backend cancellation, and Stop remains available without a new protocol. Finished, its result sentence is the title,
@@ -124,9 +124,10 @@ takes precedence (placement decided by the operator). It says who you wait for, 
 newest answer without Markdown, or who needs you or got stuck, on one truncated line.
 Only bots still awaited are named as waiting. Interrupted and suspended work uses Chat's
 standing and mark (“can go on”, “waits for Claude”, or the Mac's standing), never working.
-An answer whose run has `taint_sources` begins with the warning mark and “From outside:”,
-before its name and words, visibly and for VoiceOver, on that same line. Until the run's record is as new as the
-answer, the line says “**designer** answered” without its words.
+VoiceOver reads the same name and answer as the receipt. If the Mac has yet to report
+what the run had read, the line says “**designer** answered” without showing the words.
+Chat, work, results, files and memory omit routine outside-content notices, including in VoiceOver.
+Keep provenance data, restrictions and every warning required to answer a question.
 A click pushes Chat at that actual message's displayed reply row (`run_id/reply`), opening
 its containing fold if necessary (yours until it answers); Back returns to the same page.
 There is no close button. It lasts across pages while waiting, then about 15 visible seconds
@@ -143,7 +144,7 @@ acknowledgment yields. Today's forged emits no durable Done answer sentence, so 
 occupies that time. Only a complete “You said #83 is done” notice can yield, never a card mentioned in
 another answer. Older results wait for that history page. Consecutive results of one project show three at most, then “4 more in shop”
 opening its paged Done. The number in the heading opens the original card.
-The whole After picture, project, full title, sentence and “See details” open the work.
+The remaining bubble, including empty space, opens the work.
 Without After only the picture is omitted. This is the same component on the phone, with no tab change.
 
 Every reply and result identifies its bot, including the lead, beside a muted time. Your time appears

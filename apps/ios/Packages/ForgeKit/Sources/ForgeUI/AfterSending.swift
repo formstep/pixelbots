@@ -13,7 +13,6 @@ final class AfterSending {
         let mark: Standing?
         let message: String
         let expires: Bool
-        var isFromOutside = false
     }
 
     let message: MessageInfo
@@ -69,9 +68,8 @@ final class AfterSending {
                     starts: Starts(bot: answer.author, .name(inALine(answer.author)), .words(" answered")),
                     mark: nil, message: answer.id, expires: expires)
             }
-            var starts = Starts(bot: answer.author, .name(inALine(answer.author)), .words(" " + (brief(answer.text) ?? fromFirstSentence(answer.text) ?? "")))
-            if isFromOutside { starts.parts.insert(.words("From outside: "), at: 0) }
-            return Line(starts: starts, mark: nil, message: answer.id, expires: expires, isFromOutside: isFromOutside)
+            let starts = Starts(bot: answer.author, .name(inALine(answer.author)), .words(" " + (brief(answer.text) ?? fromFirstSentence(answer.text) ?? "")))
+            return Line(starts: starts, mark: nil, message: answer.id, expires: expires)
         }
         // Nobody is left to wait for. An answer that still comes takes its place.
         if expires, let last = runs.max(by: { $0.updatedAtMs < $1.updatedAtMs }) {

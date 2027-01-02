@@ -64,7 +64,6 @@ struct DeskFiles: View {
                 } content: { file in
                     let (title, text) = Self.titled(file)
                     head(file, title)
-                    if file.shown.tainted { DeskOutside() }
                     DeskText(text: text, name: file.file.name).id(params(shown))
                 }
             }
@@ -119,9 +118,9 @@ struct DeskFiles: View {
             HStack(spacing: Space.xl) {
                 if let card = file.shown.card {
                     Opening(place: .originalCard(card), spoken: "Card \(card)", taller: Space.xs) {
-                        let name = store.title(ofCard: card).map { " · \(inALine($0))" } ?? ""
-                        Text("From \(Text.cardNumber(card))\(Text(verbatim: name))")
-                            .lineLimit(1)
+                        let name = store.title(ofCard: card).map { "\(inALine($0)) " } ?? ""
+                        Text("From \(Text(verbatim: name))\(Text.cardNumber(card))")
+                            .multilineTextAlignment(.leading)
                     }
                 }
                 if file.versions.count > 1 { versions(file) }

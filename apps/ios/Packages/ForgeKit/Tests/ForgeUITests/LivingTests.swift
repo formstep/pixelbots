@@ -241,12 +241,11 @@ import Testing
             let heard = try await stage.heard()
             let picture = try stage.picture()
             return try cards.map { card in
-                // Each row has two actions. Its number stays level with the
-                // face even when the title or status takes a second line.
-                let link = try #require(heard.first {
-                    $0.role == "AXButton" && $0.label == "Open card #\(card.number)"
+                // A number can wrap to the last line. The face stays at the top of the row.
+                let row = try #require(heard.first {
+                    $0.role == "AXButton" && $0.label.contains(card.title)
                 })
-                let area = CGRect(x: Phone.pageInset, y: link.frame.minY, width: Space.lead, height: Space.tap)
+                let area = CGRect(x: Phone.pageInset, y: row.frame.minY, width: Space.lead, height: Space.tap)
                 #expect(!picture.isOnly(.canvas, in: area), "missing face for #\(card.number)")
                 return area
             }

@@ -316,13 +316,9 @@ extension Text {
     }
 }
 
-/// An independent action alongside a result, file or question.
+/// A standalone dependency where there is no title.
 struct CardNumberLink: View {
     let number: Int
-    var caption: String? = nil
-    var alignment: Alignment = .center
-    /// Space from the surrounding margin that counts toward the tap target.
-    var leadingInset: CGFloat = 0
 
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.isDesk) private var isDesk
@@ -330,17 +326,12 @@ struct CardNumberLink: View {
     var body: some View {
         let minimum: CGFloat? = isDesk ? nil : Space.tap
         Button { whereabouts.push(.originalCard(number)) } label: {
-            let link = Text.cardNumber(number).foregroundStyle(Paint.text)
-            let suffix = Text(verbatim: caption.map { " · \($0)" } ?? "").foregroundStyle(Paint.muted)
-            Text("\(link)\(suffix)")
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: caption == nil, vertical: true)
-                .padding(.leading, leadingInset)
-                .frame(minWidth: minimum, minHeight: minimum, alignment: alignment)
+            Text.cardNumber(number).foregroundStyle(Paint.muted)
+                .fixedSize()
+                .frame(minWidth: minimum, minHeight: minimum, alignment: .leading)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: "Open card #\(number)"))
-        .accessibilityValue(Text(verbatim: caption ?? ""))
     }
 }

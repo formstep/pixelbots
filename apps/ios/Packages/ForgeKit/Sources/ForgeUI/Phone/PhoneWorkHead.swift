@@ -15,29 +15,38 @@ struct PhoneWorkHead: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            if result?.tainted == true { PhoneResultWarning() }
-            if result == nil {
-                HStack(spacing: Space.m) {
-                    if let standing, let mark = standing.mark {
-                        Symbol(mark).drawn(Space.l)
-                            .foregroundStyle(Paint(markOf: standing))
-                            .livingMarks(standing == .working)
-                            .accessibilityHidden(true)
-                    }
-                    Text(verbatim: standing?.word ?? inALine(detail.card.shownIn.name))
-                }
-                .type(.subheadline).foregroundStyle(Paint.muted)
-            }
-            Text(verbatim: flowing(result?.words ?? detail.card.title))
-                .type(result == nil ? .headline : .title2).foregroundStyle(Paint.text)
+            InlineCardTitle(title: flowing(result?.words ?? detail.card.title), number: detail.card.number)
+                .type(.title2).foregroundStyle(Paint.text)
                 .accessibilityAddTraits(.isHeader)
-            Flowing { links }
-            if let warning = detail.titleWarning { WarningLine(words: warning) }
+                .opensInlineCard()
+            Flowing {
+                projectLink
+                if result == nil {
+                    HStack(spacing: Space.xs) {
+                        if let standing, let mark = standing.mark, mark != .failed || !hasFailureReason {
+                            Symbol(mark).drawn(Space.l)
+                                .foregroundStyle(Paint(markOf: standing))
+                                .livingMarks(standing == .working)
+                                .accessibilityHidden(true)
+                        }
+                        Text(verbatim: standing?.word ?? inALine(detail.card.shownIn.name))
+                    }
+                    .type(.subheadline).foregroundStyle(Paint.muted)
+                    .frame(minHeight: Space.tap)
+                }
+                links
+            }
         }
-        .padding(.bottom, Space.s)
     }
 
-    @ViewBuilder private var links: some View {
+    private var hasFailureReason: Bool {
+        guard let number = detail.card.run?.number else { return false }
+        return seen.store.runs.value?.contains {
+            $0.number == number && $0.status == .known(.failed) && $0.error?.isEmpty == false
+        } == true
+    }
+
+    @ViewBuilder private var projectLink: some View {
         if let project = detail.card.project {
             Opening(place: .project(project), spoken: inALine(project)) {
                 Text(verbatim: inALine(project)).underline()
@@ -46,10 +55,12 @@ struct PhoneWorkHead: View {
                     .contentShape(.rect)
             }
         }
+    }
+
+    @ViewBuilder private var links: some View {
         if let result {
             ResultCaption(result: result, moment: seen.moment).type(.subheadline)
-        } else {
-            CardNumberLink(number: detail.card.number).type(.subheadline)
+                .frame(minHeight: Space.tap)
         }
         if let bot = result?.bot ?? PhoneProjectWork.bot(detail.card) {
             Opening(place: .bot(bot), spoken: inALine(bot)) {

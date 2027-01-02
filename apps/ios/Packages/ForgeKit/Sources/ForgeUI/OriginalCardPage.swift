@@ -12,19 +12,11 @@ struct OriginalCardPage: View {
 
     @State private var readings = Readings()
 
-    private var needs: Set<Need> {
-        var needs: Set<Need> = [.bots, .boards, .card(number)]
-        if let project = store[card: number].value?.card.project {
-            needs.insert(.board(project: project))
-        }
-        return needs
-    }
-
     var body: some View {
         let read = store[card: number]
         let gone = store.isGone(.card(number))
         Page(
-            session, store, tab, needs: needs,
+            session, store, tab, needs: [.bots, .boards, .card(number)],
             writer: gone ? nil : Writer(store, .about(.card(number))),
             problems: gone ? [] : [read.problem], isRead: gone || read.value != nil,
             hasPrompt: !gone && read.value != nil
@@ -32,8 +24,7 @@ struct OriginalCardPage: View {
             if !gone, let detail = read.value {
                 let card = detail.card
                 VStack(alignment: .leading, spacing: Space.s) {
-                    Text(verbatim: "Card #\(number)").type(.subheadline).foregroundStyle(Paint.muted)
-                    CardHead(card: card, then: [], looks: seen.looks, warning: detail.titleWarning, showsDependencies: false)
+                    CardHead(card: card, then: [], looks: seen.looks, showsDependencies: false)
                     let name = inALine(card.shownIn.name)
                     let column = card.state.map { $0.word.lowercased() != name.lowercased() } == true ? "Column: \(name)" : nil
                     let facts = [card.project.map(inALine), column, "\(inALine(card.priority.text)) priority"]
@@ -46,7 +37,6 @@ struct OriginalCardPage: View {
                 EmptyLine("This work isn't here any more.")
             } else if let detail = read.value {
                 related("Waits for", detail.card.waitsFor ?? [])
-                related("Then", seen.next(after: detail.card))
                 if let words = detail.asksFor {
                     let reading = readings.of("original", words)
                     let cards = store.linkedCards(in: .card(number))
@@ -69,7 +59,7 @@ struct OriginalCardPage: View {
                 Text(label).foregroundStyle(Paint.muted)
                 Flowing {
                     ForEach(cards, id: \.self) { card in
-                        CardNumberLink(number: card, alignment: .leading)
+                        CardNumberLink(number: card)
                     }
                 }
             }

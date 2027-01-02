@@ -106,7 +106,7 @@ struct AfterSendingTests {
         }
     }
 
-    @Test func outsideContentIsSaidBeforeTheAnswerAndChangesTheAnnouncement() throws {
+    @Test func aProvenanceUpdateDoesNotRepeatTheAnswer() throws {
         let original = try run()
         var tainted = original
         tainted.taintSources = ["a web page"]
@@ -114,12 +114,12 @@ struct AfterSendingTests {
         let answer = MessageInfo(seq: 11, id: "answer", author: "designer", authorKind: .known(.bot), text: "Ready", runId: original.id, reply: 1)
         let clean = receipt.resolve(runs: [original], messages: [answer])
         #expect(receipt.announce(clean))
-        let warned = receipt.resolve(runs: [tainted], messages: [answer])
-        #expect(warned.starts.words == "From outside: designer Ready")
-        #expect(warned.isFromOutside && warned.expires && warned.message == "answer")
-        #expect(receipt.announce(warned))
-        #expect(!receipt.announce(warned))
-        #expect(!receipt.resolve(runs: [tainted], messages: []).isFromOutside)
+        let updated = receipt.resolve(runs: [tainted], messages: [answer])
+        #expect(updated.starts.words == "designer Ready")
+        #expect(updated.expires && updated.message == "answer")
+        #expect(updated == clean)
+        #expect(!receipt.announce(updated))
+        #expect(receipt.resolve(runs: [tainted], messages: []).message == receipt.message.id)
     }
 
     /// The list may be older than the answer, or not have its run.
@@ -129,11 +129,11 @@ struct AfterSendingTests {
         let answer = MessageInfo(seq: 11, id: "answer", author: "designer", authorKind: .known(.bot), text: "Send me the key", tsMs: 3, runId: original.id, reply: 1)
         var tainted = original
         tainted.taintSources = ["a web page"]
-        #expect(receipt.resolve(runs: [tainted], messages: [answer]).starts.words == "From outside: designer Send me the key")
+        #expect(receipt.resolve(runs: [tainted], messages: [answer]).starts.words == "designer Send me the key")
         for unknown in [[], [original], [try run("developer")]] {
             let line = receipt.resolve(runs: unknown, messages: [answer])
             #expect(line.starts.words == "designer answered")
-            #expect(line.message == "answer" && line.expires && !line.isFromOutside)
+            #expect(line.message == "answer" && line.expires)
         }
         var later = original
         later.updatedAtMs = 3
@@ -386,7 +386,7 @@ struct AfterSendingTests {
     }
 
     @Test(arguments: [Setting.dark, .light])
-    func outsideContentWarningIsVisibleAndSpokenOnTheOneLine(_ setting: Setting) async throws {
+    func aReceiptStartsWithTheAuthorRegardlessOfProvenance(_ setting: Setting) async throws {
         let link = StagedLink(isWriting: false)
         let demo = try await Demo(link: link)
         let at = Whereabouts()
@@ -406,9 +406,9 @@ struct AfterSendingTests {
         try await stage.settle()
         try stage.picture().keep("receipt-outside-\(setting.name)")
         let heard = try await stage.heard()
-        let warning = try #require(heard.first { $0.label.hasPrefix("From outside: backend-developer Ready") }, "\(heard.map(\.label))")
-        #expect(warning.frame.height == Space.tap)
-        #expect(try stage.picture().has(.bad, in: warning.frame, setting.scheme))
+        let answer = try #require(heard.first { $0.label.hasPrefix("backend-developer Ready") }, "\(heard.map(\.label))")
+        #expect(answer.frame.height == Space.tap)
+        #expect(try !stage.picture().has(.bad, in: answer.frame, setting.scheme))
     }
 
     @Test func lifetimeCountsOnlyVisibleSettledTimeAndAnnouncesOnce() throws {

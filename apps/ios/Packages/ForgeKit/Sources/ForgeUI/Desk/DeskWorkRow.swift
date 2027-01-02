@@ -19,23 +19,8 @@ struct DeskWorkRow: View {
     @Environment(\.measures) private var measures
 
     var body: some View {
-        if let card {
-            DeskRowGround(isChosen: false, hangs: true) {
-                HStack(spacing: Space.m) {
-                    if hasFace {
-                        Button(action: open) { face.contentShape(.rect) }
-                            .buttonStyle(.plain)
-                            .accessibilityHidden(true)
-                    }
-                    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                        CardNumberLink(number: card).type(.callout)
-                        row.buttonStyle(.plain)
-                    }
-                }
-            }
-        } else {
-            row.buttonStyle(DeskRowStyle(hangs: true))
-        }
+        row.buttonStyle(DeskRowStyle(hangs: true))
+            .opensInlineCard()
     }
 
     private var face: some View {
@@ -51,11 +36,13 @@ struct DeskWorkRow: View {
 
     private var label: some View {
         HStack(spacing: Space.m) {
-            if hasFace && card == nil { face }
+            if hasFace { face }
             VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: inALine(title)).type(.body).foregroundStyle(Paint.text)
+                InlineCardTitle(title: inALine(title), number: card).type(.body).foregroundStyle(Paint.text)
                 HStack(spacing: Space.xs) {
-                    if let mark {
+                    if works && mark == nil {
+                        StateMark(standing: .working).accessibilityHidden(true)
+                    } else if let mark {
                         Text(mark, pixel: Pixel.of(measures.footnote.size))
                             .foregroundStyle(mark == .dot ? Paint.attention : .failed)
                     }

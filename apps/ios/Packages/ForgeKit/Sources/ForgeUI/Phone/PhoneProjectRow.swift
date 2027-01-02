@@ -41,17 +41,41 @@ struct PhoneProjectLine<End: View>: View {
     let paint: Paint
     let name: String
     var isQuiet = false
+    var detail: String?
+    var isNew = false
     @ViewBuilder let end: End
 
+    @Environment(\.dynamicTypeSize) private var size
+
     var body: some View {
+        let line = size.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.xs))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Space.s))
         HStack(spacing: Space.l) {
             symbol.drawn(Space.xl).foregroundStyle(paint)
                 .frame(width: Space.xl)
-            Text(verbatim: name).type(.body).foregroundStyle(isQuiet ? Paint.muted : .text)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: Space.m) { end }.fixedSize()
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Space.xs) {
+                line {
+                    Text(verbatim: name).type(.body).foregroundStyle(isQuiet ? Paint.muted : .text)
+                        .lineLimit(size.isAccessibilitySize ? nil : 1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: Space.m) { end }
+                        .fixedSize(horizontal: !size.isAccessibilitySize, vertical: true)
+                }
+                if detail != nil || isNew {
+                    HStack(spacing: Space.s) {
+                        if let detail {
+                            Text(verbatim: held(detail)).type(.subheadline).foregroundStyle(Paint.muted)
+                                .lineLimit(size.isAccessibilitySize ? nil : 2)
+                        }
+                        Spacer(minLength: 0)
+                        if isNew { Unread() }
+                    }
+                }
+            }
         }
+        .multilineTextAlignment(.leading)
         .frame(minHeight: Phone.projectRow)
         .contentShape(.rect)
     }

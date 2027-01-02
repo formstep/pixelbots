@@ -277,7 +277,7 @@ import Testing
         try await stage.scroll()
         let rest = try await stage.heard()
         #expect(rest.contains { $0.label.contains("written by lead") })
-        #expect(rest.contains { $0.label.contains(Written.warning) })
+        #expect(!rest.contains { $0.label.contains("content from outside") })
         for paragraph in request.components(separatedBy: "\n\n") {
             #expect(rest.contains { $0.label.contains(paragraph) })
         }

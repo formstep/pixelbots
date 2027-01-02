@@ -20,7 +20,12 @@ struct ResultsScreen: View {
              problems: gone ? [] : pages.problems(project, in: store), isRead: gone || loaded.value != nil,
              hasLead: false, hasPrompt: !gone
         ) { _ in
-            Color.clear.frame(height: Space.s).accessibilityHidden(true)
+            if !gone {
+                Text("Done").type(.title2).foregroundStyle(Paint.text)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.leading, Phone.pageInset - Phone.chatInset)
+                    .padding(.bottom, Space.m)
+            }
         } content: { seen in
             let results = pages.results(project, in: store)
             if gone { EmptyLine("\(inALine(project)) isn't there any more.") }

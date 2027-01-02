@@ -7,7 +7,7 @@ import Testing
 @testable import ForgeUI
 
 @MainActor @Suite(.serialized) struct PhoneReview {
-    @Test func donePreviewsOmitTheWarningButFullResultsStillWarnBeforeTheWords() async throws {
+    @Test func donePreviewsAndFullResultsOmitTheOutsideNotice() async throws {
         let json = #"{"results":[{"card":75,"title":"Receipts","project":"shop","bot":"backend-developer","run":1,"words":"Receipts reach your mail.","tried":[],"tainted":true,"at_ms":1,"pictures":[]}],"total":1}"#
         let demo = try await Demo(link: StagedLink(answers: [.resultList: json]))
         demo.store.show([.projectResults("shop", before: nil), .card(75)])
@@ -28,9 +28,8 @@ import Testing
             try tile.picture().keep("review-done-outside-\(setting.name)")
             let list = try await Stage(ResultsScreen(session: demo.session, store: demo.store, project: "shop", tab: .projects), of: demo.session, setting, at: .projectResults("shop"))
             let rows = try await list.heard()
-            let notice = try #require(rows.first { $0.label == warning })
-            let words = try #require(rows.first { $0.role == "AXButton" && $0.label.contains("Receipts reach") })
-            #expect(notice.frame.maxY <= words.frame.minY)
+            #expect(!rows.contains { $0.label.contains(warning) })
+            #expect(rows.contains { $0.role == "AXButton" && $0.label.contains("Receipts reach") })
             try list.picture().keep("review-project-results-\(setting.name)")
         }
     }

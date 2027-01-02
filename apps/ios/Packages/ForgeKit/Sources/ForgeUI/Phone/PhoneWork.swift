@@ -4,7 +4,7 @@ import ForgeWire
 import SwiftUI
 
 /// One work page rather than another conversation. Its text retains its
-/// author and outside-content warnings. What you write on it goes to Chat.
+/// author. What you write on it goes to Chat.
 struct PhoneWork: View {
     let session: Session
     let store: FactoryStore

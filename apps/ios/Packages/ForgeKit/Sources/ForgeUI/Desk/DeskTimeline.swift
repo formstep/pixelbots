@@ -27,13 +27,13 @@ struct DeskTimeline: View {
                 let page = AskPage(ask, place, store.leader, seen.moment)
                 DeskWorkRow(
                     store: store, title: place.title ?? page.head, bot: page.bot,
-                    under: "needs you", mark: .dot, hasFace: bot == nil
+                    under: "needs you", card: place.card, mark: .dot, hasFace: bot == nil
                 ) { conversation.does(DeskConversation(question: ask.id)) }
             }
             ForEach(active, id: \.number) { run in
                 DeskWorkRow(
-                    store: store, title: run.cardTitle ?? run.outcome ?? "Work in Chat", bot: run.bot,
-                    under: run.card.flatMap { card in store.boards.value?.first { $0.numbers.contains(card) }?.project } ?? "Chat", hasFace: bot == nil, works: run.state == .working
+                    store: store, title: run.cardTitle ?? run.outcome ?? (run.card == nil ? "Work in Chat" : "Card"), bot: run.bot,
+                    under: run.card.flatMap { card in store.boards.value?.first { $0.numbers.contains(card) }?.project } ?? "Chat", card: run.card, hasFace: bot == nil, works: run.state == .working
                 ) { open(run.card) }
             }
         }
@@ -49,7 +49,7 @@ struct DeskTimeline: View {
                     DeskWorkRow(
                         store: store, title: event.about, bot: event.bot,
                         under: event.kind == .finished ? "finished" : "got stuck",
-                        mark: event.kind == .stuck ? .crack : nil,
+                        card: event.card, mark: event.kind == .stuck ? .crack : nil,
                         time: event.clock, hasFace: bot == nil
                     ) { open(event.card) }
                 }

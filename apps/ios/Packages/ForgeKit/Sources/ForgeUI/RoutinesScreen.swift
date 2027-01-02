@@ -11,6 +11,7 @@ struct RoutinesScreen: View {
     let tab: Tabs
 
     @Environment(\.isDesk) private var isDesk
+    @Environment(\.measures) private var measures
 
     var body: some View {
         let read = store.routines
@@ -28,6 +29,7 @@ struct RoutinesScreen: View {
                 }
             }
         }
+        .environment(\.pageInset, isDesk ? Space.margin : Phone.pageInset)
     }
 
     @ViewBuilder private func schedule(_ list: RoutineList) -> some View {
@@ -104,7 +106,15 @@ struct RoutinesScreen: View {
                 Text(verbatim: readable(routine.name)).type(.body).foregroundStyle(Paint.text)
                 Text(verbatim: details(routine)).type(.subheadline).foregroundStyle(Paint.muted)
                 if routine.switch == .known(.tripped) {
-                    Text("Stopped after repeated failures").type(.footnote).foregroundStyle(Paint.failed)
+                    HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                        if !isDesk {
+                            Symbol.failed.drawn(marking: .footnote, measures)
+                                .foregroundStyle(Paint.failed)
+                                .accessibilityHidden(true)
+                        }
+                        Text("Stopped after repeated failures").foregroundStyle(isDesk ? Paint.failed : .muted)
+                    }
+                    .type(.footnote)
                 }
             } tail: {
                 if !isDesk, case .known(let state) = routine.switch {

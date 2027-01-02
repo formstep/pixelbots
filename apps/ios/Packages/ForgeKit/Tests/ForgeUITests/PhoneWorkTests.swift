@@ -8,26 +8,56 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct PhoneWorkTests {
-    @Test func originalCardsKeepTheirStateAndGroupTheNextLinks() async throws {
+    @Test func originalCardsShowBlockersAndOmitTheFollowingCards() async throws {
         let demo = try await Demo()
         let at = Whereabouts()
         at.tap(.projects)
-        for number in [84, 83] {
+        for number in [84, 83, 88] {
             let place = Place.originalCard(number)
             at.push(place)
             let stage = try await Stage(
                 PushedScreen(session: demo.session, place: place, tab: .projects),
                 of: demo.session, .dark, at, at: place)
             let heard = try await stage.heard()
+            #expect(!heard.contains { $0.label == "Then" || $0.label == "Open card #91" })
             if number == 84 {
                 #expect(heard.contains { $0.label.contains("failed") })
-            } else {
-                #expect(heard.filter { $0.label == "Then" }.count == 1)
-                let links = heard.filter { $0.role == "AXButton" && $0.label.hasPrefix("Open card #") }
-                #expect(links.count == 2)
-                let first = try #require(links.first)
+            } else if number == 88 {
+                #expect(heard.contains { $0.label == "Waits for" })
+                let first = try #require(heard.first { $0.role == "AXButton" && $0.label == "Open card #83" })
                 first.press()
-                #expect(at.open[.projects]?.last == .originalCard(88))
+                #expect(at.open[.projects]?.last == .originalCard(83))
+            }
+        }
+    }
+
+    @Test func untitledWorkDoesNotRepeatTheNumber() {
+        #expect(InlineCardTitle.name("#83", number: 83) == "Card")
+        #expect(InlineCardTitle.name("", number: 83) == "Card")
+        #expect(InlineCardTitle.name("#83", number: 84) == "#83")
+        #expect(InlineCardTitle.name("Work in Chat", number: nil) == "Work in Chat")
+    }
+
+    @Test func workingRowsShowGreenTilesEvenWithReducedMotion() async throws {
+        let demo = try await Demo()
+        for reduced in [true, false] {
+            let at = Whereabouts()
+            at.tap(.projects)
+            at.push(.project("shop"))
+            let stage = try await Stage(
+                PushedScreen(session: demo.session, place: .project("shop"), tab: .projects)
+                    .environment(\.appearsActive, true),
+                of: demo.session, Setting.dark.with { $0.isStill = reduced }, at, at: .project("shop"))
+            let heard = try await stage.heard()
+            let working = heard.filter { $0.role == "AXButton" && $0.label.contains("is working") }
+            #expect(working.count == 2)
+            #expect(stage.movingTiles == (reduced ? 0 : 2))
+            #expect(!stage.tilesTakeClicks)
+            if reduced {
+                let picture = try stage.picture()
+                for row in working {
+                    #expect(picture.has(.good, in: row.frame))
+                }
             }
         }
     }
@@ -49,7 +79,8 @@ import Testing
             for (title, number) in [("Semicolons, not commas", 83), ("Check the file in Excel", 85)] {
                 let row = try #require(heard.first { $0.role == "AXButton" && $0.label.contains(title) })
                 let link = try #require(heard.first { $0.label == "Open card #\(number)" })
-                #expect(abs(row.frame.minX - link.frame.maxX - Space.s) < 1)
+                #expect(row.frame.contains(CGPoint(x: link.frame.midX, y: link.frame.midY)))
+                #expect(link.frame.minX > row.frame.minX + Space.lead + Phone.workGap)
             }
             #expect(!heard.contains { $0.label == "All 1" }, "all of the result is already shown")
             #expect(!heard.contains { $0.label.hasPrefix("In progress ") || $0.label == "About" || $0.label == "Files" })
@@ -69,7 +100,7 @@ import Testing
         let row = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("Check the file in Excel") })
         let number = try #require(heard.first { $0.role == "AXButton" && $0.label == "Open card #85" })
         #expect(number.frame.width >= Space.tap && number.frame.height >= Space.tap)
-        #expect(row.frame.minX - number.frame.maxX >= Space.s)
+        #expect(number.frame.midX > row.frame.midX)
         number.press()
         #expect(at.open[.projects] == [.project("shop"), .originalCard(85)])
         #expect(at.tab == .projects && !at.wantsQuestions)

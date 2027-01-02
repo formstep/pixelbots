@@ -14,7 +14,7 @@ The factory runs by itself under its lead. A person comes to talk to the lead, t
 2. **One kind of row for work:** the bot's face, the work's name, and under it how it stands. Where the page is one bot's, no face.
 3. **Each reply identifies its author.** The bot's face, name and muted time stand together, including for
    the lead. Your own time stands below your words.
-4. **Keep a card's number** in Chat, on both work pages and in project rows and results. Underline the number inline. A click or tap on it opens the card details.
+4. **Keep a card's number** in Chat, on both work pages and in project rows and results. Underline the number immediately after the last word of the title. A click or tap on it opens the card details.
 5. **The marks are the ones Onur chose** (`PixelMark`, [DESIGN.md](../../../apps/ios/DESIGN.md#marks)): the moving tiles for a bot at work, the blue pixel dot
    for "needs you", the broken block for "got stuck". The same ones under a face, in the sidebar, in a row and in the white button over the prompt.
 
@@ -50,7 +50,7 @@ by developer in the same talk, and everybody's results and questions come there.
 The chat is home: whatever a bot names or finishes there opens with one click, and one step back leads to where you were.
 
 - **What's finished comes into the chat** (`mac-chat-result`, `iphone-chat`) as a bubble under the face of the bot that did it: a small picture of how it is now, whole and never cut, the sentence on what
-  a person can do now, the card number and title, and the project. The number opens the original card. The rest opens the work, including the picture. Without a picture it's the sentence alone. It comes once the work is accepted, in the place
+  a person can do now, the project and title followed by the card number. The number opens the original card. The rest opens the work, including the picture and blank space. Without a picture it's the sentence alone. It comes once the work is accepted, in the place
   of the line "You said … is done", so nothing is said twice. Several at once stand one under the other, at most three, then "4 more in shop", which opens the project's Done.
 - **Names in a message are links.** Use `@` and `#` in the text. Faces belong above the bubbles.
   A reference like `#83` keeps its number and shows the full card title. A bot's name after `@` opens its page.
@@ -99,7 +99,7 @@ arrow keys on the Mac, a swipe on the iPhone, with the word "Before" or "After" 
 ## A piece of work
 
 One page for a card, whether it's under way or finished, and the same one from the chat, a project and a bot.
-Under way: its name, what was asked, and Now with the bot's last word and "Stop". Finished: the sentence of its result as its title, before and after, what was tried, what was asked.
+Show the latest update before the request. Active work has Stop. Finished: the sentence of its result as its title, before and after, what was tried, what was asked.
 
 ## What goes from view
 

@@ -411,7 +411,7 @@ screen with one pixel a point. Both apps draw the same ones (`PixelMark`, `State
 | `tiles` | 11 × 7 | Working: five tiles in a room for six, and the free place goes through it in an eight |
 | `dot` | 9 × 9 | A solid, stepped circle in `attention` marks work that needs you, an ask’s notice and the head of a question without a pixelbot |
 | `crack` | 13 × 9 | Failed, refused, not sent, a read that failed |
-| `warning` | 2 × 9 | A warning in an ask or over a card's text, a limit nearly used or reached, a card that can't start |
+| `warning` | 2 × 9 | A warning in an ask, a limit nearly used or reached, a card that can't start |
 
 - **A pixel is a whole point** beside text of the usual sizes, and a mark begins on a whole pixel of the screen, wherever
   the words before it end.
@@ -512,8 +512,9 @@ sideways. The standing sentence wraps whole. Then Now, Done, Next, omitting empt
 
 **Now** has work in progress, what needs you and what got stuck. **Next** has the first
 three things to come, with All when there's more. A row that needs you opens Chat at that
-question. The others open the work. Place the underlined number before the title on its first
-baseline, with a 44-point tap target and an 8-point gap. Align the status with the title.
+question. The others open the work. Follow the final word of the title with one space and its
+underlined number. Wrap them together. Align the status below the start of the title.
+Put green moving tiles before a working status, still when Reduce Motion is on.
 The number opens the original card independently of the rest of the row.
 
 **Done** is a horizontal ScrollView of the three newest accepted results, newest first.
@@ -522,7 +523,7 @@ Done, the scrolling bot rows and the prompt choices fade over the outer 24 point
 where more content lies beyond the screen. A row that fits has no fade.
 Fit After whole within the card at `previewHeight` with
 `r-box` corners; never fill and cut it. After `space-s` put the result sentence in
-Subheadline `text` and its card number and day in Footnote `muted`. Without a picture put the sentence
+Subheadline `text` followed by its underlined number and, below, the day in Footnote `muted`. Without a picture put the sentence
 in the picture's place, once. The picture and sentence open the work. The number opens the original card.
 
 All opens this project's results only, newest first, with Before and After beside each
@@ -553,13 +554,15 @@ that something finished merely because there's no explanation of its failure.
 The same page from every place. A Title 2 name and a Subheadline line with the project
 and bot as underlined links, the small face beside the bot. The underlined number opens the original card. The day is `muted`.
 
-Under way: what was asked, then Now with the bot's face and last words. Stop is a text
+Show the update before the request. Use the same leading inset for both. If the author
+matches the bot in the heading, show the timestamp beside the section title and omit
+the duplicate byline unless the bot is writing. Stop is a text
 button with the square in `bad`, only while there's work to stop. It asks first in
 the system's confirmation dialog.
 
 Finished: the result sentence is the title. Then Before and After, What was tried and
 What was asked. A thing tried has `checkmark` in `good` if it worked, `crack` in
-`bad-soft` and words if not. Keep attribution and the warning about outside content.
+`bad-soft` and words if not. Keep the author visible.
 What was asked uses the original description, or the card's original title when the
 description is empty, never the result sentence. If both are empty, omit the section.
 Without a result don't invent a sentence, a test or a picture.
@@ -578,7 +581,7 @@ Begin with the side tapped. Before and After are pages in that order, with the w
 system's Close button. Pinch and double tap zoom. A pan of a zoomed picture doesn't
 change pages or dismiss it. There is no approval control on this screen.
 
-Keep who made it, the warning for outside content and the reminder that Pixelbots never
+Keep who made it and the reminder that Pixelbots never
 asks anything inside a picture. Don't put text over the image. On closing, restore the
 same source, position and draft. A question underneath stays open and unchanged.
 
@@ -602,8 +605,8 @@ which begins a message to the lead, end the list in `muted`.
 ### A result, on iPhone
 
 A card: `panel`, `r-field`, a `hair` in `field-edge`, `space-l` to the next. Its pictures stand on `raised` with
-`r-bubble`, and open large. Under them what was done in Headline, with card number, bot and day in Subheadline
-`muted`; they open the work. A warning about something from outside comes first, over the pictures too. A
+`r-bubble`, and open large. Under them what was done in Headline, with an inline number and the bot and day below in Subheadline
+`muted`; they open the work. A
 project's Done tiles have the same ground.
 
 ### Talk, on a file in the Mac app
@@ -633,9 +636,9 @@ working mark, and is settled for this lifetime. Opening it or sending again dism
 Offscreen, background, question, enlarged-picture and sheet time doesn't count, including
 sheets over any child page in the Mac window. A tap pushes the actual displayed reply row
 in Chat (`run_id/reply`), opening its containing fold if necessary; Back returns to the page.
-An answer from a run with `taint_sources` puts `warns` in `bad` before the face and begins
-its one line with “From outside:”, before the name and answer. VoiceOver reads that warning
-first too. The remaining answer truncates at the end, never onto a second line.
+Keep the receipt on one line and truncate at the end. The name and answer are the same
+for VoiceOver. Across both apps omit routine outside-content notices and keep all warnings
+required for decisions.
 
 ### Usage & limits
 
@@ -726,7 +729,6 @@ anchored at the bottom.
 | A reply being written | `.caret`, `.live` | It stands where it began, and stays there when it's finished. A block caret after the last character, in code too, never on a line alone. Under it the bot's status at the leading edge and Stop at the trailing edge, one such line for each run. A run with no words yet has its line at the chat's end, and there it begins with the bot's face and name. Under one that can go on stands "Let this run go on from your Mac.", Footnote, muted, `space-xs` below; on a run's page it stands before the facts. The Mac that runs Pixelbots has **Go on** beside Stop instead |
 | An ask where it arose | `.ask-notice` | A `panel` row, `r-box`, at least `control` high: `dot` in `attention`, the ask's head, `caret-right`. It opens the ask's sheet |
 | Pictures | `.pictures`, `.picture` | 132 by 96, `r-picture`, at most four. Yours at the trailing edge over your bubble, a bot's under its words |
-| A picture's note | `.picture-note` | Footnote, muted: "from outside" |
 | A picture not kept | `.picture.gone` | `image` and "no longer kept" on `raised` |
 | To the newest | `.to-newest` | A round glass button, in the Mac app over a solid `raised` circle, with a 16-point `arrow-down` in `text`. Center its 36-point `Fixed.disc` inside a 44-point square tap target, `space-m` over the prompt, only when you've scrolled up. Prose and table cells never show through its symbol |
 
@@ -756,7 +758,7 @@ anchored at the bottom.
 ### What was asked
 
 The card's text belongs to the work, not to a separate conversation. Show it whole,
-with the person or bot who wrote it and any warning about outside content. The rules
+with the person or bot who wrote it. The rules
 below distinguish their words even without color. Without a description, the original title stands under What was asked only when a loaded result sentence replaced it at the top. Its author is not known from the description's author: VoiceOver says “What the card asks for”, without crediting it to anyone.
 
 - **Yours stands bare,** in Body with 24 a line. Its Markdown is as on the canvas: code on `panel` in its
@@ -765,12 +767,6 @@ below distinguish their words even without color. Without a description, the ori
 - **A bot's** (`.theirs`) is Reading, and over it, `space-m` above the first line, stands who wrote it
   (`.written`): its face, `space-s`, "Written by " in `muted` and its name in its hue, all Subheadline, regular.
   A message's name is semibold and has a time; this has neither.
-- **After content from outside** a warning stands `space-xs` under that line, when a bot wrote the text:
-  `warning` in `bad`, then "A run that read content from outside wrote on this card" in `text`,
-  Subheadline. Its mark is centered under the face, so both lines' words start on one edge. Never folded or cut.
-  Over a text of yours or of Pixelbots’ it would accuse the wrong one: what such a run wrote was the title then. So it
-  stands under the title, `space-xs` below, as "A run that read content from outside wrote its title". On a card
-  without a text it stands there too, with the words for the card.
 - **When it isn't known who wrote it** a bot may have, so it's drawn as a bot's: `circle-dashed` in `muted`,
   "Written by someone", Reading. Never as yours.
 - **Pixelbots’** has "Written by Pixelbots" without a mark, and the text in Body.
@@ -780,9 +776,9 @@ below distinguish their words even without color. Without a description, the ori
   once the table is scrolled, but it's in `muted` and has the head right over it. The card's line is there once
   anything is under it (a day, a message, one that isn't sent, an ask's notice, a run's line), and not before.
 - **Without a text** there's no gap, no "Written by" and no line.
-- **A long one** is laid out in pieces with no seam: who wrote it and the warning are over the first alone,
+- **A long one** is laid out in pieces with no seam: who wrote it appears above the first piece only,
   "Show all 14,210 characters" is under the last, and the line after that. The page it opens has the same
-  line and warning over the whole text, and yours has no bubble there either.
+  author line over the whole text, and yours has no bubble there either.
 - **The page opens** at its newest line, or at the top of this text while no run has started.
 - **Previous message** still ends at this text when it's yours: it's the first thing you wrote there.
 
@@ -802,11 +798,11 @@ when an individual choice is inactive. Show no reply for a pending or failed sen
 On the local Mac, preview an exact request like “Use Sonnet for @tester.” as a model
 setting above the Chat prompt. Keep other messages, file context and paired chats intact.
 
-An accepted result sits under its bot’s name. Its ground is `panel`, corners `r-bubble`, outline `hair` in `field-edge`. Width `Fixed.resultBubble` (300) on both devices. Hover blends the fill halfway toward `raised`. Pressing uses `raised`. Neither changes the outline, picture or text. Fit After whole in `Fixed.resultPreview` (288 × 198), inset `Fixed.resultInset` (6), corners `r-picture`. The heading starts with an underlined number, then the project and full title, as in “#97 shop · Gift cards”. Let it wrap. The sentence is Headline `text`, wrapping whole, followed by the filled “See details” action. Use the same action styling as “Change decision”. Inset the text group `space-l` horizontally and `space-m` vertically with `space-m` between items. Without After omit only the picture. Use the same sender spacing for consecutive results. The number opens the original card. The rest opens the work. VoiceOver reads bot, project, card number, title, sentence and “See details”. Replace the acceptance line. Show at most three together, then “4 more in shop” opening that project’s Done.
+An accepted result sits under its bot’s name. Its ground is `panel`, corners `r-bubble`, outline `hair` in `field-edge`. Width `Fixed.resultBubble` (300) on both devices. Hover blends the fill halfway toward `raised`. Pressing uses `raised`. Neither changes the outline, picture or text. Fit After whole in `Fixed.resultPreview` (288 × 198), inset `Fixed.resultInset` (6), corners `r-picture`. The muted heading shows the project, full title and underlined number, as in “shop · Gift cards #97”. Let it wrap. The sentence is Headline `text`, wrapping whole, followed by the filled “See details” action. Use the same action styling as “Change decision”. Inset the text group `space-l` horizontally and `space-m` vertically with `space-m` between items. Without After omit only the picture. Use the same sender spacing for consecutive results. The number opens the original card. The rest opens the work. VoiceOver reads bot, project, card number, title, sentence and “See details”. Replace the acceptance line. Show at most three together, then “4 more in shop” opening that project’s Done.
 
-The preview's height is a maximum, not a reserved letterbox: its visible bottom to the result heading is `space-m` (12), with `Fixed.resultInset` only above and at its sides. Project result lists include the card number and date under each title. The heading names the project. Use “Today” for the same day on both apps; a standalone date begins with a capital. On the phone, start the list `space-2xl` below the head. Leave `space-m` above the picture pair in addition to the text group's `space-s`, and put each Before/After label `space-xs` from its top-aligned picture (Onur, #332).
+The preview's height is a maximum, not a reserved letterbox: its visible bottom to the result heading is `space-m` (12), with `Fixed.resultInset` only above and at its sides. Project result lists end each title with its underlined card number. The date follows on its own line. Use “Today” for the same day on both apps; a standalone date begins with a capital. On the phone, start the list `space-2xl` below the head. Leave `space-m` above the picture pair in addition to the text group's `space-s`, and put each Before/After label `space-xs` from its top-aligned picture (Onur, #332).
 
-Existing project, work, file and @bot names in messages are semibold and underlined, including your own. Keep a card’s number and full title. Use `#83 · Title` and `@bot` as text links. Keep faces outside bubbles. Link only destinations this app can open. Push in the current stack; Back restores position, focus and draft. On Mac mark the work’s project in the sidebar.
+Existing project, work, file and @bot names in messages are semibold and underlined, including your own. Keep a card’s number and full title. Use `Title #83` and `@bot` as text links. Keep faces outside bubbles. Link only destinations this app can open. Push in the current stack; Back restores position, focus and draft. On Mac mark the work’s project in the sidebar.
 
 The prompt is a vertical TextField on the system's glass with a `hair` edge in
 `field-edge`. At rest one line is `promptHeight` high. “Message lead · @ a bot” is Body
@@ -1010,7 +1006,7 @@ never change. The phone's Projects and Bots receipt capsules have the same fully
 ends as Talk.
 
 **One work row.** A face, its work's name in `body`, and how it stands in `footnote`. On one bot's page no face
-is repeated. Parts are small and muted (`footnote`), not bold. In projects, put the underlined number before the title and align the status with the title.
+is repeated. Parts are small and muted (`footnote`), not bold. In projects, put the underlined number after the title and align the status with the title.
 Omit runs, steps, facts and boxed board cards. Needs you uses `PixelMark.dot` and got stuck uses `PixelMark.crack`. Questions are Now rows that open Chat.
 A line, one screen pixel, is drawn only between rows that have controls.
 
@@ -1021,11 +1017,11 @@ end of the Done, Next and Files line. Next shows `Desk.few` (three) before unfol
 project's comparisons, two `Desk.resultPicture` images (332 each), `space-l` apart. At the existing 200-result
 factory window it says All without a number; below that All n (operator, #327; pagination is #334).
 Underline the inline card numbers in project rows and results on both devices. Each opens the original card.
-Put the file's source number just before its name, sharing one hover and selection background with the file.
+Put the file's source number just after its name, sharing one hover and selection background with the file.
 Offer each version's source card beside its version choice.
 
-**Work and pictures.** A work page's second line links to the original card, project and bot, with that project's sidebar row
-marked. Under way: what was asked, then Now with the bot's last words and Stop. Finished: result sentence,
+**Work and pictures.** A work page links its title’s suffix to the original card and lists its project and bot underneath, with that project's sidebar row
+marked. Show Now with the bot's last words and Stop before the original request. Finished: result sentence,
 pictures, What was tried, What was asked. A comparison picture opens the shared large viewer, Before or After
 above it; arrows change it, Escape or a click beside it closes it without leaving the page or question.
 A click on a project's Done thumbnail opens the work instead.
@@ -1228,7 +1224,9 @@ selection or picture use a fade rather than movement.
   underlined, a refusal has `crack` and words.
 - **Tap areas:** at least 44 by 44, with at least 8 between two. Where a mark is smaller (the
   prompt's discs, a picture's remove button) the area around it is still 44. The prompt's two
-  buttons have the text between them.
+  buttons have the text between them. Inline card references in a title use the
+  underlined text itself for touch and a 44-point VoiceOver frame. The rest of a tile,
+  including the date, padding and empty space, opens its result.
 - **Reduce Motion, Reduce Transparency:** fades for moves; the system swaps its glass and its
   blur at a scroll's edge for a solid ground, and the Mac app's fades are solid.
 - **One hand:** what you tap most (the prompt, send, the tabs, an answer) is in the lower half
@@ -1241,7 +1239,7 @@ screen drops its mark and scrolls, with its buttons after the words and no longe
 command breaks inside a word when a word is longer than the line; nothing is cut but your own
 draft while the prompt rests.
 
-A card's text begins, on its first piece only, with who wrote it, as one element: "What the card asks for, written by you", "What the card asks for, written by lead. A run that read content from outside wrote on this card", "What the card asks for, written by someone". Then its paragraphs are read as they're written. That element is a heading of level 1, so the rotor goes from the card to its text. A heading in a text, a table's head too, is level 2, whatever it says. The line under the text is hidden.
+A card's text begins, on its first piece only, with who wrote it, as one element: "What the card asks for, written by you", "What the card asks for, written by lead", "What the card asks for, written by someone". Then its paragraphs are read as they're written. That element is a heading of level 1, so the rotor goes from the card to its text. A heading in a text, a table's head too, is level 2, whatever it says. The line under the text is hidden.
 
 After Previous message finds and lays out its target, VoiceOver focuses that message's start, announces You and its time (on a card's text of yours: what the card asks for, written by you), and reads onward from its actual contents. No repeated top-of-chat reading and no focus stolen for every streamed delta. Looking, no earlier message, bounded-search result and failure are announced once when they change. Task markers are read as their completed/not-completed state, not as an interactive checkbox. Table headers stay associated with cells, and a horizontally scrollable table remains readable in logical row order. A link reads its complete destination and says that opening asks first.
 

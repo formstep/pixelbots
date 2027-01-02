@@ -84,7 +84,7 @@ A phone has **no Files part**, not even an unavailable state, and no About row. 
 aren't a standing sentence: until the Mac supplies one, the project's head doesn't invent progress.
 
 A card now opens one work page within the current tab, not a card conversation. Under its name
-are the project and bot as links; its text keeps the existing author and outside-content warnings.
+are links to the project and pixelbot. The request keeps its author.
 Now shows the bot's last words and Stop, only while work can be stopped and after confirmation.
 With the Mac away Stop is off. Every page has a prompt that says what the page shows (§5.4).
 The source stack is retained. A bot link opens the same timeline with that bot selected, within the
@@ -468,7 +468,7 @@ a session-only acknowledgment yields too. Today's forged emits no durable Done a
 an in-memory row occupies that time. Only a complete “You said #83 is done” notice can yield, never a
 card mentioned in another answer. Older results wait for the corresponding history page. Consecutive results
 of one project show at most three, then “4 more in shop” opening its results. The shared bubble shows
-the whole After picture when present, a heading with the linked card number, project and full title,
+the whole After picture when present, a heading with the project, full title and linked card number,
 then the sentence. The number opens the original card. “See details” and the rest of the bubble open the work page. A result without After omits only the picture.
 
 Existing project names, card numbers with the complete title and @bot names (hyphens included)
@@ -513,8 +513,6 @@ posted and when the run ends: that's when the fold can have changed. A phone isn
 - **Not connected:** a message written now shows "Not sent yet" under its bubble
   ([§10.2](#102-what-you-send)).
 - **A picture that's gone** (`gone`): a box of its shape that says "no longer kept".
-- **A picture from a run that had read content from outside** (`trust` `external`): "from
-  outside" under the row.
 
 ### 5.4 The message field
 
@@ -571,10 +569,8 @@ Several bots begin with “Waiting for answers from **designer** and **developer
 only those still awaited, then show the newest answer. Interrupted or suspended work uses
 Chat's standing (“**designer** can go on”, “**designer** waits for Claude”, or the standing
 sent by the Mac), with its mark; it is not still working and does not hold the receipt forever.
-An answer whose run has `taint_sources` starts with the warning mark and “From outside:”,
-before the bot's name and words, visibly and for VoiceOver. It stays on the same one line.
-Until the Mac's list of runs is as new as the answer, what its run had read isn't known: the line
-then says “**designer** answered”, without its words. Unknown content never supplies a guessed answer.
+VoiceOver reads the same name and answer as the receipt. If the Mac has yet to report
+what the run had read, the line says “**designer** answered” without showing the words.
 
 On another page the receipt stands above its empty prompt, a slightly narrower solid `panel` tab
 with rounded top corners and the prompt's hairline edge, joined without a gap. It goes while
@@ -614,7 +610,7 @@ sheet (Save Image, Copy). Under the picture: who sent it, when, and "1 of 2".
 | Part | Data |
 |---|---|
 | The picture | `image.get { id, size: "whole" }`; the small one shows, stretched, until it's there |
-| One line about a picture that isn't yours | `trust`: for `bot`, "A bot made this picture. Pixelbots never asks you anything inside one."; for `external`, "designer made this picture after reading content from outside. Pixelbots never asks you anything inside one." |
+| One line about a picture that isn't yours | For `bot` and `external`, identify the author when known and keep the reminder “Pixelbots never asks you to do anything in a picture.” |
 
 That line is why this screen has no button but close and share: a picture can show anything, a
 drawn "Allow" button too, and nothing on this screen answers anything.
@@ -659,7 +655,7 @@ part. A missing standing sentence is omitted, not inferred from instructions.
 `board.show` supplies the work. Now keeps every card needing the person even if its column
 acts as Done or Next, and conservatively keeps unknown columns. Next has the first three
 ready/backlog cards not waiting for the person; **All N** opens the complete existing list.
-In Now and Next, including the full list, put the underlined number just before the title.
+In Now and Next, including the full list, put the underlined number immediately after the last word of the title.
 The number opens the original card. The title and state open the work or its pending question.
 The state uses PixelMark:
 moving tiles, empty field for needs you, broken block for got stuck. Cards cannot be moved here.
@@ -669,10 +665,10 @@ The row has 16-point side margins and 12 points between cards. One card fills th
 With several, each takes 85% of the available width up to 320 points, leaving the next card in view.
 Keep the whole picture, sentence, underlined card number and day together. Here, in scrolling bot rows and in prompt choices,
 fade only the edges with more content beyond them. Tapping the number opens the original card.
-The picture and sentence open the result. **All N** uses the reply's true total (§2), and appears when
+The entire remaining tile, including the picture, date and blank space, opens the result. **All N** uses the reply's true total (§2), and appears when
 more than three exist. No factory-wide results page exists.
-Compact Done previews omit the outside-content warning, including in VoiceOver. The full
-results list and work details keep the warning before the result's words and pictures.
+Chat, Done, results and work pages omit routine outside-content notices, including in VoiceOver.
+Keep provenance data, restrictions and every warning required to answer a question.
 
 A missing project says so and cannot write. Failed reads retain known content and a retry;
 being away retains the reach line. The prompt writes about the project (§5.4).
@@ -684,18 +680,17 @@ on the phone alone and changes nothing on the Mac. **New project** begins a mess
 ### 5.8 A card
 
 One work page opens within its source tab, with Back to the source. `card.show` supplies the
-name, project and bot links, original request, author and outside-content warnings. Unknown
-authorship remains unknown; a title written after outside content keeps its separate warning.
+name, project and bot links, original request and author. Unknown authorship remains unknown.
 The request is never a second conversation. Beyond 12,000 characters it ends with **Show all N
 characters**, opening the whole attributed request in this tab. No card number replaces its name.
 
-The underlined number beside the project opens the original card from any work page.
-Show the card's number, title, column, assignee, project, priority, related cards and full attributed
-request when available. Keep its warnings and the draft for that card. Back returns to the previous
-page. The number identifying the open card is a heading. Other card numbers in its request link
+The underlined number at the end of the title opens the original card from any work page.
+Show the card's number, title, column, assignee, project, priority, blocking cards and full attributed
+request when available. Keep the draft for that card. Back returns to the previous
+page. The open card’s own number ends its heading. Omit the list of cards that follow it. Other card numbers in its request link
 only when known (§5.4).
 
-For work without a result, show its state above the title. Put the latest update
+For work without a result, show its state in the metadata below the title. Put the latest update
 before the original request and use **Latest update** for finished work. Under way, **Now** has the bot's last words from the existing card history, its failure reason
 when known, and **Stop** after confirmation, disabled while the Mac is away. An accepted result changes the head to its result
 sentence, with project, card number, day and bot, whole Before and After pictures and **What was tried** before
@@ -711,7 +706,7 @@ other run machinery aren't shown.
 ### 5.9 Results, Activity and Used
 
 Results belong to a project (§5.7). Its list pages `result.list` by that project and cursor,
-newest first, with the card number and date under the sentence (“Today” for the same day, a capital for a
+newest first, with an inline number after the sentence and the date underneath (“Today” for the same day, a capital for a
 standalone date) and whole Before/After pictures from `result.picture`. Show more reads the next
 page without replacing those already read. A tap on a picture enlarges it; the result opens its
 work page. Failed or unavailable reads say so, never “empty”; unaccepted work isn't shown as Done.
@@ -822,7 +817,6 @@ and under it the bot, its state and when.
 | `in`, a row that opens that chat | `run.channel`: "the factory's chat" or "csv-export" |
 | `routine`, `card`, each only if there is one | `run.routine`, `run.card` |
 | `tokens` | `run.tokens_in`, `run.tokens_out`: "18k in, 2k out" |
-| "It has read content from outside: a web page, an email." | `run.tainted`, `run.taint_sources` |
 | `error`, for a run that failed | `run.error` |
 | **Steps,** newest first: a verb and what it acted on, and "failed" after one that did. A call of the model isn't one | `steps[]`: `n`, `kind`, `tool`, `summary`, `status` |
 

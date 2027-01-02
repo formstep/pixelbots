@@ -22,44 +22,35 @@ struct DeskWorkPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if result?.tainted == true { DeskOutside().padding(.bottom, Space.l) }
-            if !card.isDone, let state = card.state {
-                Text(verbatim: state.word)
-                    .type(.subheadline).foregroundStyle(Paint.muted)
-                    .padding(.bottom, Space.s)
-            }
-            DeskPageHead(title: result?.words ?? card.title) {
+            DeskPageHead(title: result?.words ?? card.title, card: card.number) {
                 DeskWorkMetadata(session: session, store: store, card: card, result: result)
             }
-            if let warning = detail.titleWarning { WarningLine(words: warning) }
-            if card.isDone {
-                if let result {
-                    if result.has(.after) {
-                        DeskResultPictures(
-                            store: store, result: result,
-                            pictureWidth: (Desk.workPage - 2 * Space.margin - Space.l) / 2)
-                    }
-                    if !result.tried.isEmpty {
-                        DeskWorkLabel(name: "What was tried")
-                        ForEach(result.tried.indices, id: \.self) { index in
-                            let tried = result.tried[index]
-                            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                                (tried.worked ? Symbol.done : .failed).drawn(beside: .body, measures)
-                                    .foregroundStyle(tried.worked ? Paint.good : .failed)
-                                    .accessibilityLabel(Text(tried.worked ? "worked" : "didn't work"))
-                                Text(verbatim: inALine(tried.words)).type(.body).foregroundStyle(Paint.text)
-                            }
-                            .padding(.bottom, Space.s)
-                            .accessibilityElement(children: .combine)
+            if let result {
+                if result.has(.after) {
+                    DeskResultPictures(
+                        store: store, result: result,
+                        pictureWidth: (Desk.workPage - 2 * Space.margin - Space.l) / 2)
+                }
+                if !result.tried.isEmpty {
+                    DeskWorkLabel(name: "What was tried", isFirst: !result.has(.after))
+                    ForEach(result.tried.indices, id: \.self) { index in
+                        let tried = result.tried[index]
+                        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                            (tried.worked ? Symbol.done : .failed).drawn(beside: .body, measures)
+                                .foregroundStyle(tried.worked ? Paint.good : .failed)
+                                .accessibilityLabel(Text(tried.worked ? "worked" : "didn't work"))
+                            Text(verbatim: inALine(tried.words)).type(.body).foregroundStyle(Paint.text)
                         }
+                        .padding(.bottom, Space.s)
+                        .accessibilityElement(children: .combine)
                     }
                 }
-                if detail.request(showingResult: result != nil) != nil {
+                if detail.request(showingResult: true) != nil {
                     DeskWorkLabel(name: "What was asked")
                     asked
                 }
             } else {
-                now
+                if !card.isDone || !store.chat(.card(card.number)).messages.isEmpty { now }
                 if detail.request(showingResult: false) != nil {
                     DeskWorkLabel(name: "What was asked")
                     asked
@@ -86,7 +77,7 @@ struct DeskWorkPage: View {
         let bot = live?.bot ?? last?.author
         let words = live?.text ?? last?.text
         let active = store.runs(in: .card(card.number)).filter(\.isActive)
-        DeskWorkLabel(name: !active.isEmpty || card.waitsForYou ? "Now" : "Latest update")
+        DeskWorkLabel(name: !active.isEmpty || card.waitsForYou ? "Now" : "Latest update", isFirst: true)
         if let words, !words.isEmpty {
             HStack(alignment: .top, spacing: Space.m) {
                 FaceView(look: bot.flatMap { store.looks[$0] }, pixel: Pixel.row, works: !active.isEmpty)

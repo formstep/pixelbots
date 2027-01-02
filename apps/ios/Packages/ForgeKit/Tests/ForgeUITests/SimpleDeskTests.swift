@@ -113,8 +113,8 @@ import Testing
         let heard = try await stage.heard()
         let file = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("export-sample.csv") })
         let number = try #require(heard.first { $0.role == "AXButton" && $0.label == "Open card #83" })
-        #expect(!file.frame.intersects(number.frame))
-        #expect(number.frame.maxX <= file.frame.minX)
+        #expect(file.frame.contains(CGPoint(x: number.frame.midX, y: number.frame.midY)))
+        #expect(number.frame.minX > file.frame.minX)
         #expect(number.frame.midY < file.frame.midY)
         #expect(number.frame.height < file.frame.height)
         let unlinked = try #require(heard.first { $0.label.contains("brand-words.md") })
@@ -125,7 +125,7 @@ import Testing
         #expect(selected.contains { $0.label == "Card 83" })
         try #require(selected.first { $0.label == "Open card #80" }).press()
         try await stage.settle()
-        #expect(try await stage.heard().contains { $0.label == "Card #80" })
+        #expect(try await stage.heard().contains { $0.label.hasPrefix("Refund a part of an order #80,") })
     }
 
     @Test func resultsOmitUnacceptedWork() async throws {

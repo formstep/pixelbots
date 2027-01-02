@@ -16,23 +16,18 @@ struct DeskProjectDone: View {
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.xl, alignment: .top), count: Desk.few), spacing: Space.xl) {
             ForEach(results.prefix(Desk.few), id: \.card) { result in
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    Button { whereabouts.push(.card(result.card)) } label: {
-                        VStack(alignment: .leading, spacing: Space.xs) {
-                            if result.tainted {
-                                Text("from outside").type(.footnote).foregroundStyle(Paint.muted)
-                            }
-                            if result.has(.after) { DeskResultThumbnail(store: store, result: result) }
-                            Text(verbatim: flowing(result.words)).type(.body).foregroundStyle(Paint.text)
-                                .multilineTextAlignment(.leading)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(.rect)
+                Button { whereabouts.push(.card(result.card)) } label: {
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        if result.has(.after) { DeskResultThumbnail(store: store, result: result) }
+                        InlineCardTitle(title: flowing(result.words), number: result.card)
+                            .type(.body).foregroundStyle(Paint.text)
+                        ResultCaption(result: result, moment: moment).type(.footnote)
                     }
-                    .buttonStyle(.plain).hovered(taller: 0)
-                    .accessibilityLabel(Text(verbatim: "\(result.tainted ? "from outside, " : "")\(flowing(result.words))"))
-                    ResultCaption(result: result, moment: moment).type(.footnote)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .contentShape(.rect)
                 }
+                .buttonStyle(.plain).hovered(taller: 0)
+                .opensInlineCard()
             }
         }
     }

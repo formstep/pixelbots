@@ -85,9 +85,6 @@ struct PhonePictureViewer: View {
                 if let bot = result.bot {
                     Text(verbatim: "Shown by \(bot)").type(.subheadline)
                 }
-                if result.tainted {
-                    Text("The bot had read content from outside.").type(.subheadline)
-                }
                 Text("Pixelbots never asks you to do anything in a picture.").type(.footnote)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

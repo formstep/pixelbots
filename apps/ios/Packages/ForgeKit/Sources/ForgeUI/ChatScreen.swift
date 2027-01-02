@@ -314,8 +314,7 @@ struct ChatScreen: View {
 
     private func cardHead(_ detail: CardDetail, _ seen: Seen) -> some View {
         CardHead(
-            card: detail.card, then: seen.next(after: detail.card), looks: seen.looks,
-            warning: detail.titleWarning)
+            card: detail.card, then: seen.next(after: detail.card), looks: seen.looks)
     }
 
     // MARK: Its lines

@@ -10,24 +10,27 @@ struct PhoneProjectHead: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: Space.s) {
-                Text(verbatim: inALine(project.name)).type(.title2).foregroundStyle(Paint.text)
+                title
                     .fixedSize(horizontal: true, vertical: false)
                 Spacer(minLength: Space.s)
                 faces
             }
             VStack(alignment: .leading, spacing: Space.s) {
-                Text(verbatim: inALine(project.name)).type(.title2).foregroundStyle(Paint.text)
+                title
                 PhoneStrip { faces }
             }
         }
-        .accessibilityAddTraits(.isHeader)
         // project.list has no standing sentence yet. Instructions aren't
         // progress; do not present them as one or invent a summary here.
     }
 
+    private var title: some View {
+        Text(verbatim: inALine(project.name)).type(.title2).foregroundStyle(Paint.text)
+            .accessibilityAddTraits(.isHeader)
+    }
+
     private var faces: some View {
-        // Each is 44 to tap already, which keeps them apart.
-        HStack(spacing: 0) {
+        HStack(spacing: Space.s) {
             ForEach(project.bots, id: \.self) { bot in
                 Opening(place: .bot(bot), spoken: inALine(bot)) {
                     FaceView(look: seen.looks[bot], pixel: Phone.projectFace / CGFloat(Pixels.width), isSquare: false)
