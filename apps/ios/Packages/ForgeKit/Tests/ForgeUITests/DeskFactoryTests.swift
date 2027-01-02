@@ -1,5 +1,4 @@
 #if os(macOS)
-import AppKit
 import ForgeDemo
 import SwiftUI
 import Testing
@@ -102,26 +101,6 @@ import Testing
         #expect(heard.contains { $0.label == "Write to tester" })
         #expect(heard.contains { $0.label == "tester" && $0.role == "AXStaticText" })
         #expect(!heard.contains { $0.role == "AXMenuButton" && $0.frame.minX >= Desk.sidebar.ideal })
-    }
-}
-
-extension Stage {
-    func openMenu(_ button: Heard) async throws -> NSMenu {
-        let tracking = Tracking()
-        let center = NotificationCenter.default
-        center.addObserver(tracking, selector: #selector(Tracking.opened), name: NSMenu.didBeginTrackingNotification, object: nil)
-        defer { center.removeObserver(tracking) }
-        button.press()
-        try await settle()
-        return try #require(tracking.menu)
-    }
-
-    @MainActor private final class Tracking: NSObject {
-        var menu: NSMenu?
-        @objc func opened(_ note: Notification) {
-            menu = note.object as? NSMenu
-            menu?.cancelTracking()
-        }
     }
 }
 #endif

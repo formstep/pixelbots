@@ -459,7 +459,13 @@ final class Stage {
                 role: role, label: label, value: value, level: level, isSelected: isSelected,
                 isOn: element.isAccessibilityEnabled(), frame: turned,
                 increment: { _ = element.accessibilityPerformIncrement() }
-            ) { _ = element.accessibilityPerformPress() }
+            ) {
+                guard role != "AXMenuButton", role != "AXPopUpButton" else {
+                    Issue.record("Opening a native menu can capture keyboard input. Use NSHostingMenu offscreen.")
+                    return
+                }
+                _ = element.accessibilityPerformPress()
+            }
         ] + below
     }
 }

@@ -14,15 +14,21 @@ import Testing
     }
 
     @Test func eachBotOpensItsOwnMemoryAndPermissions() async throws {
+        let center = NotificationCenter.default
+        let observer = center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { _ in
+            Issue.record("The offscreen test started tracking a native menu.")
+        }
+        defer { center.removeObserver(observer) }
+
         let demo = try await Demo(link: RequestTrailLink())
         let bots = demo.store.team.map(\.id)
         #expect(bots.count == 6)
         for bot in bots {
             for name in ["Memory", "About & permissions"] {
-                // Cancelling native menu tracking in an offscreen window can prevent
-                // the next menu from opening there. Give each selection its own window.
+                let navigation = Whereabouts()
                 let session = Session(link: RequestTrailLink(), clock: .demo())
-                let stage = try await Stage(DeskView(session: session, opening: "chat"), of: session, window(1180))
+                let desk = DeskView(session: session, opening: "chat", whereabouts: navigation)
+                let stage = try await Stage(desk, of: session, window(1180))
                 try await until { session.shown?.bots.value != nil }
                 let store = try #require(session.shown)
                 store.chat(.lead).draft = "Keep this draft"
@@ -35,7 +41,11 @@ import Testing
                 let more = try #require(page.first { $0.role == "AXMenuButton" && $0.frame.minX >= Desk.sidebar.ideal })
                 let title = try #require(page.first { $0.role == "AXStaticText" && $0.label == bot })
                 if bot == "tester", name == "Memory" { try stage.picture().keep("mac-bot-menu") }
-                let menu = try await stage.openMenu(more)
+                #expect(more.isOn)
+                // A native popup tracks the user's keyboard even when its parent is offscreen.
+                // Build the same menu items and dispatch the action without presenting it.
+                let menu = NSHostingMenu(rootView: DeskBotMenu.actions(for: bot, in: navigation))
+                menu.update()
                 let items = menu.items.filter { !$0.isSeparatorItem }
                 #expect(items.map(\.title) == ["Memory", "About & permissions"])
                 #expect(items.allSatisfy { $0.image != nil })

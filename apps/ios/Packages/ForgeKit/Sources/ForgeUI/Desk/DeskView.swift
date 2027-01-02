@@ -11,7 +11,7 @@ public struct DeskView: View {
     let session: Session
     private let first: DeskPlace
 
-    @State private var whereabouts = Whereabouts()
+    @State private var whereabouts: Whereabouts
     @State private var chosen: DeskPlace?
     @State private var enlarged: Enlarged?
     @State private var pictureAnswers: AnswerInteraction?
@@ -27,6 +27,11 @@ public struct DeskView: View {
 
     /// `opening` is what's shown first, as `DeskPlace` reads it.
     public init(session: Session, opening: String? = nil) {
+        self.init(session: session, opening: opening, whereabouts: Whereabouts())
+    }
+
+    init(session: Session, opening: String?, whereabouts: Whereabouts) {
+        _whereabouts = State(initialValue: whereabouts)
         self.session = session
         ask = opening.flatMap { $0.hasPrefix("waiting:") ? Int($0.dropFirst(8)) : nil }
         first = opening.flatMap(DeskPlace.init) ?? .chat
