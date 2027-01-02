@@ -103,10 +103,16 @@ import Testing
             of: demo.session, desk ? window : .dark, at)
         let heard = try await stage.heard()
         let card = try #require(heard.first { $0.role == "AXButton" && $0.label == "Open card #80" })
+        let outcome = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("See details") })
+        if !desk {
+            // The tap target uses the left inset instead of widening the gap after the number.
+            #expect(abs(card.frame.minX - outcome.frame.minX) < 1)
+            #expect(card.frame.width >= Space.tap && card.frame.height >= Space.tap)
+        }
         card.press()
         #expect(at.open[.chats] == [.originalCard(80)])
         at.open[.chats] = []
-        try #require(heard.first { $0.role == "AXButton" && $0.label.contains("See details") }).press()
+        outcome.press()
         #expect(at.open[.chats] == [.card(80)])
     }
 

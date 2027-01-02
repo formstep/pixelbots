@@ -321,6 +321,8 @@ struct CardNumberLink: View {
     let number: Int
     var caption: String? = nil
     var alignment: Alignment = .center
+    /// Space from the surrounding margin that counts toward the tap target.
+    var leadingInset: CGFloat = 0
 
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.isDesk) private var isDesk
@@ -333,6 +335,7 @@ struct CardNumberLink: View {
             Text("\(link)\(suffix)")
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: caption == nil, vertical: true)
+                .padding(.leading, leadingInset)
                 .frame(minWidth: minimum, minHeight: minimum, alignment: alignment)
                 .contentShape(.rect)
         }

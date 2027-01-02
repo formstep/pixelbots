@@ -32,8 +32,9 @@ struct ChatResultBubble: View {
             }
             VStack(alignment: .leading, spacing: Space.m) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                    CardNumberLink(number: result.card, alignment: .leading)
+                    CardNumberLink(number: result.card, alignment: .trailing, leadingInset: Space.l)
                         .anchorPreference(key: NumberBounds.self, value: .bounds) { $0 }
+                        .padding(.leading, -Space.l)
                     Text(verbatim: "\(inALine(result.project)) · \(inALine(result.title))")
                         .foregroundStyle(Paint.muted)
                         .fixedSize(horizontal: false, vertical: true)
