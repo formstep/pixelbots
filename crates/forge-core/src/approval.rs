@@ -370,6 +370,9 @@ pub struct ProposalAsk {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SkillChangeAsk {
+    /// Create a previously absent factory skill. Older asks are edits.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub create: bool,
     pub bot: String,
     pub skill: String,
     /// Why, in the bot's words, at most [`MAX_WHY`] characters.
@@ -392,6 +395,7 @@ impl SkillChangeAsk {
             bot: bot.into(),
             skill: skill.into(),
             reason: start(reason, MAX_WHY),
+            create: false,
             tainted,
             template: None,
         }

@@ -1,0 +1,5 @@
+[template]
+name = "improvement"
+author = "Pixelbots"
+version = "1.0.0"
+description = "Optional retrospectives and a weekly skill audit for a factory with a process coach."

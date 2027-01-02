@@ -30,6 +30,7 @@ pub enum Tool {
     ReadSkill,
     ReadKnowledge,
     ProposeSkillChange,
+    ProposeNewSkill,
     ProposeBrief,
     ProposeGlossaryTerm,
     ProposeAdr,
@@ -103,7 +104,7 @@ enum Effect {
 }
 
 impl Tool {
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 40] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::SearchFiles,
@@ -120,6 +121,7 @@ impl Tool {
         Self::ReadSkill,
         Self::ReadKnowledge,
         Self::ProposeSkillChange,
+        Self::ProposeNewSkill,
         Self::ProposeBrief,
         Self::ProposeGlossaryTerm,
         Self::ProposeAdr,
@@ -169,6 +171,7 @@ impl Tool {
             Self::EditCard => ("edit_card", Board(BoardAction::EditCard), Changes),
             Self::ReadSkill => ("read_skill", Skills, Reads),
             Self::ReadKnowledge => ("read_knowledge", Knowledge, Reads),
+            Self::ProposeNewSkill => ("propose_new_skill", Own, Changes),
             Self::ProposeSkillChange => ("propose_skill_change", Skills, Changes),
             // Offered by its rule; the proposal is itself the ask.
             Self::ProposeBrief => ("propose_brief", Board(BoardAction::ProposeBrief), Changes),
@@ -248,6 +251,7 @@ impl Tool {
             Self::ReadSkill => skills::spec(),
             Self::ReadKnowledge => knowledge::reading::spec(),
             Self::ProposeSkillChange => skills::propose_spec(),
+            Self::ProposeNewSkill => skills::creation::spec(),
             Self::ProposeBrief => return on_the_board(BoardAction::ProposeBrief),
             Self::ProposeGlossaryTerm => return on_the_board(BoardAction::ProposeGlossaryTerm),
             Self::ProposeAdr => return on_the_board(BoardAction::ProposeAdr),

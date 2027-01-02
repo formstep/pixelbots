@@ -120,6 +120,7 @@ fn prose_paths_and_tool_arguments_never_invent_references() {
 fn shared_file_proposals_name_their_authors_and_exact_factory_files() {
     let asks = [
         Ask::SkillChange(SkillChangeAsk {
+            create: false,
             bot: "author".into(),
             skill: "coding".into(),
             reason: "worker".into(),

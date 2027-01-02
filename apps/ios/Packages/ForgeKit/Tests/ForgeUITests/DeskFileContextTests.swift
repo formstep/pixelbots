@@ -30,6 +30,43 @@ struct DeskFileContextTests {
         }
     }
 
+    @Test func chatLinksTrackLoadedFilesAndStayOnThisMac() async throws {
+        let demo = try await Demo()
+        let catalog = MessageCatalog()
+        func links(_ local: Bool) -> MessageNames {
+            demo.store.messageNames(includingFiles: local, catalog: catalog)
+        }
+        let file = MessageDestination.file(project: "shop", name: "refunds-explained.md")
+        let brief = MessageDestination.document(project: "shop", id: 7)
+        #expect(links(true).destination(for: file.url) == nil)
+        demo.store.show([.files(project: "shop"), .documents])
+        await demo.session.settled()
+        #expect(links(true).destination(for: file.url) == file)
+        #expect(links(true).destination(for: brief.url) == brief)
+        #expect(links(false).destination(for: file.url) == nil)
+        #expect(links(false).destination(for: brief.url) == nil)
+        #expect(links(true).destination(for: brief.url) == brief)
+    }
+
+    @Test func aDuplicateFileNameLosesItsLinkUntilItIsUniqueAgain() async throws {
+        let demo = try await Demo()
+        demo.store.show([.files(project: "shop"), .documents])
+        await demo.session.settled()
+        let file = try #require(demo.store.shelf[files: "shop"].value?.first)
+        var document = try #require(demo.store.shelf.documents.value?.first { $0.project == "shop" })
+        let catalog = MessageCatalog()
+        var input = MessageCatalog.Input(projects: ["shop"], cards: [], bots: [], files: ["shop": [file]])
+        let target = MessageDestination.file(project: "shop", name: file.name)
+        #expect(catalog.names(for: input).destination(for: target.url) == target)
+        document.path = file.name
+        input.documents = [document]
+        let ambiguous = catalog.names(for: input)
+        #expect(ambiguous.destination(for: target.url) == nil)
+        #expect(ambiguous.destination(for: MessageDestination.document(project: "shop", id: document.id).url) == nil)
+        input.documents = []
+        #expect(catalog.names(for: input).destination(for: target.url) == target)
+    }
+
     @Test func onlyTheNumberGoesAlong() async throws {
         let store = try await Demo().store
         let file = FileContext(number: 7, name: "export.md", version: 3)

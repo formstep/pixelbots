@@ -4,6 +4,7 @@ name = "Lead"
 description = "Talks with you, plans the work and hands it to the other bots"
 
 [context]
+skills = ["factory-auditor", "automation-advisor"]
 knowledge = ["glossary", "adr", "briefs"]
 
 [permissions]

@@ -33,9 +33,17 @@ pub(super) async fn describe(
     let Ok(proposal) = stored(host, id).await else {
         return;
     };
+    let create = asked.create;
+    let name = forge_core::Slug::new(&asked.skill);
     let (root, rel, secrets) = (host.path.clone(), asked.file(), secrets.clone());
     // File work and a diff of up to two 64 KB texts: off the async threads.
     let described = tokio::task::spawn_blocking(move || {
+        if create {
+            let free = name.is_ok_and(|id| {
+                crate::tools::skills::creation::publication(&root, &id, &proposal.content).is_ok()
+            });
+            return (!free, Change::between("", &proposal.content, &secrets));
+        }
         let now = inside::read(&root, &rel, MAX_SKILL).ok();
         let stale = now.as_deref().map(sha256).as_deref() != Some(proposal.base_sha256.as_str());
         let old = now.as_deref().unwrap_or_default();

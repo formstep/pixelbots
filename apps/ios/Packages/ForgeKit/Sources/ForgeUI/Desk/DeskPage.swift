@@ -10,19 +10,23 @@ struct DeskPageHead<Under: View>: View {
     var look: Look?
     var works = false
     var hasFace = false
+    var menu: DeskBotMenu?
     @ViewBuilder let under: Under
 
     var body: some View {
-        HStack(spacing: Space.xl) {
+        HStack(alignment: .top, spacing: Space.xl) {
             if hasFace {
                 FaceView(look: look, pixel: Pixel.page, works: works, isAwake: true)
             }
             VStack(alignment: .leading, spacing: Space.xs) {
-                Text(verbatim: held(title))
-                    .type(.title1)
-                    .foregroundStyle(Paint.text)
-                    .textSelection(.enabled)
-                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: Space.m) {
+                    Text(verbatim: held(title))
+                        .type(.title1)
+                        .foregroundStyle(Paint.text)
+                        .textSelection(.enabled)
+                        .accessibilityAddTraits(.isHeader)
+                    menu
+                }
                 under
             }
         }

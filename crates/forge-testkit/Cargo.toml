@@ -6,18 +6,46 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Keep the fake phone runnable by default. Tests that only need files,
+# messages or examples need no async runtime, WebSockets or TLS.
+default = ["servers"]
+servers = [
+    "dep:base64",
+    "dep:forge-phone",
+    "dep:futures-util",
+    "dep:jiff",
+    "dep:serde",
+    "dep:thiserror",
+    "dep:tokio",
+    "dep:tokio-tungstenite",
+    "dep:uuid",
+]
+
+[[bin]]
+name = "forge-fake-phone"
+required-features = ["servers"]
+
+[[test]]
+name = "fake_phone"
+required-features = ["servers"]
+
+[[test]]
+name = "relay_cases"
+required-features = ["servers"]
+
 [dependencies]
-base64.workspace = true
-forge-phone = { workspace = true, features = ["link"] }
-futures-util = { workspace = true, features = ["sink"] }
-jiff.workspace = true
-serde.workspace = true
+base64 = { workspace = true, optional = true }
+forge-phone = { workspace = true, features = ["link"], optional = true }
+futures-util = { workspace = true, features = ["sink"], optional = true }
+jiff = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
 serde_json.workspace = true
 tempfile.workspace = true
-thiserror.workspace = true
-tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
-tokio-tungstenite = { workspace = true, features = ["handshake"] }
-uuid = { workspace = true, features = ["v4"] }
+thiserror = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"], optional = true }
+tokio-tungstenite = { workspace = true, features = ["handshake"], optional = true }
+uuid = { workspace = true, features = ["v4"], optional = true }
 
 [dev-dependencies]
 sha2.workspace = true

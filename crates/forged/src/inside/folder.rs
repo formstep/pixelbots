@@ -125,6 +125,25 @@ impl Folder {
         self.new_file(name, bytes).map(drop)
     }
 
+    /// Publish a new folder in one exclusive rename. A previous staging
+    /// folder or a racing destination belongs to somebody else.
+    pub fn create_skill(
+        &self,
+        id: &forge_core::Slug,
+        text: &str,
+        ids: &dyn forge_core::IdGen,
+    ) -> io::Result<()> {
+        let stage = beside(&ids.new_uuid().to_string());
+        mkdirat(&self.0, stage.as_str(), Mode::from_bits_truncate(0o755))?;
+        let folder = self.make(&stage)?;
+        let file = folder.new_file("SKILL.md", text.as_bytes())?;
+        file.sync_all()?;
+        // A failed parent sync can report an error after publication.
+        // Never unlink through the stage descriptor after attempting the move.
+        // An interrupted stage is hidden and the next attempt gets a fresh id.
+        self.rename_folder(&stage, id.as_str())
+    }
+
     /// Put the folder `name` in it, holding `files`, each a path in it and
     /// its text: made beside its place and moved there whole, so a load
     /// sees all of it or none. One of that name that holds anything stays,
@@ -274,6 +293,26 @@ fn beside(name: &str) -> String {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn publishing_a_skill_never_claims_an_existing_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = opened(root.path(), "");
+        let id = forge_core::Slug::new("review").unwrap();
+        std::fs::create_dir(root.path().join("review")).unwrap();
+        assert!(
+            folder
+                .create_skill(&id, "new", &forge_core::UuidV7)
+                .is_err()
+        );
+        assert!(!root.path().join("review/SKILL.md").exists());
+        std::fs::remove_dir(root.path().join("review")).unwrap();
+        std::fs::create_dir(root.path().join(beside("review"))).unwrap();
+        folder
+            .create_skill(&id, "new", &forge_core::UuidV7)
+            .unwrap();
+        assert!(root.path().join(beside("review")).is_dir());
+    }
 
     fn opened(root: &Path, rel: &str) -> Folder {
         Folder::open(root, rel).expect("a folder in it")

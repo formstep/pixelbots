@@ -90,6 +90,12 @@
     "verb": "read"
   },
   {
+    "on": "new skill docs/A.md: a b",
+    "summary": "propose_new_skill docs/A.md: a b ",
+    "tool": "propose_new_skill",
+    "verb": "propose"
+  },
+  {
     "on": "change to skill docs/A.md: a b",
     "summary": "propose_skill_change docs/A.md: a b ",
     "tool": "propose_skill_change",

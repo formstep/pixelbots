@@ -201,7 +201,6 @@ enum Desk {
     static let page: CGFloat = 720
     /// Two pictures beside each other need more.
     static let results: CGFloat = page
-    static let resultText: CGFloat = 320
     static let resultPicture: CGFloat = 332
     static let workPage: CGFloat = 800
     /// How wide a picture that isn't there yet is for its height.
@@ -272,16 +271,14 @@ enum Desk {
     /// A time at a timeline's side.
     static let clock: CGFloat = 38
     static let moves = Animation.smooth(duration: 0.2)
-    /// With no more bots than that, each stands in the sidebar with its name.
-    static let named = 4
     static let sidebar: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (200, 240, 320)
     static let leastWindow = CGSize(width: 760, height: 480)
     /// A line down a page, and the gap between rows that light up.
     static let divide: CGFloat = 2
     /// How much of the shade there is from the sidebar's top to its foot,
     /// and how much of the canvas is under it.
-    static let shades: [Double] = [0.17, 0.05]
-    static let held: Double = 0.7
+    static let shades: [Double] = [0.13, 0.05]
+    static let held: Double = 0.32
     /// What stands before a sidebar's row, and how round it is.
     static let tile: CGFloat = 22
     static let tileCorner: CGFloat = 6

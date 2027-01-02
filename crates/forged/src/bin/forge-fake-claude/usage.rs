@@ -110,10 +110,13 @@ fn asked(script: &Path) -> Result<(), String> {
         "dir": std::env::current_dir().unwrap_or_default(),
         "env": names,
     });
+    // Tests read the file while this process runs. Append a complete line
+    // instead of writing each part of the JSON as it is formatted.
+    let line = format!("{who}\n");
     let mut to = std::fs::File::options();
     let to = to.create(true).append(true);
     to.open(beside(script.as_os_str(), "asked"))
-        .and_then(|mut file| writeln!(file, "{who}"))
+        .and_then(|mut file| file.write_all(line.as_bytes()))
         .map_err(|e| format!("who asked: {e}"))
 }
 

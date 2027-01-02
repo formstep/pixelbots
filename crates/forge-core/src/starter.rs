@@ -82,6 +82,23 @@ pub const FILES: &[(&str, &str)] = &[
     ),
 ];
 
+/// The same opt-in routines exercised by the development factory. Installing
+/// them as a template keeps both switches off on each Mac.
+pub const IMPROVEMENT: &[(&str, &str)] = &[
+    (
+        "template.toml",
+        include_str!("../../../forge/templates/improvement/template.toml"),
+    ),
+    (
+        "routines/card-retro.toml",
+        include_str!("../../../forge/templates/improvement/routines/card-retro.toml"),
+    ),
+    (
+        "routines/weekly-audit.toml",
+        include_str!("../../../forge/templates/improvement/routines/weekly-audit.toml"),
+    ),
+];
+
 /// The starter's bots, the lead first.
 pub const BOTS: &[&str] = &[
     "lead",
@@ -94,6 +111,23 @@ pub const BOTS: &[&str] = &[
     "process-coach",
     "architect",
 ];
+
+/// Only explicit factory initialization assigns these. A proposed pixelbot
+/// inherits its reference role's permissions alone (ADR 51).
+pub fn skills(role: &str) -> &'static [&'static str] {
+    match role {
+        "lead" => &["factory-auditor", "automation-advisor"],
+        "process-coach" => &[
+            "retrospective",
+            "skill-creator",
+            "factory-auditor",
+            "automation-advisor",
+        ],
+        "tester" | "code-reviewer" => &["skill-evaluator"],
+        "glossary-keeper" => &["knowledge-maintainer"],
+        _ => &[],
+    }
+}
 
 /// The starter's file at `path`.
 fn file(path: &str) -> Option<&'static str> {

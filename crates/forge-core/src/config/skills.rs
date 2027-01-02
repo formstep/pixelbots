@@ -11,6 +11,42 @@ use crate::ids::Slug;
 use crate::redact::Redactor;
 use crate::text::hides;
 
+/// These texts ship with Pixelbots. A named factory skill takes precedence
+/// on assignment. Knowledge can also read the shipped original explicitly.
+pub const CORE_SKILLS: &[(&str, &str)] = &[
+    ("browser", crate::browser::SKILL),
+    (
+        "skill-creator",
+        include_str!("../../skills/skill-creator/SKILL.md"),
+    ),
+    (
+        "skill-evaluator",
+        include_str!("../../skills/skill-evaluator/SKILL.md"),
+    ),
+    (
+        "factory-auditor",
+        include_str!("../../skills/factory-auditor/SKILL.md"),
+    ),
+    (
+        "knowledge-maintainer",
+        include_str!("../../skills/knowledge-maintainer/SKILL.md"),
+    ),
+    (
+        "retrospective",
+        include_str!("../../skills/retrospective/SKILL.md"),
+    ),
+    (
+        "automation-advisor",
+        include_str!("../../skills/automation-advisor/SKILL.md"),
+    ),
+];
+
+pub fn builtin_skill(id: &str) -> Option<&'static str> {
+    CORE_SKILLS
+        .iter()
+        .find_map(|&(name, text)| (name == id).then_some(text))
+}
+
 /// The largest `SKILL.md` Forge reads, in bytes.
 pub const MAX_SKILL: u64 = 64 * 1024;
 

@@ -1,0 +1,14 @@
+[
+  {
+    "case": "Create notes from merged changes",
+    "should_read": true,
+    "baseline":  { "read": false, "tokens": 420, "checks": { "only_shipped_features": false, "no_secrets": true } },
+    "candidate": { "read": true,  "tokens": 490, "checks": { "only_shipped_features": true,  "no_secrets": true } }
+  },
+  {
+    "case": "Write an internal handoff",
+    "should_read": false,
+    "baseline":  { "read": false, "tokens": 310, "checks": { "retains_internal_context": true } },
+    "candidate": { "read": false, "tokens": 310, "checks": { "retains_internal_context": true } }
+  }
+]

@@ -31,6 +31,25 @@ struct DemoDesk {
         var before: ResultCursor?
     }
 
+    /// A new read of the demo factory reflects the switches you changed.
+    static func schedule(_ data: Data, _ method: DeskMethod, _ asked: Asked, now: Int) throws -> Data {
+        guard var list = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw LinkError.unreadable
+        }
+        switch method {
+        case .routinesPause: list["paused_at_ms"] = now
+        case .routinesResume: list["paused_at_ms"] = nil
+        case .routineOn, .routineOff:
+            guard let name = asked.name, var rows = list["routines"] as? [[String: Any]],
+                  let i = rows.firstIndex(where: { $0["name"] as? String == name })
+            else { throw LinkError.unreadable }
+            rows[i]["switch"] = method == .routineOn ? "on" : "off"
+            list["routines"] = rows
+        default: throw LinkError.unreadable
+        }
+        return try JSONSerialization.data(withJSONObject: list)
+    }
+
     /// What waits for you besides what the mockups have.
     var asks: [Any] { file["asks"] as? [Any] ?? [] }
 

@@ -757,6 +757,7 @@ impl Agent {
         );
         self.blocking(move || match call {
             SkillCall::Read(args) => tools::skills::read(&root, &skills, &args, &secrets),
+            SkillCall::Create(args) => tools::skills::creation::propose(&root, args, by, &secrets),
             SkillCall::Propose(args) => tools::skills::propose(&root, &skills, &args, by, &secrets),
         })
         .await

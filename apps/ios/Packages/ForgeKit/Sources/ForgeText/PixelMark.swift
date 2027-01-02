@@ -7,8 +7,8 @@ public enum PixelMark: Hashable, Sendable, CaseIterable {
     case tiles
     /// It failed: a block broken in two.
     case crack
-    /// It waits for you: an empty field with its cursor, where you go on.
-    case field
+    /// A pixel dot calls for your attention in either app.
+    case dot
     /// It warns.
     case warning
 
@@ -36,10 +36,10 @@ public enum PixelMark: Hashable, Sendable, CaseIterable {
                 ".#####..####.", "#####..######", "#####..######", "######..#####", "#######..####",
                 "######..#####", "#####..######", "#####..######", ".###..######.",
             ])
-        case .field:
+        case .dot:
             Self.boxes([
-                ".###########.", "#...........#", "#..##.......#", "#..##.......#", "#..##.......#",
-                "#..##.......#", "#..##.......#", "#...........#", ".###########.",
+                "...###...", ".#######.", ".#######.", "#########", "#########",
+                "#########", ".#######.", ".#######.", "...###...",
             ])
         case .warning: Self.boxes(["##", "##", "##", "##", "##", "##", "..", "##", "##"])
         }

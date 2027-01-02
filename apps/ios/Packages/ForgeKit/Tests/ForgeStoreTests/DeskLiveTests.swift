@@ -11,7 +11,7 @@ private let socket = ProcessInfo.processInfo.environment["FORGE_DESK_SOCKET"]
 
 /// Everything only the Mac app asks for and does, with a real forged over
 /// its socket. `apps/mac/scripts/live.sh` makes one up and runs these; it has
-/// a project `shop`, a card and the routine `look`.
+/// a project `shop`, a card, the starter routines and `look`.
 @MainActor
 @Suite(.serialized, .enabled(if: socket != nil, "apps/mac/scripts/live.sh runs it"))
 struct DeskLiveTests {
@@ -41,7 +41,11 @@ struct DeskLiveTests {
         #expect(store.bots.value?.contains { $0.id == "backend-developer" } == true)
         #expect(store[board: "shop"].value?.cards.map(\.number) == [1])
         #expect(store[card: 1].value?.card.title == "Export button")
-        #expect(store.routines.value?.routines.map(\.name) == ["look"])
+        let routines = try #require(store.routines.value?.routines)
+        #expect(routines.map(\.name) == ["card-retro", "look", "weekly-audit"])
+        for name in ["card-retro", "weekly-audit"] {
+            #expect(routines.first(where: { $0.name == name })?.switch == .known(.off))
+        }
         #expect(store[fires: "look"].value == [])
         #expect(store.shelf[files: "shop"].value?.isEmpty == true)
         #expect(store.shelf[memories: "backend-developer"].value?.gone.isEmpty == true)
@@ -223,7 +227,7 @@ struct DeskLiveTests {
         await store.settled()
         #expect(store.shelf.settings.value?.goOnAfterLimit == false)
         #expect(store.shelf.atOnce.value?.runs == 2)
-        #expect(store.routines.value?.routines.first?.switch == .known(.off))
+        #expect(store.routines.value?.routines.first(where: { $0.name == "look" })?.switch == .known(.off))
         #expect(store.routines.value?.pausedAtMs != nil)
         #expect(await store.set(routinesPaused: false) == nil)
         #expect(await store.set("look", isOn: true) == nil)

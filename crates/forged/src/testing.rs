@@ -46,6 +46,7 @@ pub async fn forged_with_factory() -> (tempfile::TempDir, Arc<Daemon>, Arc<Facto
     let (home, daemon) = forged().await;
     let factory = home.path().join(FACTORY);
     forge_testkit::write_factory(&factory);
+    forge_store::seed_empty_store(&daemon.factory_dir(FACTORY)).expect("empty store");
     let host = daemon
         .register(FACTORY, &factory)
         .await

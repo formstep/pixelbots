@@ -60,4 +60,20 @@ import Testing
         let feed = ChatResults(results: [result(83)], done: [83], messages: [], notBefore: 100)
         #expect(feed.groups.isEmpty)
     }
+
+    @Test func resultsRespectStreamPositionsEvenWhenTimestampsGoBackwards() {
+        let messages = [
+            MessageInfo(seq: 1, id: "a", author: "you", authorKind: .known(.you), text: "Hello", tsMs: 10),
+            MessageInfo(seq: 2, id: "b", author: "you", authorKind: .known(.you), text: "Hello", tsMs: 20),
+            MessageInfo(seq: 3, id: "c", author: "lead", authorKind: .known(.bot), text: "Hello", tsMs: 50)
+        ]
+        let words = ChatWords(messages, writing: [("draft", "run")],
+                              spots: ["draft": Spot(after: 1, place: 1), "c": Spot(after: 1, place: 2)])
+        let feed = ChatResults(
+            results: [result(1, done: 10), result(2, done: 30), result(3, done: 50)],
+            done: [1, 2, 3], messages: messages)
+        let lines = chatLines(words.showing(feed), runs: [], waiting: [], foldsRuns: false,
+                              at: Moment(Date(timeIntervalSince1970: 0), calendar: .current))
+        #expect(lines.dropFirst().map(\.id) == ["a", "draft", "result 1", "result 2", "c", "b", "result 3"])
+    }
 }

@@ -41,7 +41,7 @@ private func drawn(_ lead: Lead) -> String {
         #expect(TabMarks(store) == TabMarks(waiting: 3))
         #expect(
             store.busyProjects.map { drawn(seen.second(of: $0)) } == [
-                "field needs you · 8 cards left", "field needs you · 2 cards left", "2 cards left",
+                "dot needs you · 8 cards left", "dot needs you · 2 cards left", "2 cards left",
             ])
         #expect(["shop", "checkout", "mobile till"].map(store.hasNews) == [true, false, false])
         #expect(
@@ -66,9 +66,9 @@ private func drawn(_ lead: Lead) -> String {
                 "Talks with you, plans the work and hands it to the other bots",
                 "#84 Retry a failed payment · crack failed",
                 "#86 Pair on the same network · tiles working",
-                "#85 Check the file in Excel · field needs you",
-                "#80 Refund a part of an order · field finished",
-                "#40 Apple Pay on the web · field needs you",
+                "#85 Check the file in Excel · dot needs you",
+                "#80 Refund a part of an order · dot finished",
+                "#40 Apple Pay on the web · dot needs you",
             ])
         #expect(
             drawn(seen.second(ofChat: "all"))?.hasPrefix(
@@ -99,7 +99,7 @@ private func drawn(_ lead: Lead) -> String {
             cards.prefix(11).map { drawn(demo.seen().second(of: $0)) } == [
                 "backend-developer · waits for #83", "mobile · waits for #86", "backend-developer · waits for #83",
                 "backend-developer · tiles working", "backend-developer · crack failed",
-                "tester · field needs you", "mobile · tiles working", "code-reviewer · field finished",
+                "tester · dot needs you", "mobile · tiles working", "code-reviewer · dot finished",
                 "designer", "designer", "no bot yet",
             ])
         let project = try #require(demo.store.project("shop"))
@@ -178,8 +178,8 @@ private func drawn(_ lead: Lead) -> String {
                 "crack bad-soft | backend-developer failed: the payment sandbox answered 503 | #84 Retry a failed payment · 09:58",
                 "crack bad-soft | heal-incident is off after failing",
                 "Now",
-                "rose | #85 Check the file in Excel | tester · field needs you · 13 min",
-                "violet | #40 Apple Pay on the web | designer · field needs you · 6 min",
+                "rose | #85 Check the file in Excel | tester · dot needs you · 13 min",
+                "violet | #40 Apple Pay on the web | designer · dot needs you · 6 min",
                 "lime | #83 Semicolons, not commas | backend-developer · tiles working · 5 min",
                 "teal | #86 Pair on the same network | mobile · tiles working · 2 min",
                 "Next",
@@ -191,7 +191,7 @@ private func drawn(_ lead: Lead) -> String {
                 "sky | The board has 4 cards in progress and nothing blocked. | lead · board-summary · yesterday 17:45",
                 "lime | Paginated GET /orders, with 3 tests. | backend-developer · yesterday 15:20",
             ])
-        #expect(lines(true)[4] == "rose | #85 Check the file in Excel | tester · field needs you")
+        #expect(lines(true)[4] == "rose | #85 Check the file in Excel | tester · dot needs you")
         #expect(demo.store.overview(at: demo.seen().moment).lookingFor == 2)
     }
 
@@ -212,7 +212,7 @@ private func drawn(_ lead: Lead) -> String {
         #expect(demo.store.waiting == 1)
         let writer = try #require(demo.store.bots.value?.first)
         #expect(
-            drawn(demo.seen().second(of: writer)) == "@writer · field needs you",
+            drawn(demo.seen().second(of: writer)) == "@writer · dot needs you",
             "it asks in a chat of its own")
         #expect(demo.store.leader == .nobody, "it has no lead")
         #expect(demo.seen().second(ofChat: "notes-app") == nil, "nothing was said yet")
@@ -243,7 +243,7 @@ private func drawn(_ lead: Lead) -> String {
             ])
             let demo = try await Demo(link: link)
             let said = drawn(demo.seen().second(ofChat: "shop"))
-            #expect(said == (isIts ? "field needs you" : "You: Go on."), "\(channel)")
+            #expect(said == (isIts ? "dot needs you" : "You: Go on."), "\(channel)")
         }
     }
 
@@ -252,9 +252,9 @@ private func drawn(_ lead: Lead) -> String {
         var project = try #require(demo.store.projects.value?.last)
         let says = { drawn(demo.seen().second(of: project)) }
         (project.waits, project.open) = (true, 1)
-        #expect(says() == "field needs you · 1 card left")
+        #expect(says() == "dot needs you · 1 card left")
         project.open = 0
-        #expect(says() == "field needs you", "and not what it's about")
+        #expect(says() == "dot needs you", "and not what it's about")
         project.waits = false
         #expect(says() == "Customers pay in as few steps as they can")
         project.about = " \n"
@@ -319,7 +319,7 @@ private func drawn(_ lead: Lead) -> String {
         #expect(drawn(demo.seen().second(of: bot)) == "Talks with you, plans the work and hands it to the other bots")
         for (standing, said) in [
             (Word<Stands>.known(.queued), "circle-filled queued"),
-            (.known(.working), "tiles working"), (.known(.asksYou), "field needs you"),
+            (.known(.working), "tiles working"), (.known(.asksYou), "dot needs you"),
             (.known(.interrupted), "stop-filled interrupted"), (.other("dreaming"), "dreaming"),
         ] {
             bot.standing = standing
@@ -358,8 +358,8 @@ private func drawn(_ lead: Lead) -> String {
             ("coming_in", "circle-filled comes in"), ("working", "tiles working"),
             ("failed", "crack failed"), ("on_no_branch", "warning can't start"),
             ("not_starting", "crack Claude Code doesn't start"),
-            ("can_go_on", "field can go on"), ("didnt_come_in", "field didn't come in"),
-            ("finished", "field finished"), ("asks_you", "field needs you"),
+            ("can_go_on", "dot can go on"), ("didnt_come_in", "dot didn't come in"),
+            ("finished", "dot finished"), ("asks_you", "dot needs you"),
         ].enumerated().map { (number: $0.offset + 1, standing: $0.element.0, said: $0.element.1) }
         #expect(Set(all.map(\.standing)) == Set(Stands.allCases.map(\.rawValue)))
         let link = StagedLink(answers: [.approvalList: "[]", .runList: "[]"])
@@ -380,7 +380,7 @@ private func drawn(_ lead: Lead) -> String {
     /// word.
     @Test func onlyAStatesMarkHasItsColor() {
         let paints = { (tone: Standing.Tone) in [Paint(markOf: tone), Paint(wordOf: tone)] }
-        #expect(paints(.accent) == [.accentFill, .text])
+        #expect(paints(.accent) == [.attention, .text])
         #expect(paints(.good) == [.good, .muted])
         #expect(paints(.muted) == [.muted, .muted])
         #expect(paints(.bad) == [.bad, .text])
@@ -394,7 +394,7 @@ private func drawn(_ lead: Lead) -> String {
         #expect(Paint(markOf: failed) == .badSoft && Paint.failed == .badSoft)
         #expect(Paint(wordOf: failed.tone) == .text, "the word is what's read")
         #expect(Paint(markOf: Standing(.stopped, "stopped", .bad)) == .bad)
-        #expect(Paint(markOf: Standing(.asks, "needs you", .accent)) == .accentFill)
+        #expect(Paint(markOf: Standing(.asks, "needs you", .accent)) == .attention)
     }
 
     /// What forged says of it stands there, whatever its run or an ask would
@@ -405,7 +405,7 @@ private func drawn(_ lead: Lead) -> String {
             number: 83, column: .known(.inProgress), title: "x", priority: .known(.normal),
             assignee: .bot("backend-developer"), updatedAtMs: 0, standing: .known(.finished),
             run: CardRun(number: 1, bot: "backend-developer", status: .known(.running)))
-        #expect(drawn(demo.seen().second(of: card)) == "backend-developer · field finished")
+        #expect(drawn(demo.seen().second(of: card)) == "backend-developer · dot finished")
         card.standing = nil
         #expect(drawn(demo.seen().second(of: card)) == "backend-developer")
     }

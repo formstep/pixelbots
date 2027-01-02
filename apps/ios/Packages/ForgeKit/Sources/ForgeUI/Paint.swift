@@ -11,7 +11,7 @@ enum Paint: String, CaseIterable, ShapeStyle {
     case onAccent = "on-accent"
     /// Over the Mac app's sidebar.
     case shade
-    case good, bad
+    case attention, good, bad
     case badSoft = "bad-soft"
     case botSky = "bot-sky"
     case botViolet = "bot-violet"
@@ -47,6 +47,7 @@ enum Paint: String, CaseIterable, ShapeStyle {
         case .accentFill: (0xFFFFFF, 0x1F2126)
         case .onAccent: (0x000000, 0xFFFFFF)
         case .shade: (0x8C8C8C, 0xA6A6A6)
+        case .attention: (0x58ABFF, 0x0064CC)
         case .good: (0x86C79A, 0x1B6E3F)
         case .bad: (0xE39187, 0xAD3527)
         case .badSoft: (0xC79A94, 0x854F49)
@@ -130,7 +131,7 @@ enum Paint: String, CaseIterable, ShapeStyle {
     init(markOf tone: Standing.Tone) {
         self =
             switch tone {
-            case .accent: .accentFill
+            case .accent: .attention
             case .good: .good
             case .muted: .muted
             case .bad: .bad

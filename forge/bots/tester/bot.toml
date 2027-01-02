@@ -4,7 +4,7 @@ name = "tester"
 description = "Tries out finished work and adds tests so that it keeps working"
 
 [context]
-skills = ["forge-rust-style"]
+skills = ["skill-evaluator", "forge-rust-style"]
 knowledge = ["glossary"]
 
 [permissions]

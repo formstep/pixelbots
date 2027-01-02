@@ -229,10 +229,13 @@ fn read_skills(
         let dir = format!("{top}skills/{skill}");
         let file_rel = format!("{dir}/SKILL.md");
         let file = root.join(&file_rel);
-        let builtin = crate::browser::builtin_skill(skill.as_str());
+        let builtin = crate::config::builtin_skill(skill.as_str());
         if let (false, Some(text)) = (root.join(&dir).exists(), builtin) {
             match read_skill(skill, text) {
-                Ok(read) => skills.push(read),
+                Ok(read) => skills.push(Skill {
+                    template: template.cloned(),
+                    ..read
+                }),
                 Err(e) => issues.push(rel, format!("Forge's own `{skill}` skill {e}")),
             }
             continue;

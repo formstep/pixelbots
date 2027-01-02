@@ -87,6 +87,7 @@ public final class FactoryStore: Identifiable {
     public private(set) var asks = Loaded<[ApprovalInfo]>()
     public private(set) var boards = Loaded<[BoardSummary]>()
     public private(set) var routines = Loaded<RoutineList>()
+    public internal(set) var routineChangeProblem: String?
     public private(set) var usage = Loaded<UsageSummary>()
     /// By project.
     private var shownBoards: [String: Loaded<BoardInfo>] = [:] {

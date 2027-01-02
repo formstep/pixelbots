@@ -4,6 +4,7 @@ name = "glossary-keeper"
 description = "Keeps words and decisions clear, so everyone means the same thing"
 
 [context]
+skills = ["knowledge-maintainer"]
 knowledge = ["glossary", "adr"]
 
 [permissions]

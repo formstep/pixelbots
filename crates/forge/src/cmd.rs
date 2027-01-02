@@ -20,6 +20,7 @@ pub mod project_files;
 pub mod projects;
 pub mod routines;
 pub mod runs;
+pub mod skills;
 pub mod templates;
 pub mod workflows;
 

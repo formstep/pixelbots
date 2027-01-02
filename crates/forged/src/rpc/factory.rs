@@ -109,7 +109,15 @@ async fn forget_earlier(daemon: &Daemon, new: &New) -> anyhow::Result<()> {
     local
         .forget_grants(&ids)
         .context("can't drop what you allowed an earlier factory's bots")?;
-    let forget = move |tx: &mut Tx<'_>| ids.iter().try_for_each(|id| gone::earlier_bots(tx, id));
+    let coach = new.bots.contains(&"process-coach");
+    let forget = move |tx: &mut Tx<'_>| {
+        if coach {
+            for name in ["card-retro", "weekly-audit"] {
+                forge_store::routines::switch(tx, name, forge_core::routine::Switch::Off)?;
+            }
+        }
+        ids.iter().try_for_each(|id| gone::earlier_bots(tx, id))
+    };
     let store = Store::open(&left.join("forge.db"))?;
     store
         .write(daemon.now_ms(), forget)

@@ -97,6 +97,9 @@ impl Call {
             Tool::MoveCardToProject => Self::Board(BoardCall::ToProject(args(name, arguments)?)),
             Tool::ReadSkill => Self::Own(OwnCall::Skill(SkillCall::Read(args(name, arguments)?))),
             Tool::ReadKnowledge => Self::Own(OwnCall::ReadKnowledge(args(name, arguments)?)),
+            Tool::ProposeNewSkill => {
+                Self::Own(OwnCall::Skill(SkillCall::Create(args(name, arguments)?)))
+            }
             Tool::ProposeSkillChange => {
                 Self::Own(OwnCall::Skill(SkillCall::Propose(args(name, arguments)?)))
             }
@@ -173,6 +176,7 @@ impl Call {
             Self::CardElsewhere(_) => Tool::CreateCardInProject,
             Self::Own(OwnCall::Skill(SkillCall::Read(_))) => Tool::ReadSkill,
             Self::Own(OwnCall::ReadKnowledge(_)) => Tool::ReadKnowledge,
+            Self::Own(OwnCall::Skill(SkillCall::Create(_))) => Tool::ProposeNewSkill,
             Self::Own(OwnCall::Skill(SkillCall::Propose(_))) => Tool::ProposeSkillChange,
             Self::Knowledge(knowledge::Args::Brief(_)) => Tool::ProposeBrief,
             Self::Knowledge(knowledge::Args::Term(_)) => Tool::ProposeGlossaryTerm,

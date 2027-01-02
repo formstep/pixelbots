@@ -13,7 +13,7 @@ struct DeskWorkWords {
         if case .bot(let id) = card.assignee { bot = id } else { bot = nil }
         let who = bot.map(inALine) ?? "No bot yet"
         if card.waitsForYou {
-            (under, mark) = ("needs you", .field)
+            (under, mark) = ("needs you", .dot)
         } else if isNext {
             (under, mark) = (who, nil)
         } else if card.state == .working {

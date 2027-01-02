@@ -66,7 +66,13 @@ has evidence. Do not infer new authority from a historical proposal or an accept
   Do not merge permission lines into rules nobody wrote.
 - [ ] Decide whether briefs may be changed after creation and whether the starter lead gets a brief
   proposal rule. Acceptance of a brief still writes only the exact proposed new file.
-- [ ] Finish the starter's retro routine, initially off, and the finished-workflow trigger.
+- [ ] Finish the workflow-finished trigger. Initialization with the starter process coach now
+  includes off-by-default card and weekly routines. Confirm live selection and usefulness
+  separately with an approved budget. Fake runs verify plumbing only.
+- [ ] Extend reviewed skill proposals beyond a single entry point to supporting resources,
+  assignments and retirement. Preserve separate visibility of every file and permission.
+  Evaluation currently scores supplied observations. Decide how to capture paired runs
+  automatically within an approved budget and check external pins in scheduled audits.
 - [ ] Define a retro's numbered proposal, how an accepted change opens the supported control, and what
   inviting the bots concerned asks. Do not assume obsolete skill/bot forms exist.
 - [ ] Prove fresh-repository onboarding to a working team and glossary in under twenty minutes,

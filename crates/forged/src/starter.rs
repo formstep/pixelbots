@@ -8,6 +8,7 @@ use forge_core::Slug;
 use forge_core::config::LEAD;
 use forge_core::starter;
 use forge_core::text::shown;
+use std::fmt::Write as _;
 use std::path::Path;
 
 /// What names every bot of the starter.
@@ -94,9 +95,23 @@ pub fn write(dir: &Path, new: &New) -> anyhow::Result<()> {
         "knowledge/GLOSSARY.md",
         "# Glossary\n\n| Term | Meaning |\n|---|---|\n",
     )?;
+    if bots.contains(&"process-coach") {
+        for (file, text) in starter::IMPROVEMENT {
+            put(dir, &format!("templates/improvement/{file}"), text)?;
+        }
+    }
     for bot in bots {
         let (toml, system) = starter::bot(bot).context("the starter has no such bot")?;
-        put(dir, &format!("bots/{bot}/bot.toml"), toml)?;
+        let mut config = toml.to_string();
+        let skills = starter::skills(bot);
+        if !skills.is_empty() {
+            write!(
+                config,
+                "\n[context]\nskills = {}\n",
+                toml::Value::try_from(skills)?
+            )?;
+        }
+        put(dir, &format!("bots/{bot}/bot.toml"), &config)?;
         put(dir, &format!("bots/{bot}/system.md"), system)?;
     }
     Ok(())
@@ -217,6 +232,40 @@ mod tests {
         write(dir.path(), &all).unwrap();
         let f = forge_core::config::load_factory(dir.path()).unwrap();
         assert_eq!(f.bots.len(), starter::BOTS.len());
+        for name in ["card-retro", "weekly-audit"] {
+            assert_eq!(
+                f.routines[name].first_switch(),
+                forge_core::routine::Switch::Off
+            );
+        }
+        let coach = &f.bots["process-coach"];
+        let assigned: Vec<_> = coach.skills.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(
+            assigned,
+            [
+                "retrospective",
+                "skill-creator",
+                "factory-auditor",
+                "automation-advisor"
+            ]
+        );
+        for (role, name) in [
+            ("tester", "skill-evaluator"),
+            ("glossary-keeper", "knowledge-maintainer"),
+        ] {
+            assert!(f.bots[role].skills.iter().any(|s| s.id.as_str() == name));
+        }
+        for bot in f.bots.values() {
+            for skill in &bot.skills {
+                let text = crate::tools::skills::whole(dir.path(), skill).unwrap();
+                crate::tools::skills::check_text(
+                    &skill.id,
+                    &text,
+                    &forge_core::redact::Redactor::default(),
+                )
+                .unwrap();
+            }
+        }
     }
 
     /// Bots never change files in a factory: one made among code would

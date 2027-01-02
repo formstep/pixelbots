@@ -107,6 +107,12 @@ impl Proposing {
     fn waits(&self, conn: &Connection, run_id: &str) -> Result<Option<String>, StoreError> {
         let file = self.file();
         Ok(match self {
+            Self::Skill(a) if a.create => proposals::waiting_for(conn, &file)?.then(|| {
+                format!(
+                    "Nothing was proposed. A proposal for skill {} already waits for review.",
+                    a.skill
+                )
+            }),
             Self::Skill(a) => proposals::waiting_from(conn, run_id, &file)?.then(|| {
                 format!(
                     "Nothing was proposed: your change to `{}` still waits for the person; it \
@@ -141,6 +147,7 @@ impl Proposing {
     /// The notice's first words: `qa proposes the brief csv-export`.
     fn what(&self) -> String {
         match self {
+            Self::Skill(a) if a.create => format!("{} proposes the new skill {}", a.bot, a.skill),
             Self::Skill(a) => format!("{} proposes a change to the skill {}", a.bot, a.skill),
             Self::Brief(a) => format!("{} proposes the brief {}", a.bot, a.name),
             Self::Term(a) => format!("{} proposes the glossary term `{}`", a.bot, a.term),

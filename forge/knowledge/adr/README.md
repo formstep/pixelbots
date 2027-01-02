@@ -79,3 +79,4 @@ exclusions and ADR 72's separate activation requirements remain.
 | [70](0070-a-bot-shows-what-its-work-came-to.md) | This holds as a proposed record: a card presents its result and what was actually tried. |
 | [71](0071-only-you-delete-a-project-and-nothing-brings-it-back.md) | This holds as a proposed record: deletion and erasure are human-only, including the documented bot-deletion extension. |
 | [72](0072-a-factory-runs-under-its-lead-with-an-enforced-edge.md) | This holds as accepted future design only: delegation, confinement and automatic coordination remain unbuilt or inactive until separately authorized. |
+| [73](0073-skill-improvements-are-proposals.md) | Proposed. Shared skill creation waits for approval and retrospectives start off. |

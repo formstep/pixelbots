@@ -124,6 +124,7 @@ fn hiding_asks() -> Vec<Ask> {
             from_approval: 3,
         }),
         Ask::SkillChange(SkillChangeAsk {
+            create: false,
             bot: text(),
             skill: text(),
             reason: text(),

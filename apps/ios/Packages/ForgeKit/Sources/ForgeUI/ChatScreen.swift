@@ -355,12 +355,12 @@ struct ChatScreen: View {
             ]
             let order = ChatOrder(pages, description: descriptionRows, isYours: descriptionIsYours)
             ChatHistory(pages: pages, measures: { scroll.measures($0, frame: $1) }) { row in
-                view(row, lines, messages, seen, results, decisions)
+                view(row, lines, seen, results, decisions)
             } newest: {
                 // The last ones, as many as fill the screen, are laid out
                 // whole. Older groups stay lazy and bounded.
                 newest(Array(rows[from...])) { row in
-                    view(row, lines, messages, seen, results, decisions)
+                    view(row, lines, seen, results, decisions)
                 } asks: {
                     if let ask = asksIfDone, !lines.contains(where: { $0.isNotice(of: ask.id) }) {
                         AskInChat(id: ask.id, what: ask.notice(store.leader), store: store, seen: seen).apart()
@@ -391,7 +391,8 @@ struct ChatScreen: View {
         ForEach(chat.outgoing) { message in
             let id = message.id.uuidString
             OutgoingView(
-                message: message, reading: cut(id, message.text), bots: bots,
+                message: message, reading: cut(id, ModelRequest.pending(message.text)?.words ?? message.text),
+                bots: bots,
                 isConnected: store.isConnected, isTooOld: store.isTooOld(message)
             ) {
                 whereabouts.push(.message(talk, id))
@@ -456,7 +457,8 @@ struct ChatScreen: View {
     /// What a bot or you wrote in it, read.
     private func reading(_ line: ChatLine, _ seen: Seen) -> Reading? {
         switch line {
-        case .bots(let message, _), .yours(let message): return cut(line.id, message.text)
+        case .bots(let message, _): return cut(line.id, message.text)
+        case .yours(let message): return cut(line.id, ModelReceipt(message)?.request ?? message.text)
         case .writing(let id):
             let reply = chat.replies.first { $0.id == id }
             return reply.map {
@@ -469,16 +471,18 @@ struct ChatScreen: View {
     /// One view for each row, so that a long chat isn't built whole to count
     /// them.
     private func view(
-        _ row: ChatRow, _ lines: [ChatLine], _ messages: [MessageInfo], _ seen: Seen,
+        _ row: ChatRow, _ lines: [ChatLine], _ seen: Seen,
         _ results: ChatResults, _ decisions: ChatDecisions
     ) -> some View {
         tracked(
             VStack(alignment: .leading, spacing: Space.xxl) {
                 if let reading = row.reading {
                     if case .yours(let message) = row.line {
-                        yours(message, row, of: reading, seen)
+                        let receipt = ModelReceipt(message)
+                        yours(message, row, of: reading, seen, isModel: receipt != nil)
+                        if row.isLast, let receipt { confirmation(receipt, seen) }
                     } else {
-                        piece(row, of: reading, messages, seen)
+                        piece(row, of: reading, seen)
                     }
                 } else {
                     if let group = results.groups[row.line.id] {
@@ -517,39 +521,44 @@ struct ChatScreen: View {
     /// Some of what a bot wrote: over the first who it is, under the last how
     /// it ended.
     private func piece(
-        _ row: ChatRow, of reading: Reading, _ messages: [MessageInfo], _ seen: Seen
+        _ row: ChatRow, of reading: Reading, _ seen: Seen
     ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if row.isFirst {
-                VStack(alignment: .leading, spacing: Space.m) { head(row.line, messages, seen) }
+                VStack(alignment: .leading, spacing: Space.m) { head(row.line, seen) }
                     .padding(.top, Space.s)
                     .padding(.bottom, Space.m)
             }
-            if isDesk {
-                MarkdownPiece(reading: reading, parts: row.parts)
-                    .equatable()
+            BotBubbles(reading: reading, parts: row.parts, cards: []) {
                 if row.isLast { foot(row.line, reading, seen) }
-            } else {
-                BotBubbles(reading: reading, parts: row.parts, cards: []) {
-                    if row.isLast { foot(row.line, reading, seen) }
-                }
-                .padding(.bottom, row.isLast ? 0 : Phone.bubbleGap)
             }
+            .padding(.bottom, row.isLast ? 0 : Phone.bubbleGap)
         }
         .onScrollVisibilityChange(threshold: Self.glimpse) { isSeen in
-            if isSeen { wantSteps(of: row.line) }
+            if isSeen { wantLiveRun(of: row.line) }
+        }
+    }
+
+    /// An automatic acknowledgment from the saved status, without starting
+    /// a run or inserting a second message into history.
+    private func confirmation(_ receipt: ModelReceipt, _ seen: Seen) -> some View {
+        let lead = store.lead?.id
+        let reading = Reading(receipt.answer)
+        return VStack(alignment: .leading, spacing: Space.m) {
+            Who(name: lead.map(inALine) ?? "Pixelbots", look: lead.flatMap { seen.looks[$0] }, time: "Model settings")
+            BotBubbles(reading: reading, parts: reading.parts.indices, cards: []) { EmptyView() }
         }
     }
 
     /// Your bubble, or some of a high one.
     private func yours(
-        _ message: MessageInfo, _ row: ChatRow, of reading: Reading, _ seen: Seen
+        _ message: MessageInfo, _ row: ChatRow, of reading: Reading, _ seen: Seen, isModel: Bool
     ) -> some View {
         VStack(alignment: .trailing, spacing: Space.s) {
             Bubble(
                 reading: reading, parts: row.parts, bots: bots,
                 time: time(message.tsMs, seen),
-                revise: talk == .lead ? { revise(.message(message.seq, card: reading.singleCard)) } : nil
+                revise: !isModel && talk == .lead ? { revise(.message(message.seq, card: reading.singleCard)) } : nil
             ) { whereabouts.push(.message(talk, message.id)) }
             .accessibilityFocused($focusedMessage, equals: row.id)
             if row.isLast {
@@ -580,7 +589,7 @@ struct ChatScreen: View {
                         .accessibilityHidden(true) // The bubble already says when.
                 }
             }
-            if row.isLast, let note = chat.notes[message.id], runs.contains(where: \.isActive) {
+            if !isModel, row.isLast, let note = chat.notes[message.id], runs.contains(where: \.isActive) {
                 ForgeLine(words: flowing(note))
                     .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.trailing)
@@ -629,23 +638,28 @@ struct ChatScreen: View {
         seen.moment.clock(ms)
     }
 
-    /// Who wrote it and when, and what it did before.
+    /// Who wrote it and when, with earlier replies folded underneath.
     @ViewBuilder
-    private func head(_ line: ChatLine, _ messages: [MessageInfo], _ seen: Seen) -> some View {
+    private func head(_ line: ChatLine, _ seen: Seen) -> some View {
         if case .bots(let message, let earlier) = line {
             Who(
                 name: inALine(message.author), look: seen.looks[message.author],
                 time: time(message.tsMs, seen))
-            fold(
-                store.steps(of: message, among: messages), earlier, id: message.replyId
-            ) { store.steps(of: $0, among: messages) }
+            if !earlier.isEmpty {
+                let id = message.replyId
+                Fold(earlier: earlier, cards: cards, isOpen: opened.contains(id)) {
+                    withAnimation(isStill ? Motion.fade : .snappy) {
+                        if opened.remove(id) == nil { opened.insert(id) }
+                    }
+                }
+            }
         } else if let reply = reply(in: line) {
+            let run = run(of: reply)
             Who(
                 name: inALine(reply.bot), look: seen.looks[reply.bot],
-                time: run(of: reply).map { time($0.createdAtMs, seen) },
+                time: run.map { time($0.createdAtMs, seen) },
                 // Nobody knows how a run stands that isn't listed yet.
-                isWriting: run(of: reply).map { $0.standing == .known(.working) } ?? true)
-            fold(store.steps(of: reply, among: messages), [], id: reply.id) { _ in [] }
+                isWriting: run.map { $0.standing == .known(.working) } ?? true)
         }
     }
 
@@ -678,31 +692,17 @@ struct ChatScreen: View {
         run(of: reply)?.isActive ?? true
     }
 
-    @ViewBuilder
-    private func fold(
-        _ steps: [Step], _ earlier: [MessageInfo], id: String,
-        ofEarlier: @escaping (MessageInfo) -> [Step]
-    ) -> some View {
-        // What came of it, and not how: no command, no file that was read.
-        let steps: [Step] = []
-        if !steps.isEmpty || !earlier.isEmpty {
-            Fold(
-                steps: steps, earlier: earlier, stepsOfEarlier: { _ in [] }, cards: cards,
-                isOpen: opened.contains(id)
-            ) {
-                withAnimation(isStill ? Motion.fade : .snappy) {
-                    if opened.remove(id) == nil { opened.insert(id) }
-                }
-            }
+    /// Keep following live runs. Earlier replies open from history alone.
+    private func wantLiveRun(of line: ChatLine) {
+        if let reply = reply(in: line) {
+            // A stopped reply stays in history. A new one can arrive
+            // before its run appears in the list.
+            if run(of: reply)?.hasEnded != true { store.want(.run(reply.run)) }
+        } else if case .bots(let message, _) = line, let id = message.runId,
+            let run = store.runs.value?.first(where: { $0.id == id }), !run.hasEnded
+        {
+            store.want(.run(run.number))
         }
-    }
-
-    private func wantSteps(of line: ChatLine) {
-        if let reply = reply(in: line) { store.want(.run(reply.run)) }
-        guard case .bots(let message, _) = line, let id = message.runId,
-            let run = store.runs.value?.first(where: { $0.id == id })
-        else { return }
-        store.want(.run(run.number))
     }
 
     /// `isSaid` is whether a notice over it says already that it asks you.

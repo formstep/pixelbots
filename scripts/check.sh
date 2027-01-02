@@ -150,6 +150,7 @@ phone_package() {
 
 step "format" cargo fmt --all --check
 step "file size" file_size
+step "skill sources" python3 -B scripts/test_skill_sources.py
 step "dogfood storage" python3 -B scripts/test_forge_storage.py
 step "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 step "test" cargo test --workspace --locked --no-fail-fast

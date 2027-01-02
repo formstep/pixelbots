@@ -182,6 +182,7 @@ impl Daemon {
         factory: PathBuf,
     ) -> Self {
         let d = Self::up(turns, root, factory).await;
+        forge_store::seed_empty_store(&d.factory_data()).expect("empty store");
         let client = d.client().await;
         let _: serde_json::Value = client
             .call(
