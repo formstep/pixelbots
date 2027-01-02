@@ -88,6 +88,9 @@ class Scope(unittest.TestCase):
                 path = f"apps/ios/Packages/ForgeKit/Sources/{name}.swift"
                 self.write(path)
                 plan = self.check("--plan")
+                self.assertNotIn("test", plan)
+                self.assertNotIn("relay", plan)
+                self.assertIn("ios package", plan)
                 self.assertIn("mac app", plan)
                 self.assertIn("ios app", plan)
                 (self.root / path).unlink()

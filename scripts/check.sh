@@ -73,7 +73,7 @@ select_steps() {
       # Public entry points also have callers in the app targets outside ForgeKit.
       "$ui"/RootView.swift|"$ui"/Entry/EntryView.swift|"$ui"/Talk/Ears.swift|"$ui"/Desk/DeskAccess.swift|\
       "$ui"/Desk/DeskStart.swift|"$ui"/Desk/DeskView.swift|"$kit"/Sources/ForgeDemo/DemoLink.swift)
-        scope=full; return ;;
+        scope+=" kit apps" ;;
       # The Rust wire round-trip test reads these shared fixtures directly.
       "$kit"/Sources/ForgeDemo/Factories/*) scope+=" kit simulator rust" ;;
       "$ui"/*|"$kit"/Sources/ForgeDemo/*|"$kit"/Sources/ForgeText/*)
@@ -200,8 +200,18 @@ ios_package() {
 # `live` is the whole way: a phone, this commit's relay and this commit's forged,
 # all on this machine. `relay` installed the packages it needs.
 ios_app() {
-  bash apps/ios/scripts/build-phone.sh && bash apps/ios/scripts/test.sh phone || return 1
-  cargo build --workspace --bins --locked && bash apps/ios/scripts/test.sh live || return 1
+  if [ "$scope" = full ]; then
+    bash apps/ios/scripts/build-phone.sh && bash apps/ios/scripts/test.sh phone || return 1
+    cargo build --workspace --bins --locked && bash apps/ios/scripts/test.sh live || return 1
+  else
+    # A fresh checkout or a Mac-only build can lack the simulator slice.
+    local package=apps/ios/Packages/ForgePhone
+    if [ ! -d "$package/ForgePhoneFFI.xcframework/ios-arm64-simulator" ] ||
+       [ ! -d "$package/ForgePhoneFFI.xcframework/macos-arm64" ] ||
+       [ ! -f "$package/Sources/ForgePhone/Generated/forge_phone_swift.swift" ]; then
+      bash apps/ios/scripts/build-phone.sh || return 1
+    fi
+  fi
   command -v xcodegen >/dev/null || { echo "xcodegen isn't installed: brew install xcodegen"; return 1; }
   (cd apps/ios && xcodegen generate --quiet &&
     xcodebuild -quiet -project Pixelbots.xcodeproj -scheme Pixelbots -configuration Debug \
@@ -211,7 +221,9 @@ ios_app() {
 # The Mac app: what only it asks of forged, against this commit's forged over
 # its socket, and that it builds. `ios_app` makes the framework it needs.
 mac_app() {
-  cargo build --workspace --bins --locked && bash apps/mac/scripts/live.sh || return 1
+  if [ "$scope" = full ]; then
+    cargo build --workspace --bins --locked && bash apps/mac/scripts/live.sh || return 1
+  fi
   command -v xcodegen >/dev/null || { echo "xcodegen isn't installed: brew install xcodegen"; return 1; }
   (cd apps/mac && xcodegen generate --quiet &&
     xcodebuild -quiet -project ForgeMac.xcodeproj -scheme ForgeMac -configuration Debug \
@@ -248,11 +260,11 @@ step relay "relay" relay
 step full "phone package" phone_package
 step kit "ios package" ios_package
 # The full iOS app build already compiles the package for the simulator.
-if [ "$scope" != full ]; then
+if [ "$scope" != full ] && [[ " $scope " != *" apps "* ]]; then
   step simulator "ios simulator" ios_simulator
 fi
-step full "ios app" ios_app
-step full "mac app" mac_app
+step apps "ios app" ios_app
+step apps "mac app" mac_app
 step extension "Pixelbots extension" extension
 step full "oldest Rust" oldest_rust
 step full "dependencies (cargo-deny)" dependencies

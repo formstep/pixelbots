@@ -93,7 +93,8 @@ bash apps/ios/scripts/test.sh phone
 Use `--plan` to inspect the steps, `--base REF` to supply a different comparison point and `--full`
 for all checks including Chrome, relay, oldest Rust and cargo-deny. CI, unclassified changes and
 missing or ambiguous comparisons use the full suite. SwiftUI changes in ForgeUI run ForgeKit
-tests and an iOS simulator build without Cargo.
+tests and an iOS simulator build. Public app entry points build both apps. Those builds may need
+to compile the phone framework once, but skip Rust tests unless Rust inputs also changed.
 For text fixtures, use `FORGE_WRITE_FIXTURES=1 cargo test -p forge-text the_iphone_app_says --locked`.
 The fake phone is `cargo run -p forge-testkit --bin forge-fake-phone`.
 

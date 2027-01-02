@@ -15,7 +15,8 @@ on the commit being integrated. Preview the selection with `bash scripts/check.s
 It includes branch changes since the common ancestor with local `main`, staged and
 unstaged edits, and untracked files. Use `--base REF` to compare against another
 branch or commit. SwiftUI-only work in ForgeUI runs ForgeKit tests and compiles
-the package for the iOS simulator without running Rust. Shared inputs, unknown
+the package for the iOS simulator. Public entry points build both apps, reusing
+the phone framework when available. Neither path runs unrelated Rust tests. Shared inputs, unknown
 paths and empty comparisons fall back to the full suite. Use `--full` to force it.
 
 Only @formstep can merge into `main`.
