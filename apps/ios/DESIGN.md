@@ -243,7 +243,7 @@ One scale. A distance is one of these or a sum of two.
 | `r-bubble` | 20 | Your bubble |
 | `r-field` | 28 | The prompt: with one line its ends are fully round |
 | capsule | half the height | A button. A bar's button. The chosen tab |
-| `hair` | 0.5 | The outline of the prompt, and `edge` around what needs one |
+| `hair` | 0.5 | Outlines and separators use at least one physical pixel on a Mac |
 
 - **Rhythm:** lines of one thing sit 4 apart, parts of one thing 12 to 16, separate things 24.
   Two distances that differ by 2 are a mistake.
@@ -753,9 +753,10 @@ anchored at the bottom.
 
 **No readable chat room:** before suppression, measure the candidate reach/card head, complete previous-message lane including feedback, bottom navigation slot, dock and keyboard. The remaining message viewport must accommodate one complete Reading line plus space-l and space-2xl clearances. Otherwise show plain canvas instead of messages and remove Previous message and To newest together. Keep the reach line, search failure with Try again, or bounded-search result with Look further back, whole and independently scrollable if necessary. These recovery actions are not suppressed with positional navigation. Keep the prompt, draft, anchor and live-follow state unchanged. Continue evaluating the unsuppressed candidate geometry, so hiding controls cannot make the fallback oscillate. Restore the same anchor when room returns; geometry changes do not trigger a search or landing. Hidden messages and positional controls are absent from VoiceOver; feedback is announced once, and recovery buttons retain their existing labels.
 
-**Message viewport edges on a phone:** nothing fades and nothing is covered. The messages pass behind the bar, the lane, To newest and the prompt, and only the system's soft blur and `EdgeShade` are on them at the screen's edges. The two fades that follow are the Mac app's.
+**Message viewport edges on a phone:** nothing fades and nothing is covered. The messages pass behind the bar, the lane, To newest and the prompt, and only the system's soft blur and `EdgeShade` are on them at the screen's edges. The Mac uses its own viewport edges.
 
-**Message viewport bottom:** `.chat-scroll` fades to canvas over its final space-2xl, before the separate navigation slot. Its bottom padding is space-2xl so the final line or control can scroll wholly above the fade. Reduce Transparency uses a solid cutoff instead. Neither navigation button nor search feedback is faded.
+**Mac message viewport bottom** keeps text at full contrast right up to the separate
+To newest slot or prompt. The solid canvas under these controls has no gradient.
 
 **Message viewport top, under the lane:** messages fade to canvas over the first `space-l` below the lane. There's no fade while the message at the top starts below the lane, so one you've just jumped to has its full color. The fade grows as that message scrolls away and is whole once `space-l` of it has gone. It follows the message, not the pieces a long one is laid out in, so it never flickers inside one. The lane and its capsule are never faded, and nothing runs behind them. Reduce Transparency uses a solid cutoff.
 

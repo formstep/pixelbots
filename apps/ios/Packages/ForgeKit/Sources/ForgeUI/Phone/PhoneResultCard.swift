@@ -52,6 +52,6 @@ struct ResultGround: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: Corner.field, style: .continuous)
         content
             .background(Paint.panel, in: shape)
-            .overlay { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair).allowsHitTesting(false) }
+            .overlay { shape.hairline() }
     }
 }

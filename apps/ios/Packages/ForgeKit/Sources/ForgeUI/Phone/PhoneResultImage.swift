@@ -39,7 +39,7 @@ struct PhoneResultImage: View {
             if let image {
                 Image(decorative: image, scale: 1).resizable().scaledToFit()
                     .clipShape(.rect(cornerRadius: Corner.box))
-                    .overlay { RoundedRectangle(cornerRadius: Corner.box).strokeBorder(Paint.edge, lineWidth: Space.hair) }
+                    .overlay { RoundedRectangle(cornerRadius: Corner.box).hairline(.edge) }
                     .clipShape(.rect(cornerRadius: Corner.box))
             } else if let problem = data?.problem {
                 if retries {

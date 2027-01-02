@@ -108,7 +108,7 @@ struct PromptQuestions<Prompt: View>: View {
         }
         .padding(Space.l)
         .background(Paint.panel, in: .rect(cornerRadius: Corner.field))
-        .overlay { RoundedRectangle(cornerRadius: Corner.field).strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+        .overlay { RoundedRectangle(cornerRadius: Corner.field).hairline() }
         .onChange(of: queue.shown) { wordsAreEmpty = true }
         #if os(macOS)
             .background {

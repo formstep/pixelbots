@@ -117,7 +117,7 @@ struct ChatDecision: View {
         }
         .padding(Space.l)
         .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))
-        .overlay { RoundedRectangle(cornerRadius: Corner.bubble).strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+        .overlay { RoundedRectangle(cornerRadius: Corner.bubble).hairline() }
     }
 
     private var title: some View {

@@ -210,6 +210,7 @@ extension View {
 // MARK: A line
 
 private struct LineView: View {
+    @Environment(\.outlineWidth) private var ruleWidth
     let markup: Markup
     let line: Markup.Line
     let part: MarkdownPart
@@ -241,7 +242,7 @@ private struct LineView: View {
             if line.rule == .across {
                 Rectangle()
                     .fill(Paint.muted)
-                    .frame(height: Space.hair)
+                    .frame(height: ruleWidth)
                     .accessibilityHidden(true)
             } else if hasCaret {
                 // What's still being written can't be selected: the caret
@@ -433,6 +434,7 @@ struct ShowAll: View {
 /// table wider than that scrolls by itself, and runs to the screen's edge
 /// where it stands in nothing.
 private struct TableView: View {
+    @Environment(\.outlineWidth) private var ruleWidth
     let markup: Markup
     let table: Markup.Table
     let cards: Set<Int>
@@ -450,7 +452,7 @@ private struct TableView: View {
                 row(table.head, isHead: true)
                 Rectangle()
                     .fill(Paint.muted)
-                    .frame(height: Space.hair)
+                    .frame(height: ruleWidth)
                     .padding(.vertical, Space.xs)
                     .gridCellUnsizedAxes(.horizontal)
                     .accessibilityHidden(true)

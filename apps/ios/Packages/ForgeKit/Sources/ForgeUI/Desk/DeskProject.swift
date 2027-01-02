@@ -70,8 +70,16 @@ struct DeskProject: View {
                 let files = ProjectFiles(
                     project: name, files: store.shelf[files: name].value ?? [],
                     documents: store.shelf.documents.value ?? []).entries
+                let noWork = now.isEmpty && done.isEmpty && next.isEmpty
                 if store.isHere, !files.isEmpty {
-                    DeskProjectPart(name: "Files", count: files.count) { showsFiles = true }
+                    DeskProjectPart(name: "Files", count: files.count, isFirst: noWork) { showsFiles = true }
+                } else if noWork, read.problem == nil, store.project(name) != nil, store.projects.problem == nil,
+                          canShowEmptyProject {
+                    if board.cards.isEmpty {
+                        EmptyLine("No cards yet. Describe what you want to do in the prompt below.")
+                    } else {
+                        EmptyLine("Nothing is in progress or planned. Finished work appears here when it has a result.")
+                    }
                 }
                 if let problem = store.shelf.documents.problem, store.isHere {
                     FailureLine(words: flowing(problem)) { store.retry([.documents]) }
@@ -81,6 +89,17 @@ struct DeskProject: View {
                 }
             }
         }
+    }
+
+    /// A missing or failed first page must never look like an empty project.
+    private var canShowEmptyProject: Bool {
+        guard store.isHere else { return true }
+        let files = store.shelf[files: name]
+        let documents = store.shelf.documents
+        let results = store.shelf[results: name, before: nil]
+        return files.value != nil && files.problem == nil
+            && documents.value != nil && documents.problem == nil
+            && results.value?.total == 0 && results.value?.next == nil && results.problem == nil
     }
 
     private func work(_ card: CardInfo, isNext: Bool) -> some View {

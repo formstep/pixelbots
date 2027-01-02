@@ -170,13 +170,14 @@ struct CardTextPiece: View {
 /// a wide table's head can come to both edges once the table is scrolled, but
 /// that one is muted and has the head right over it.
 private struct CardEnd: View {
+    @Environment(\.outlineWidth) private var ruleWidth
     @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         // In a window the page has no edges to go to.
         Rectangle()
             .fill(isDesk ? Paint.raised : .edge)
-            .frame(height: Space.hair)
+            .frame(height: ruleWidth)
             .padding(.horizontal, isDesk ? 0 : -Space.margin)
             .accessibilityHidden(true)
     }

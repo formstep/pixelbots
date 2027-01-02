@@ -20,8 +20,7 @@ struct DeskResultThumbnail: View {
                     .clipShape(.rect(cornerRadius: Corner.box))
                     .overlay {
                         RoundedRectangle(cornerRadius: Corner.box)
-                            .strokeBorder(Paint.fieldEdge, lineWidth: Space.hair)
-                            .allowsHitTesting(false)
+                            .hairline()
                     }
             } else if data.problem != nil || data.value != nil {
                 Text("The picture can't be shown.").type(.footnote).foregroundStyle(Paint.muted)

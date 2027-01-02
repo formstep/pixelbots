@@ -34,6 +34,9 @@ struct DeskSidebar: View {
                             DeskSidebarHeading(words: "Projects", adding: "New project") {
                                 begin(.newProject, in: store)
                             }
+                            if store.projects.value?.isEmpty == true, store.projects.problem == nil {
+                                EmptyLine("No projects yet.").padding(.horizontal, Desk.rowSides)
+                            }
                             projects(store.busyProjects, in: store)
                             let quiet = store.quietProjects
                             if !quiet.isEmpty {
@@ -46,6 +49,9 @@ struct DeskSidebar: View {
                                 words: "Bots", adding: "New bot", open: { destination.does(.bots) },
                                 isChosen: selection == .bots || selection == .activity
                             ) { begin(.newBot, in: store) }
+                            if store.bots.value?.isEmpty == true, store.bots.problem == nil {
+                                EmptyLine("No bots yet.").padding(.horizontal, Desk.rowSides)
+                            }
                             DeskTeam(store: store, moment: session.moment, selected: selection?.bot, deleting: deleting)
                         }
                         .padding(.horizontal, Desk.rowSides)

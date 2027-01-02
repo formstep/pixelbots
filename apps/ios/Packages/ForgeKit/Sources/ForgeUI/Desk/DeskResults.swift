@@ -318,7 +318,7 @@ private struct Framed: View {
             .clipShape(.rect(cornerRadius: Corner.box))
             .overlay {
                 RoundedRectangle(cornerRadius: Corner.box)
-                    .strokeBorder(Paint.fieldEdge, lineWidth: Space.hair)
+                    .hairline()
             }
     }
 }

@@ -551,7 +551,7 @@ private struct InWords: View {
     }
 
     private var edge: some View {
-        RoundedRectangle(cornerRadius: Corner.box).strokeBorder(Paint.edge, lineWidth: Space.hair)
+        RoundedRectangle(cornerRadius: Corner.box).hairline(.edge)
     }
 
     private var isGoing: Bool {

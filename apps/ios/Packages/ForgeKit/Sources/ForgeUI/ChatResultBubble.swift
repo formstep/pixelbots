@@ -61,7 +61,7 @@ struct ChatPanelStyle: ButtonStyle {
                 shape.fill(Paint.panel)
                 shape.fill(Paint.raised).opacity(emphasis)
                     .animation(Desk.quick, value: emphasis)
-                if outlined { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+                if outlined { shape.hairline() }
             }
             .clickable(in: shape)
             .pointed($over)

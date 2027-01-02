@@ -434,7 +434,7 @@ struct ChipStyle: ButtonStyle {
                     .animation(nil, value: configuration.isPressed)
             }
             .overlay {
-                Capsule(style: .circular).strokeBorder(Paint.fieldEdge, lineWidth: Space.hair)
+                Capsule(style: .circular).hairline()
             }
             .contentShape(.capsule)
     }

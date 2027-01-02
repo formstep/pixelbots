@@ -1,0 +1,90 @@
+#if os(macOS)
+import ForgeLink
+import ForgeWire
+import SwiftUI
+import Testing
+
+@testable import ForgeStore
+@testable import ForgeUI
+
+@MainActor @Suite(.serialized) struct DeskSurfaceTests {
+    @Test(arguments: [1, 2], [ColorScheme.dark, .light])
+    func outlinesSurviveTheDisplayScale(_ scale: Int, _ scheme: ColorScheme) throws {
+        let decision = ChatDecision(id: 5, words: "You trusted the change.", time: "18:55") { _ in }
+        let prompt = Color.clear.frame(height: 98).modifier(PromptGround(isPrompt: true))
+        for (name, surface) in [("decision", AnyView(decision)), ("prompt", AnyView(prompt))] {
+            let renderer = ImageRenderer(content: surface.frame(width: 681)
+                .background(Paint.canvas)
+                .environment(\.isDesk, true)
+                .environment(\.displayScale, CGFloat(scale))
+                .environment(\._accessibilityReduceTransparency, true)
+                .environment(\.colorScheme, scheme))
+            renderer.scale = CGFloat(scale)
+            let drawn = try Drawn(#require(renderer.cgImage))
+            try drawn.keep("desk-\(name)-\(scheme)-\(scale)x")
+            let w = drawn.image.width, h = drawn.image.height
+            let inset = 32 * scale
+            // Check every pixel on all four straight runs, away from corners.
+            let horizontal = (inset..<(w - inset)).flatMap { [$0, (h - 1) * w + $0] }
+            let vertical = (inset..<(h - inset)).flatMap { [$0 * w, $0 * w + w - 1] }
+            let border = (horizontal + vertical).map { drawn.pixels[$0] & 255 }
+            let darkest = try #require(border.min())
+            let lightest = try #require(border.max())
+            #expect(scheme == .dark ? darkest > 70 : lightest < 220, "\(name) \(darkest)...\(lightest)")
+        }
+    }
+
+    @Test func theLastVisibleLineAboveTheNewestButtonKeepsItsColor() throws {
+        let renderer = ImageRenderer(content: Rectangle().fill(Paint.panel)
+            .modifier(ChatEdges(scroll: ChatScroll(), previous: PreviousMessage(), showsNewest: true,
+                                isReadable: true, head: .constant(0), toNewest: {}) { EmptyView() })
+            .frame(width: 360, height: 300)
+            .environment(\.isDesk, true)
+            .environment(\.colorScheme, .dark))
+        let drawn = try Drawn(#require(renderer.cgImage))
+        let x = 20
+        let column = (0..<drawn.image.height).map { drawn.pixels[$0 * drawn.image.width + x] }
+        #expect(column.allSatisfy { $0 == Paint.panel.values.dark || $0 == Paint.canvas.values.dark })
+    }
+
+    private struct ProjectLink: DeskLink {
+        let base: StagedLink
+        var states: AsyncStream<LinkState> { base.states }
+        var notes: AsyncStream<Note> { base.notes }
+        func connect() { base.connect() }
+        func close() { base.close() }
+        func call(_ method: ForgeWire.Method, _ params: Data) async throws -> Data {
+            try await base.call(method, params)
+        }
+        func call(_ method: DeskMethod, _ params: Data) async throws -> Data {
+            guard method == .documentList || method == .fileList else { throw LinkError.noAnswer }
+            return Data("[]".utf8)
+        }
+    }
+
+    @Test func anEmptyProjectWaitsForResultsAndKeepsItsPrompt() async throws {
+        let link = StagedLink(answers: [
+            .boardShow: #"{"columns":[],"cards":[]}"#, .resultList: #"{"results":[],"total":0}"#
+        ], held: [.resultList])
+        let demo = try await Demo(link: ProjectLink(base: link))
+        let stage = try await Stage(
+            DeskProject(session: demo.session, store: demo.store, name: "shop").environment(\.isDesk, true),
+            of: demo.session, Setting(name: "empty", screen: CGSize(width: 900, height: 680), foot: 0, head: 0))
+        let words = "No cards yet. Describe what you want to do in the prompt below."
+        #expect(try await !stage.heard().contains { $0.label == words })
+        link.release(.resultList)
+        await demo.session.settled()
+        try await stage.settle()
+        let heard = try await stage.heard()
+        try stage.picture().keep("desk-empty-project")
+        #expect(heard.contains { $0.label == words })
+        #expect(heard.contains { $0.label == "Write about shop" })
+        link.refuse(.resultList, "Results are unavailable.")
+        demo.store.retry([.projectResults("shop", before: nil)])
+        await demo.session.settled()
+        let failed = try await stage.heard()
+        #expect(!failed.contains { $0.label == words })
+        #expect(failed.contains { $0.label.contains("Results are unavailable") })
+    }
+}
+#endif

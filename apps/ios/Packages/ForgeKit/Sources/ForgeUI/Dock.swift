@@ -84,14 +84,13 @@ extension View {
     /// Puts the dock at the foot of what scrolls. Without a hint there's no
     /// prompt. `head` is how much of it, from the top bar
     /// down, the reach line takes.
-    /// `isWriting` is set while the prompt stands on the keyboard. `fades` is
-    /// off where something of its own stands between the list and the dock.
+    /// `isWriting` is set while the prompt stands on the keyboard.
     func docked(
-        _ hint: Hint?, _ writer: Writer? = nil, under head: CGFloat = 0, fades: Bool = true,
+        _ hint: Hint?, _ writer: Writer? = nil, under head: CGFloat = 0,
         isWriting: Binding<Bool> = .constant(false)
     ) -> some View {
         modifier(
-            Docked(hint: hint, writer: writer, head: head, fades: fades, isWriting: isWriting))
+            Docked(hint: hint, writer: writer, head: head, isWriting: isWriting))
     }
 }
 
@@ -99,7 +98,6 @@ private struct Docked: ViewModifier {
     let hint: Hint?
     let writer: Writer?
     let head: CGFloat
-    let fades: Bool
     @Binding var isWriting: Bool
 
     /// From the top bar down to the keyboard, or to the screen's safe foot.
@@ -121,7 +119,7 @@ private struct Docked: ViewModifier {
     @ViewBuilder private var dock: some View {
         if isDesk || whereabouts.answers == nil || writer?.talk == .lead {
             Dock(
-                hint: hint, writer: writer, room: room, head: head, fades: fades,
+                hint: hint, writer: writer, room: room, head: head,
                 hasSafeFoot: hasSafeFoot, isRaised: $isWriting)
         }
     }
@@ -133,7 +131,6 @@ struct Dock: View {
     let writer: Writer?
     let room: CGFloat
     let head: CGFloat
-    let fades: Bool
     let hasSafeFoot: Bool
     /// The screen's own, told whether you write.
     @Binding var isRaisedThere: Bool
@@ -167,18 +164,18 @@ struct Dock: View {
     @Environment(\.openReference) private var openReference
 
     init(
-        hint: Hint?, writer: Writer?, room: CGFloat, head: CGFloat, fades: Bool = true,
+        hint: Hint?, writer: Writer?, room: CGFloat, head: CGFloat,
         hasSafeFoot: Bool, isRaised: Binding<Bool>
     ) {
         (self.hint, self.writer) = (hint, writer)
         (self.room, self.head) = (room, head)
-        (self.fades, self.hasSafeFoot) = (fades, hasSafeFoot)
+        self.hasSafeFoot = hasSafeFoot
         _isRaisedThere = isRaised
     }
 
     var body: some View {
         let free = room - head - height
-        // Less than a line between the two fades would only be scraps of one.
+        // Keep the same minimum reading room as the chat viewport.
         let showsList = free - Space.l - Space.xxl >= measures.line
         let tabsRoom = hasTabs && !isRaised && whereabouts.answers == nil ? Space.tap + Space.m : 0
         let questionRoom = max(0, room - Space.xxl - (isDesk ? 0 : head + tabsRoom))
@@ -208,7 +205,10 @@ struct Dock: View {
             // On a phone what scrolls passes under all of it, blurred by the
             // system (`barred`).
             if isDesk {
-                BottomEdge(over: !showsList ? max(0, free) : fades ? nil : 0)
+                Rectangle().fill(Paint.canvas)
+                    .ignoresSafeArea(edges: [.bottom, .horizontal])
+                    .padding(.top, showsList ? 0 : -max(0, free))
+                    .allowsHitTesting(false)
             } else if isPhone {
                 EdgeShade(edge: .bottom)
             }
@@ -518,8 +518,7 @@ struct ControlGlass<Surface: InsettableShape>: ViewModifier {
             }
         }
         .overlay {
-            shape.strokeBorder(scheme == .dark ? Paint.edge : Paint.fieldEdge, lineWidth: Space.hair)
-                .allowsHitTesting(false)
+            shape.hairline(scheme == .dark ? .edge : .fieldEdge)
         }
     }
 }
@@ -537,11 +536,11 @@ struct PromptGround: ViewModifier {
         } else if isDesk {
             content
                 .glassEffect(.regular.interactive(), in: shape)
-                .overlay { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+                .overlay { shape.hairline() }
         } else {
             content
                 .background(Paint.field, in: shape)
-                .overlay { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+                .overlay { shape.hairline() }
         }
     }
 }
