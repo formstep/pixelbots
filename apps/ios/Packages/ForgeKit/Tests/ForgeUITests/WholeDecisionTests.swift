@@ -49,11 +49,12 @@ import Testing
         let (stage, _, _) = try await stage(ask, desk: desk)
         let heard = try await stage.heard()
         let scope = try #require(heard.first { $0.label.contains("A yes covers the code of later projects too") })
-        let details = try #require(heard.first { $0.label.hasPrefix("asked,") })
         if desk {
             let yes = try #require(heard.first { $0.label == "Yes" })
-            #expect(scope.frame.maxY <= yes.frame.minY && yes.frame.maxY <= details.frame.minY)
+            #expect(scope.frame.maxY <= yes.frame.minY)
+            #expect(!heard.contains { $0.label.hasPrefix("asked,") })
         } else {
+            let details = try #require(heard.first { $0.label.hasPrefix("Asked ") })
             let onMac = try #require(heard.first { $0.label.contains("Answer this on your Mac") })
             #expect(scope.frame.maxY <= onMac.frame.minY && onMac.frame.maxY <= details.frame.minY)
         }
@@ -129,7 +130,11 @@ import Testing
         let end = try #require(heard.first { $0.label.contains("QUESTION ENDS HERE") })
         let first = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("First complete choice") })
         #expect(end.frame.maxY <= first.frame.minY)
-        let details = try #require(heard.first { $0.label.hasPrefix("asked,") })
-        #expect(first.frame.maxY <= details.frame.minY)
+        if desk {
+            #expect(!heard.contains { $0.label.hasPrefix("asked,") })
+        } else {
+            let details = try #require(heard.first { $0.label.hasPrefix("Asked ") })
+            #expect(first.frame.maxY <= details.frame.minY)
+        }
     }
 }

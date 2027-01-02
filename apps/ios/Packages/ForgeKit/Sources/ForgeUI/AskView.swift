@@ -160,12 +160,12 @@ private struct AskHead: View {
     }
 
     private var line: some View {
-        let row = isDesk ? AnyLayout(QuestionHeadLayout(flexible: 1, spacing: Space.m))
+        let row = isDesk ? AnyLayout(QuestionHeadLayout(flexible: page.bot == nil ? 0 : 1, spacing: Space.m))
             : AnyLayout(HStackLayout(alignment: .top, spacing: Space.m))
         return row {
             if page.bot != nil {
                 FaceView(look: look, pixel: Pixel.row).padding(.top, isDesk ? 0 : Space.xs)
-            } else {
+            } else if !isDesk {
                 LeadSymbol(symbol: .waits, paint: .attention)
                     .frame(height: measures.line + Space.xs + Fixed.askHead)
             }

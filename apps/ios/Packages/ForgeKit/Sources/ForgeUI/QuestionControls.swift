@@ -18,6 +18,7 @@ struct QuestionControls: View {
                 Button { queue.move(-1) } label: {
                     Symbol.back.drawn(beside: .subheadline, measures)
                         .frame(width: Space.tap, height: Space.tap).contentShape(.rect)
+                        .hovered(wider: 0, taller: 0)
                 }
                 .disabled(queue.index == 0)
                 .accessibilityLabel("Previous question")
@@ -25,6 +26,7 @@ struct QuestionControls: View {
                 Button { queue.move(1) } label: {
                     Symbol.opens.drawn(beside: .subheadline, measures)
                         .frame(width: Space.tap, height: Space.tap).contentShape(.rect)
+                        .hovered(wider: 0, taller: 0)
                 }
                 .disabled(queue.index == queue.ids.count - 1)
                 .accessibilityLabel("Next question")
@@ -33,11 +35,11 @@ struct QuestionControls: View {
             Button { queue.later() } label: {
                 Text("Later").type(.subheadlineSemibold)
                     .frame(minWidth: Space.tap, minHeight: Space.tap).contentShape(.rect)
+                    .hovered(wider: 0, taller: 0)
             }
         }
         .fixedSize(horizontal: !spansRow, vertical: true)
         .buttonStyle(.plain)
         .foregroundStyle(Paint.muted)
-        .hovered(wider: 0, taller: 0)
     }
 }

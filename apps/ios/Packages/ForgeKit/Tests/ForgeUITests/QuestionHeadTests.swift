@@ -8,6 +8,31 @@ import Testing
 @testable import ForgeUI
 
 @MainActor @Suite(.serialized) struct QuestionHeadTests {
+    @Test func onlyEnabledButtonsHaveHoverGrounds() async throws {
+        let demo = try await Demo()
+        let queue = Questions()
+        queue.update([.run(1), .run(2)], isWriting: false)
+        let stage = try await Stage(
+            QuestionControls(queue: queue)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Paint.panel)
+                .environment(\.isDesk, true)
+                .environment(\.isAllPointedAt, true),
+            of: demo.session, Setting(name: "hover", screen: CGSize(width: 360, height: 100), foot: 0, head: 0))
+        let heard = try await stage.heard()
+        let image = try stage.picture()
+        try image.keep("question-controls-hover")
+        func ground(_ label: String) throws -> UInt32 {
+            let frame = try #require(heard.first { $0.label == label }).frame
+            return try #require(image.pixels(CGRect(x: frame.midX, y: 36, width: 1, height: 1)).first)
+        }
+        let panel = try #require(image.pixels(CGRect(x: 8, y: 36, width: 1, height: 1)).first)
+        #expect(try ground("Previous question") == panel)
+        #expect(try ground("1 of 2") == panel)
+        #expect(try ground("Next question") != panel)
+        #expect(try ground("Later") != panel)
+    }
+
     @Test(arguments: [false, true])
     func aSingleInterruptedQuestionKeepsLaterInItsHead(_ desk: Bool) async throws {
         let demo = try await Demo(link: RequestTrailLink())
