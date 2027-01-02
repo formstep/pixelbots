@@ -8,7 +8,7 @@ import SwiftUI
 struct DeskReading<Items: View, Shown: View>: View {
     /// Whether there's nothing to list, and what's said then in place of both.
     var isEmpty = false
-    let empty: LocalizedStringKey
+    let empty: EmptyGuidance
     /// Only the loaded file reader writes from here, not its list.
     var writer: Writer?
     var hint: Hint?
@@ -35,6 +35,7 @@ struct DeskReading<Items: View, Shown: View>: View {
                 reader
             }
         }
+        .padding(.top, Space.l)
         .scrollIndicators(.never)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onGeometryChange(for: CGFloat.self) {
@@ -46,7 +47,7 @@ struct DeskReading<Items: View, Shown: View>: View {
     private var reader: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if isEmpty { EmptyLine(empty) } else { shown }
+                if isEmpty { empty } else { shown }
             }
             .padding(.horizontal, Space.margin)
             .padding(.bottom, Space.xxxl)
@@ -78,11 +79,16 @@ struct DeskReadingRow: View {
     /// What kind of thing it is.
     var symbol: Symbol?
     var under: String?
+    var card: Int?
     var by: Look?
     let isChosen: Bool
     let choose: () -> Void
 
     var body: some View {
+        regularRow.opensInlineCard()
+    }
+
+    private var regularRow: some View {
         Button(action: choose) {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                 if let symbol {
@@ -99,18 +105,18 @@ struct DeskReadingRow: View {
 
     private var words: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            Text(verbatim: title)
+            InlineCardTitle(title: title, number: card)
                 .type(.callout)
                 .foregroundStyle(Paint.text)
-                .lineLimit(2)
+                .lineLimit(card == nil ? 2 : nil)
                 .multilineTextAlignment(.leading)
             if let under {
                 HStack(spacing: Space.s) {
                     if by != nil { FaceView(look: by, pixel: Pixel.name) }
-                    Text(verbatim: under).lineLimit(1)
+                    Text(verbatim: under).lineLimit(2).multilineTextAlignment(.leading)
                 }
                 .type(.footnote)
-                .foregroundStyle(Paint.muted)
+                .foregroundStyle(isChosen ? Paint.text : .muted)
             }
         }
     }
@@ -145,20 +151,6 @@ struct DeskText: View {
         let longest = text.split { $0 != "`" }.map(\.count).max() ?? 0
         let fence = String(repeating: "`", count: max(3, longest + 1))
         return "\(fence)\(kind)\n\(text)\n\(fence)"
-    }
-}
-
-/// What a bot read outside may have found its way into this.
-struct DeskOutside: View {
-    var body: some View {
-        Label {
-            Text("Written after reading something from outside. Check it before you rely on it.")
-        } icon: {
-            Symbol.warns.drawn(Desk.icon)
-        }
-        .type(.footnote)
-        .foregroundStyle(Paint.text)
-        .padding(.bottom, Space.m)
     }
 }
 #endif

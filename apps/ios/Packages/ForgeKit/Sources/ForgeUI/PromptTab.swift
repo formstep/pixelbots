@@ -2,6 +2,8 @@ import SwiftUI
 
 /// The solid tab belongs to its control. Its lower edge is open at the join.
 struct PromptTab: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.outlineWidth) private var width
     var joined = true
 
     func body(content: Content) -> some View {
@@ -11,11 +13,12 @@ struct PromptTab: ViewModifier {
             bottomTrailingRadius: joined ? 0 : corner, topTrailingRadius: corner)
         content
             .padding(.horizontal, Space.m)
-            .frame(height: joined ? Space.xxxl : Space.tap)
+            .padding(.vertical, Space.xs)
+            .frame(minHeight: joined ? Space.xxxl : Space.tap)
             .background(Paint.panel, in: shape)
             .overlay {
-                shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair)
-                    .mask { Rectangle().padding(.bottom, joined ? Space.hair : 0) }
+                shape.hairline(scheme == .dark ? .edge : .fieldEdge)
+                    .mask { Rectangle().padding(.bottom, joined ? width : 0) }
             }
     }
 }

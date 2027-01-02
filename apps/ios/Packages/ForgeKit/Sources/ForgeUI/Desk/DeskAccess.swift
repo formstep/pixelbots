@@ -55,7 +55,8 @@ struct DeskAccess: View {
     private func row(_ server: ServerInfo) -> some View {
         SettingsRow(
             symbol: .server, name: "\(inALine(server.id))",
-            why: "\(AccessWords.stands(server))"
+            why: "\(AccessWords.stands(server))",
+            failure: server.lastError.map { "Failed last time: \(inALine($0))" }
         ) {
             switch server.connect {
             case .nothing: EmptyView()
@@ -89,7 +90,6 @@ extension SecretInfo: Identifiable {
 enum AccessWords {
     /// `Connected · 12 tools`
     static func stands(_ server: ServerInfo) -> String {
-        if let error = server.lastError { return "Failed last time: \(inALine(error))" }
         if !server.connected { return "Not connected, so no bot can use it yet." }
         let tools = server.tools.map { " · \($0) \($0 == 1 ? "tool" : "tools")" } ?? ""
         return (server.connect == .nothing ? "Needs no key" : "Connected") + tools

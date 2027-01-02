@@ -5,16 +5,13 @@ For a focused fresh process, after building the tests:
 
 ```sh
 swift test --package-path apps/ios/Packages/ForgeKit --skip-build --no-parallel \
-  --filter 'aDraftAtRestLeavesTheListInReach|aFullPromptLeavesTheLineItsRoom|theMacStandInKeepsEditingAcrossTextSizes'
+  --filter 'projectAndBotTabsReadTheirOwnContentOverTheLeadsPrompt|thePromptKeepsItsDraftAndGrowsWhileWriting|theMacStandInKeepsEditingTheChat'
 ```
 
-Both Projects and Waiting run with short, two-line and long drafts, with mixed
-text sizes. The original picture, second-line, VoiceOver and native-height
-assertions remain strict. `MacDraftTests` also types and inserts a newline,
-changes a live field's text size in both directions, checks its editor,
-selection, first responder, dock FocusState and draft, and restores a draft
-through the binding. `Stage.settle()` still requires five identical frames and
-correct native field heights; its criteria and wait limit have not changed.
+The Mac picture tests check the lead prompt on Projects and Bots in light and
+dark mode. The Chat test checks that writing preserves a long draft and gives
+the field room above Send. `MacDraftTests` checks edits, selection, focus and
+draft restoration in the same native editor.
 
 ## What the Mac does not cover
 
@@ -39,8 +36,8 @@ is not capped by font-natural lines, which can be shorter than Body's exact
 leading. The viewport keeps the existing two-line AX resting preview and
 six-line editing limit, or fewer lines when space is short.
 
-`ForgeLayoutTests/PromptTests` runs the real screens on the made-up factory:
-Projects and Waiting, one/two/many lines, dark and light, Large → AX3 → AX5 →
+`PixelbotsLayoutTests/PromptTests` runs the real screens on the made-up factory:
+Projects and Bots, one/two/many lines, dark and light, Large → AX3 → AX5 →
 Large and back, without replacing the field. Editing checks preserve first
 responder, selection, identity and the whole draft. Five consecutive samples
 must match the actual field height, current font and expected focus. Available
@@ -57,7 +54,8 @@ xcodebuild test -project apps/ios/Pixelbots.xcodeproj -scheme Pixelbots \
   -destination id=0AA96E43-40CC-4A44-9A84-A041F9FE4853 \
   -parallel-testing-enabled NO -derivedDataPath apps/ios/build/xcode \
   -resultBundlePath apps/ios/build/prompt-final.xcresult \
-  CODE_SIGNING_ALLOWED=NO -only-testing:ForgeLayoutTests/PromptTests
+  CODE_SIGN_IDENTITY=- PIXELBOTS_BUNDLE_ID=dev.pixelbots.layoutcheck \
+  -only-testing:PixelbotsLayoutTests/PromptTests
 ```
 
 This is the one existing iOS 27.3 iPhone 18 Pro. Check that it is free first.

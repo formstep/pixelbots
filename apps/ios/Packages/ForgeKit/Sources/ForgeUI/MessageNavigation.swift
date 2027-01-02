@@ -72,7 +72,7 @@ extension Whereabouts {
     func follow(_ destination: MessageDestination) {
         switch destination {
         case .project(let name): push(.project(name))
-        case .card(let number): push(.card(number))
+        case .card(let number): push(.originalCard(number))
         case .bot(let name): push(.bot(name))
         #if os(macOS)
         case .file(let project, let name): push(.file(project: project, name: name))

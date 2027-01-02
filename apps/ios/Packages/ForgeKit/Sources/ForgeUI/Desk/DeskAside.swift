@@ -26,7 +26,9 @@ struct DeskPutBack: View {
             Text("Pixelbots saves your files before a git command throws them away.")
         } rows: {
             if let why = problem ?? saved.problem { FailureLine(words: flowing(why)) }
-            if saved.value?.isEmpty == true { EmptyLine("Nothing was thrown away yet.") }
+            if saved.value?.isEmpty == true, saved.problem == nil, problem == nil {
+                EmptyLine("No saved copies to restore.")
+            }
             ForEach(saved.value ?? [], id: \.id) { snapshot in row(snapshot) }
         } buttons: {
             DeskLeave("Done", act: leave)

@@ -7,17 +7,19 @@ extension EnvironmentValues {
     @Entry var factoryWorkSession: Session? = nil
 }
 
-/// The same native-menu item in both apps. No confirmation: resume undoes it.
+/// The same pause control in both apps. No confirmation: resume undoes it.
 struct WorkMenuItem: View {
     let work: FactoryWork
     /// The phone supplies native pause/play symbols; the Mac keeps its label.
     var symbol: String?
+    var close: () -> Void = {}
 
     var body: some View {
         if work.isAvailable {
             Button {
                 // Capture the choice now, rather than toggling a later state.
                 let paused = work.isPaused
+                close()
                 Task { if paused { await work.resume() } else { await work.pause() } }
             } label: {
                 if let symbol {
@@ -60,8 +62,7 @@ struct WorkPauseLine: View {
                 .type(.footnote)
                 .foregroundStyle(Paint.muted)
                 // The prompt's text, not its outer glass or microphone.
-                .padding(.leading, isDesk ? (Fixed.prompt - Space.tap) / 2 + Space.s + Space.tap
-                    : (Phone.promptHeight - Space.tap) / 2 + Space.s)
+                .padding(.leading, ((isDesk ? Fixed.prompt : Phone.promptHeight) - Space.tap) / 2 + Space.s)
                 .accessibilityElement(children: .contain)
             }
             .transaction { $0.animation = nil }

@@ -9,6 +9,7 @@ struct DeskWorkRow: View {
     let title: String
     let bot: String?
     let under: String
+    var card: Int?
     var mark: PixelMark?
     var time: String?
     var hasFace = true
@@ -18,34 +19,46 @@ struct DeskWorkRow: View {
     @Environment(\.measures) private var measures
 
     var body: some View {
+        row.buttonStyle(DeskRowStyle(hangs: true))
+            .opensInlineCard()
+    }
+
+    private var face: some View {
+        FaceView(look: bot.flatMap { store.looks[$0] }, pixel: Pixel.row, works: works)
+    }
+
+    private var row: some View {
         Button(action: open) {
-            HStack(spacing: Space.m) {
-                if hasFace {
-                    FaceView(look: bot.flatMap { store.looks[$0] }, pixel: Pixel.row, works: works)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(verbatim: inALine(title)).type(.body).foregroundStyle(Paint.text)
-                    HStack(spacing: Space.xs) {
-                        if let mark {
-                            Text(mark, pixel: Pixel.of(measures.footnote.size))
-                                .foregroundStyle(mark == .dot ? Paint.attention : .failed)
-                        }
-                        Text(verbatim: inALine(under))
-                            .type(.footnote)
-                            .foregroundStyle(mark == .dot ? Paint.text : .muted)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if let time {
-                    Text(verbatim: time).type(.footnote).foregroundStyle(Paint.muted)
-                }
-            }
-            .multilineTextAlignment(.leading)
-            .padding(.vertical, Space.xs)
-            .contentShape(.rect)
+            label
         }
-        .buttonStyle(DeskRowStyle(hangs: true))
         .accessibilityElement(children: .combine)
+    }
+
+    private var label: some View {
+        HStack(spacing: Space.m) {
+            if hasFace { face }
+            VStack(alignment: .leading, spacing: 0) {
+                InlineCardTitle(title: inALine(title), number: card).type(.body).foregroundStyle(Paint.text)
+                HStack(spacing: Space.xs) {
+                    if works && mark == nil {
+                        StateMark(standing: .working).accessibilityHidden(true)
+                    } else if let mark {
+                        Text(mark, pixel: Pixel.of(measures.footnote.size))
+                            .foregroundStyle(mark == .dot ? Paint.attention : .failed)
+                    }
+                    Text(verbatim: inALine(under))
+                        .foregroundStyle(mark == .dot ? Paint.text : .muted)
+                }
+                .type(.footnote)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let time {
+                Text(verbatim: time).type(.footnote).foregroundStyle(Paint.muted)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.vertical, Space.xs)
+        .contentShape(.rect)
     }
 }
 #endif

@@ -25,6 +25,7 @@ struct ForgeMacApp: App {
             away: Entry(keeper, clock: .phone))
         #if DEBUG
             guard let file = Self.said(after: "-picture") else { return }
+            NSApplication.shared.setActivationPolicy(.prohibited)
             let page = page
             Task { await Picture.take(of: page, into: file, after: 3) }
         #endif
@@ -34,6 +35,10 @@ struct ForgeMacApp: App {
         WindowGroup { page.environment(\.startForge, Engine.start) }
             .defaultSize(width: 1_180, height: 780)
             .windowStyle(.hiddenTitleBar)
+            #if DEBUG
+            .defaultLaunchBehavior(Self.said(after: "-picture") == nil ? .automatic : .suppressed)
+            .restorationBehavior(Self.said(after: "-picture") == nil ? .automatic : .disabled)
+            #endif
     }
 
     @ViewBuilder private var page: some View {

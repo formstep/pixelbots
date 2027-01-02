@@ -28,9 +28,18 @@ private func written(_ hex: UInt32, _ cover: Double) -> String {
     return "\(name) at \(Int((cover * 100).rounded()))%"
 }
 
+@Test func darkComposerStandsApartFromTheCanvas() {
+    let surface = Paint.panel.values.dark
+    #expect(contrast(Paint.edge.values.dark, Paint.canvas.values.dark) >= 3)
+    #expect(contrast(Paint.edge.values.dark, surface) >= 3)
+    #expect(contrast(Paint.promptHint.values.dark, surface) >= 4.5)
+    // The native glass over chat can be lighter than the solid fallback.
+    #expect(contrast(Paint.promptHint.values.dark, 0x3F3F3F) >= 4.5)
+}
+
 @Test func theColorsAreDesignMds() throws {
     var seen: [String] = []
-    for row in try rows(after: "## Color", until: "**What a color means") {
+    for row in try rows(after: "## Colors", until: "**What a color means") {
         let roles = names(row[0])
         // `stage`, `on-stage` are one row and the same in both.
         let cells = { (cell: String) in names(cell).isEmpty ? [cell] : names(cell) }
@@ -46,6 +55,28 @@ private func written(_ hex: UInt32, _ cover: Double) -> String {
     }
     #expect(Set(seen) == Set(Paint.allCases.map(\.rawValue)))
     #expect(seen.count == Paint.allCases.count)
+}
+
+@Test func launchMatchesTheDarkCanvas() throws {
+    struct Catalog: Decodable {
+        struct Swatch: Decodable {
+            struct Color: Decodable { let components: [String: String] }
+            let color: Color
+            let appearances: [[String: String]]?
+        }
+        let colors: [Swatch]
+    }
+    let catalog = try Repository.json(
+        Catalog.self, "apps/ios/App/Assets.xcassets/LaunchGround.colorset/Contents.json")
+    let night = try #require(catalog.colors.first {
+        $0.appearances?.contains(["appearance": "luminosity", "value": "dark"]) == true
+    })
+    let components = night.color.components
+    for (channel, shift) in [("red", 16), ("green", 8), ("blue", 0)] {
+        let value = try #require(components[channel].flatMap(Double.init))
+        #expect(UInt32((value * 255).rounded()) == (Paint.canvas.values.dark >> shift) & 0xff)
+    }
+    #expect(components["alpha"].flatMap(Double.init) == 1)
 }
 
 /// WCAG's contrast of what the code has.

@@ -16,22 +16,27 @@ struct DeskBotMenu: View {
 
     var body: some View {
         Menu {
-            ForEach(DeskBotDetail.allCases, id: \.self) { detail in
-                Button(detail.rawValue, systemImage: detail.icon) {
-                    whereabouts.push(.botDetail(bot, detail))
-                }
-            }
+            Self.actions(for: bot, in: whereabouts)
         } label: {
             Image(systemName: "ellipsis")
                 .font(.headline)
                 .foregroundStyle(Paint.text)
-                .frame(width: Desk.button, height: Desk.button)
-                .background(Paint.panel, in: .circle)
+                .frame(width: Desk.answer, height: Desk.answer)
+                .modifier(ControlGlass(shape: Circle()))
                 .lighterWhenOver(in: Circle())
         }
         .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: "More for \(inALine(bot))"))
         .help("Memory and permissions")
+    }
+
+    static func actions(for bot: String, in whereabouts: Whereabouts) -> some View {
+        ForEach(DeskBotDetail.allCases, id: \.self) { detail in
+            Button(detail.rawValue, systemImage: detail.icon) {
+                whereabouts.push(.botDetail(bot, detail))
+            }
+            .labelStyle(.titleAndIcon)
+        }
     }
 }
 

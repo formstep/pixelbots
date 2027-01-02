@@ -309,3 +309,29 @@ struct Opening<Label: View>: View {
         }
     }
 }
+
+extension Text {
+    static func cardNumber(_ number: Int) -> Text {
+        Text(verbatim: "#\(number)").underline()
+    }
+}
+
+/// A standalone dependency where there is no title.
+struct CardNumberLink: View {
+    let number: Int
+
+    @Environment(Whereabouts.self) private var whereabouts
+    @Environment(\.isDesk) private var isDesk
+
+    var body: some View {
+        let minimum: CGFloat? = isDesk ? nil : Space.tap
+        Button { whereabouts.push(.originalCard(number)) } label: {
+            Text.cardNumber(number).foregroundStyle(Paint.muted)
+                .fixedSize()
+                .frame(minWidth: minimum, minHeight: minimum, alignment: .leading)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: "Open card #\(number)"))
+    }
+}

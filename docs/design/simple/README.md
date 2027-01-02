@@ -14,7 +14,7 @@ The factory runs by itself under its lead. A person comes to talk to the lead, t
 2. **One kind of row for work:** the bot's face, the work's name, and under it how it stands. Where the page is one bot's, no face.
 3. **Each reply identifies its author.** The bot's face, name and muted time stand together, including for
    the lead. Your own time stands below your words.
-4. **Keep a card's number** in Chat and on the iPhone work page. List rows still use the title.
+4. **Keep a card's number** in Chat, on both work pages and in project rows and results. Underline the number immediately after the last word of the title. A click or tap on it opens the card details.
 5. **The marks are the ones Onur chose** (`PixelMark`, [DESIGN.md](../../../apps/ios/DESIGN.md#marks)): the moving tiles for a bot at work, the blue pixel dot
    for "needs you", the broken block for "got stuck". The same ones under a face, in the sidebar, in a row and in the white button over the prompt.
 
@@ -28,7 +28,7 @@ The factory runs by itself under its lead. A person comes to talk to the lead, t
 
 **In the Mac's sidebar the bots stand over the projects, and the lead is the first of them** (Onur, 2026-12-31). There's no row "Chat": the lead's row opens the talk with it, and has its face, its present name, a bot's
 marks and the count of what waits. It's always large and stays in sight at the top while everything under it scrolls. There's no chat of the whole factory beside it: `@developer` is answered
-by developer in the same talk, and everybody's results and questions come there. The iPhone's first tab keeps its chat icon, as the Bots tab is a face already; the lead's name opens its page.
+by developer in the same talk, and everybody's results and questions come there. The iPhone's first tab keeps its chat icon, as the Bots tab is a face already; tapping Chat in the top bar opens the lead’s page.
  `+` beside Projects and Bots on the Mac begins the sentence in the chat, as today.
 
 ## Chat
@@ -50,7 +50,7 @@ by developer in the same talk, and everybody's results and questions come there.
 The chat is home: whatever a bot names or finishes there opens with one click, and one step back leads to where you were.
 
 - **What's finished comes into the chat** (`mac-chat-result`, `iphone-chat`) as a bubble under the face of the bot that did it: a small picture of how it is now, whole and never cut, the sentence on what
-  a person can do now, the card number and title, and the project. All of it is one link to its page, the picture too. Without a picture it's the sentence alone. It comes once the work is accepted, in the place
+  a person can do now, the project and title followed by the card number. The number opens the original card. The rest opens the work, including the picture and blank space. Without a picture it's the sentence alone. It comes once the work is accepted, in the place
   of the line "You said … is done", so nothing is said twice. Several at once stand one under the other, at most three, then "4 more in shop", which opens the project's Done.
 - **Names in a message are links.** Use `@` and `#` in the text. Faces belong above the bubbles.
   A reference like `#83` keeps its number and shows the full card title. A bot's name after `@` opens its page.
@@ -72,7 +72,7 @@ A project is one page with everything of it, the same on both apps (`mac-project
 
 1. Its name, the faces of its bots (each opens its bot), and one sentence on where it stands.
 2. **Now:** what's going on, what needs you, what got stuck.
-3. **Done:** the three newest results beside each other, each with its picture as it is now, its sentence and the day; one without a picture has the sentence in the picture's place. "All 23" at the end of the
+3. **Done:** the three newest results beside each other, each with its picture as it is now, its sentence, card number and day; one without a picture has the sentence in the picture's place. "All 23" at the end of the
    line opens every result of the project, the newest first, with before and after side by side (332 wide each on the Mac).
 4. **Next:** the first two or three, and "All 14" at the end of the line.
 5. **Files:** one line with "All 6". The project's documents, such as a spec or a design, are among them; what holds for the whole factory, such as the glossary, stays in Knowledge.
@@ -99,7 +99,7 @@ arrow keys on the Mac, a swipe on the iPhone, with the word "Before" or "After" 
 ## A piece of work
 
 One page for a card, whether it's under way or finished, and the same one from the chat, a project and a bot.
-Under way: its name, what was asked, and Now with the bot's last word and "Stop". Finished: the sentence of its result as its title, before and after, what was tried, what was asked.
+Show the latest update before the request. Active work has Stop. Finished: the sentence of its result as its title, before and after, what was tried, what was asked.
 
 ## What goes from view
 

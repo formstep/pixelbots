@@ -264,16 +264,19 @@ private func drawn(_ lead: Lead) -> String {
 
     /// apps/ios/DESIGN.md, "Bars and materials": what stands in the middle.
     @Test func aPushedScreensBarSaysWhatItIs() {
-        let title = { (place: Place) in barTitle(place, factory: "acme") }
-        #expect(title(.project("shop")) == "shop" && title(.chat("shop")) == "shop")
-        #expect(title(.project("a\u{202E}b")) == "a⟨U+202E⟩b")
-        #expect(title(.factorysChat) == "acme", "the factory's chat is the factory's")
-        #expect(title(.card(83)) == "#83")
-        #expect(
-            [.quiet, .activity, .used, .routines, .runs].map(title)
-                == ["Quiet projects", "Activity", "Used", "Routines", "Runs"])
-        for place in [Place.bot("tester"), .run(152), .routine("nightly-e2e")] {
-            #expect(title(place) == nil, "its own head says it")
+        let title = { (place: Place) in phoneBarTitle(place, store: nil) }
+        let routes: [(Place, String)] = [
+            (.project("shop"), "Project"), (.chat("shop"), "Project"),
+            (.project("a\u{202E}b"), "Project"), (.projectResults("shop"), "Done"),
+            (.next("shop"), "Next"), (.factorysChat, "Chat"), (.conversation(.lead), "Chat"),
+            (.ask(41), "Chat"), (.questions, "Chat"), (.message(.lead, "1"), "Message"),
+            (.card(83), "Card"), (.originalCard(83), "Card"), (.asked(card: 83), "Details"),
+            (.quiet, "Quiet projects"), (.activity, "Bots"), (.used, "Usage & limits"),
+            (.routines, "Routines"), (.routine("daily"), "Routines"), (.runs, "Bots"),
+            (.bot("tester"), "Bots"), (.old("tester"), "Bots"), (.run(152), "Bots"),
+        ]
+        for (place, label) in routes {
+            #expect(title(place) == label, "\(place)")
         }
     }
 

@@ -51,6 +51,26 @@ struct EmptyLine: View {
     }
 }
 
+/// A whole section with no entries after a successful read.
+struct EmptyGuidance: View {
+    let title: LocalizedStringKey
+    let next: LocalizedStringKey
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            Text(title).type(.headline).foregroundStyle(Paint.text).accessibilityAddTraits(.isHeader)
+            Text(next).type(.body).foregroundStyle(Paint.muted)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    static let project = EmptyGuidance(
+        title: "No cards yet", next: "Describe the first task for this project in the message field below.")
+    static let results = EmptyGuidance(
+        title: "No results yet", next: "Accepted results appear here when a pixelbot finishes a card.")
+}
+
 /// A read that failed: forged's own words, and another try. What was there
 /// stays under it.
 struct FailureLine: View {
@@ -128,8 +148,23 @@ struct ReachLine: View {
     @Environment(\.isDesk) private var isDesk
     @Environment(\.measures) private var measures
 
+    #if os(macOS)
+    @Environment(\.isDogfoodWindow) private var isDogfood
+    #endif
+
+    private var guidance: String {
+        #if os(macOS)
+        if isDogfood, device == .here, reach.kind == .macAway {
+            let age = reach.words(in: calendar, on: device, canStart: true)
+            let command = "Run \(Dogfood.startCommand) in the Pixelbots repository to reconnect."
+            return age.isEmpty ? command : "\(command) \(age)"
+        }
+        #endif
+        return reach.words(in: calendar, on: device, canStart: canStart)
+    }
+
     var body: some View {
-        let words = reach.words(in: calendar, on: device, canStart: canStart)
+        let words = guidance
         let text = RowText(
             title: Text(verbatim: reach.head(on: device)),
             second: words.isEmpty ? nil : SecondLine(.words(words)))
@@ -241,6 +276,8 @@ struct SkeletonRows: View {
 }
 
 enum Motion {
+    static let tabTime: TimeInterval = 0.24
+    static let tabLift: CGFloat = 0.08
     /// What comes, goes, or takes another's place in a list.
     static let fade = Animation.easeInOut(duration: fadeTime)
     /// The same in seconds, for a window, which SwiftUI doesn't fade.

@@ -12,7 +12,7 @@ import SwiftUI
 /// first, `-light` draws it in light whatever the phone is set to, and
 /// `-talks` shows the button to talk where the device knows no speech.
 @main
-struct ForgeApp: App {
+struct PixelbotsApp: App {
     private enum Way {
         case demo(Session)
         case mac(Entry)

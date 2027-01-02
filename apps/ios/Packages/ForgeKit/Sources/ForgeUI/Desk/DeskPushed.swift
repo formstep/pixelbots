@@ -12,10 +12,13 @@ struct DeskPushed: View {
         switch place {
         case .card(let number), .asked(let number):
             DeskCardPage(session: session, store: store, number: number)
+        case .originalCard(let number):
+            OriginalCardPage(session: session, store: store, number: number, tab: .chats)
+                .onDesk("Card", wide: Desk.workPage)
         case .file(let project, let name):
             DeskFiles(session: session, store: store, project: project, opening: name)
         case .document(_, let id):
-            DeskDocument(session: session, store: store, id: id, words: "").onDesk("", saysName: false)
+            DeskDocument(session: session, store: store, id: id, words: "").onDesk("Document")
         case .projectResults(let name):
             DeskResults(session: session, store: store, project: name)
         case .project(let name), .chat(let name), .next(let name):
@@ -27,8 +30,7 @@ struct DeskPushed: View {
         case .conversation(let talk):
             ChatScreen(session: session, store: store, talk: talk).onDesk("Chat")
         case .factorysChat:
-            ChatScreen(session: session, store: store, talk: .lead).onDesk(store.lead?.id ?? "Chat")
-                .environment(\.deskHeadFace, store.lead.flatMap { store.looks[$0.id] })
+            ChatScreen(session: session, store: store, talk: .lead).onDesk("Chat")
         case .activity, .runs:
             DeskBot(session: session, store: store)
         case .run(let number):

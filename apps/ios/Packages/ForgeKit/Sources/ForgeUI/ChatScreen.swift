@@ -257,10 +257,10 @@ struct ChatScreen: View {
         })
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.screen = $0 }
         .docked(
-            hint, writer, under: room.head, fades: !showsNewest, isWriting: $isWriting)
+            hint, writer, under: room.head, isWriting: $isWriting)
         .environment(\.questionContext, talk == .lead ? QuestionContext(store: store, seen: seen) : nil)
         .background(Paint.canvas)
-        .chatBar(isDesk || isGone ? nil : who(seen), isLead: talk == .lead)
+        .chatBar(isDesk || isGone || talk == .lead ? nil : who(seen))
         .watchesAnswers(of: store)
         .modifier(OpensCards())
         .environment(\.messageNames, store.messageNames(includingFiles: isDesk, catalog: catalog))
@@ -314,8 +314,7 @@ struct ChatScreen: View {
 
     private func cardHead(_ detail: CardDetail, _ seen: Seen) -> some View {
         CardHead(
-            card: detail.card, then: seen.next(after: detail.card), looks: seen.looks,
-            warning: detail.titleWarning)
+            card: detail.card, then: seen.next(after: detail.card), looks: seen.looks)
     }
 
     // MARK: Its lines
@@ -573,7 +572,7 @@ struct ChatScreen: View {
                                 .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))
                                 .overlay {
                                     RoundedRectangle(cornerRadius: Corner.bubble)
-                                        .strokeBorder(Paint.fieldEdge, lineWidth: Space.hair)
+                                        .hairline()
                                 }
                                 .frame(minHeight: Space.tap)
                                 .contentShape(.rect)

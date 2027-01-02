@@ -254,7 +254,7 @@ struct Over: View {
             } else if isDesk, text.hasPrefix("/") {
                 CommandLine(text: text)
             } else if let starts = Starts.writing(text, writer.place, preview, store.leader) {
-                StartsLine(starts: starts, looks: looks)
+                StartsLine(starts: starts, looks: looks, wraps: true)
                     .modifier(PromptTab())
                     .padding(.horizontal, Corner.field)
                     .onChange(of: starts, initial: true) { _, starts in
@@ -381,17 +381,12 @@ struct StartsLine: View {
     let looks: Looks
     var opens = false
     var mark: Standing?
-    var isFromOutside = false
+    var wraps = false
 
     @Environment(\.measures) private var measures
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            if isFromOutside {
-                Symbol.warns.drawn(marking: .subheadline, measures)
-                    .foregroundStyle(Paint.bad)
-                    .accessibilityHidden(true)
-            }
             if starts.isBad {
                 Symbol.failed.drawn(beside: .subheadline, measures)
                     .foregroundStyle(Paint.failed)
@@ -402,7 +397,8 @@ struct StartsLine: View {
             words
                 .type(.subheadline)
                 .foregroundStyle(starts.isBad ? Paint.text : .muted)
-                .lineLimit(1)
+                .lineLimit(wraps ? Fixed.recipientLines : 1)
+                .fixedSize(horizontal: false, vertical: true)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let mark, let symbol = mark.mark {
@@ -438,7 +434,7 @@ struct ChipStyle: ButtonStyle {
                     .animation(nil, value: configuration.isPressed)
             }
             .overlay {
-                Capsule(style: .circular).strokeBorder(Paint.fieldEdge, lineWidth: Space.hair)
+                Capsule(style: .circular).hairline()
             }
             .contentShape(.capsule)
     }

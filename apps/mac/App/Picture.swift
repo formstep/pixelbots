@@ -15,10 +15,14 @@ enum Picture {
             defer: false)
         window.titlebarAppearsTransparent = true
         window.contentView = NSHostingView(rootView: page)
-        window.orderFrontRegardless()
+        // Render the view tree directly. Ordering this window in would interrupt
+        // the foreground app for each screenshot in a batch.
+        window.contentView?.layoutSubtreeIfNeeded()
         try? await Task.sleep(for: .seconds(seconds))
         defer { exit(0) }
-        guard let view = window.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+        guard let view = window.contentView else { return }
+        view.layoutSubtreeIfNeeded()
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
         else { return }
         view.cacheDisplay(in: view.bounds, to: bitmap)
         try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(filePath: file))

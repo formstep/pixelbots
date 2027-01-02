@@ -20,11 +20,22 @@ extension Ask.Target {
 }
 
 extension AskPage {
+    private static let asOwner = Fact("as", "you, on your Mac")
+    private static let oneCall = Fact("covers", "this one call")
+
+    /// A summary is safe only for this exact scope. A partial command,
+    /// granted secrets or any future facts must be presented in full.
+    public var simpleCommandScope: String? {
+        guard case .command = box.first,
+            facts.filter({ $0.name != "asked" }) == [Self.asOwner, Self.oneCall] else { return nil }
+        return "Runs once as you on your Mac."
+    }
+
     mutating func ask(_ permission: Ask.Permission, _ who: String) {
         answers = .signed("Allow once", "Deny")
         onlyOnMac =
             if case .command = permission.target {
-                "Keeping a rule or changing the command is done on your Mac."
+                "Edit the command or save a rule on your Mac."
             } else {
                 "Keeping a rule is done on your Mac."
             }
@@ -35,7 +46,7 @@ extension AskPage {
         case .command(let command):
             box = [.command(command.line)]
             add(Fact("in", Self.code(command.cwd)), reason)
-            facts = [Fact("as", "you, on your Mac")]
+            facts = [Self.asOwner]
             if command.asking != [command.line], !command.asking.isEmpty {
                 facts.append(Fact("asking", command.asking.map(Self.code).joined(separator: "\n")))
             }
@@ -45,7 +56,7 @@ extension AskPage {
                 }
                 facts.append(Fact("gives", each.joined(separator: "\n")))
             }
-            facts.append(Fact("covers", "this one call"))
+            facts.append(Self.oneCall)
         case .file(let file): ask(file, reason)
         case .card(let card):
             box = [.title(inALine(card.title))] + Self.words(card.description)

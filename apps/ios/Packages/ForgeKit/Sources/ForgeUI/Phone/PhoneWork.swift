@@ -3,8 +3,16 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
+extension FactoryStore {
+    /// The navigation title and the body change together as results arrive.
+    func phoneResult(for number: Int) -> ResultInfo? {
+        guard self[card: number].value?.card.isDone == true else { return nil }
+        return shelf.result(ofCard: number)
+    }
+}
+
 /// One work page rather than another conversation. Its text retains its
-/// author and outside-content warnings. What you write on it goes to Chat.
+/// author. What you write on it goes to Chat.
 struct PhoneWork: View {
     let session: Session
     let store: FactoryStore
@@ -16,12 +24,8 @@ struct PhoneWork: View {
     private var detail: CardDetail? { store[card: number].value }
     private var gone: Bool { store.isGone(.card(number)) }
 
-    private var result: ResultInfo? {
-        guard detail?.card.isDone == true else { return nil }
-        return store.shelf.result(ofCard: number)
-    }
-
     var body: some View {
+        let result = store.phoneResult(for: number)
         let chat = store.chat(.card(number))
         Page(
             session, store, tab, needs: [.bots, .projects, .boards, .runs, .asks, .results, .card(number), .history(.card(number))],
@@ -42,10 +46,10 @@ struct PhoneWork: View {
                     if let result {
                         PhoneFinishedWork(store: store, result: result)
                     } else {
-                        PhoneWorkNow(store: store, card: detail.card, seen: seen)
+                        WorkNow(store: store, card: detail.card, seen: seen)
                     }
                     if let words = detail.request(showingResult: result != nil) {
-                        PhoneSection(name: "What was asked")
+                        PhoneSection(name: "Details")
                         PhoneWorkText(detail: detail, words: words, store: store, seen: seen)
                     }
                 }

@@ -84,9 +84,8 @@ import Testing
 
     /// On the Mac's pages the moving tiles stand to the pixel where they rest
     /// with Reduce Motion: in the sidebar, on a card, in a chat's line.
-    // The simple project and bot pages name the current work without a
-    // second tiles mark. The two working bots still have theirs in the sidebar.
-    @MainActor @Test(arguments: [("board:shop", 2), ("bot:backend-developer", 2)])
+    // Two working bots in the sidebar, plus each active work row.
+    @MainActor @Test(arguments: [("board:shop", 4), ("bot:backend-developer", 3)])
     func theyMoveWhereTheyRest(_ place: String, _ count: Int) async throws {
         var setting = Self.window
         setting.isStill = false
@@ -105,16 +104,20 @@ import Testing
 
     /// The others on real pages: each as often as it's said there, and none
     /// between two pixels. Both projects that need you have a dot beside their time.
-    /// The old run link opens the work, without its former failure/step marks;
+    /// Run 145 opens card #84, with a failure mark in the status chip
+    /// and another beside the failed update.
     /// Waiting opens the chat's one question, not its old marked heading.
     @MainActor @Test(arguments: [
-        ("board:shop", PixelMark.crack, 1), ("board:shop", .dot, 8), ("run:145", .crack, 0), ("waiting", .dot, 6),
+        ("board:shop", PixelMark.crack, 1), ("board:shop", .dot, 8), ("run:145", .crack, 2), ("waiting", .dot, 6),
     ])
     func allAreSharpOnTheirPages(_ place: String, _ mark: PixelMark, _ count: Int) async throws {
         let stage = try await desk(place, Self.window, isInFront: true)
         _ = try stage.picture()
         let paint = mark == .crack ? Paint.failed : .attention
-        #expect(try stage.picture().finds(mark, in: paint, .dark, scale: Drawn.scale) == count)
+        let picture = try stage.picture()
+        if place == "run:145" { try picture.keep("desk-run-145") }
+        let found = picture.finds(mark, in: paint, .dark, scale: Drawn.scale)
+        #expect(found == count)
     }
 
     /// One that comes later is where the others are.

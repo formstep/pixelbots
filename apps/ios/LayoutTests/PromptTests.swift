@@ -12,7 +12,7 @@ final class PromptTests: XCTestCase {
         link.refuse(.channelPreview, "not now")
         let session = try await Demo(link: link).session
         for scheme in [ColorScheme.dark, .light] {
-            for tab in [Tabs.projects, .waiting] {
+            for tab in [Tabs.projects, .bots] {
                 for draft in ["row", "row\nrow", Self.long] {
                     let stage = try PhoneStage(session, tab: tab, draft: draft, scheme: scheme)
                     defer { stage.close() }
@@ -38,7 +38,7 @@ final class PromptTests: XCTestCase {
         let link = StagedLink()
         link.refuse(.channelPreview, "not now")
         let session = try await Demo(link: link).session
-        for tab in [Tabs.projects, .waiting] {
+        for tab in [Tabs.projects, .bots] {
             let stage = try PhoneStage(session, tab: tab, draft: Self.long, scheme: .dark)
             defer { stage.close() }
             let first = try await stage.field()

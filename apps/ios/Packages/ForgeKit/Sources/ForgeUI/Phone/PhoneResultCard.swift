@@ -13,26 +13,34 @@ struct PhoneResultCard: View {
 
     var body: some View {
         let words = flowing(result.words)
-        let under = [inALine(result.bot), seen.moment.day(result.atMs)].joined(separator: " · ")
         VStack(alignment: .leading, spacing: 0) {
-            // Before the pictures too: they're what you'd rely on.
-            if result.tainted { PhoneResultWarning().padding([.horizontal, .top], Space.l) }
             if PictureSide.allCases.contains(where: result.has) {
                 PhoneResultPair(store: store, result: result)
-                    .padding(Space.l)
-                    .background(Paint.raised, in: .rect(cornerRadius: Corner.bubble))
+                    .padding(Space.s)
                     .padding([.horizontal, .top], Space.s)
+                    .background {
+                        // Tapping the gutter also opens the work. The two
+                        // picture controls above it still open the viewer.
+                        Opening(place: .card(result.card), spoken: words) {
+                            RoundedRectangle(cornerRadius: Corner.bubble)
+                                .fill(Paint.raised)
+                                .padding([.horizontal, .top], Space.s)
+                                .contentShape(.rect)
+                        }
+                        .accessibilityHidden(true)
+                    }
             }
-            Opening(place: .card(result.card), spoken: "\(words), \(under). Opens the work") {
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(verbatim: words).type(.headline).foregroundStyle(Paint.text)
-                    Text(verbatim: under).type(.subheadline).foregroundStyle(Paint.muted)
+            Opening(place: .card(result.card), spoken: "\(words), \(inALine(result.bot)), \(seen.moment.heading(result.atMs)). Opens the work") {
+                VStack(alignment: .leading, spacing: Space.s) {
+                    InlineCardTitle(title: words, number: result.card)
+                        .type(.headline).foregroundStyle(Paint.text)
+                    ResultCaption(result: result, moment: seen.moment, looks: seen.looks, onPanel: true)
                 }
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(Space.l)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(.rect)
             }
+            .opensInlineCard()
         }
         .modifier(ResultGround())
     }
@@ -44,6 +52,6 @@ struct ResultGround: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: Corner.field, style: .continuous)
         content
             .background(Paint.panel, in: shape)
-            .overlay { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+            .overlay { shape.hairline() }
     }
 }

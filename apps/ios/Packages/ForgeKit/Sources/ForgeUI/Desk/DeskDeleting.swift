@@ -57,7 +57,8 @@ extension View {
     func deletes(_ it: Deletable, by deleting: Deleting, in store: FactoryStore) -> some View {
         contextMenu {
             if store.isHere {
-                Button("Delete…", role: .destructive) { Task { await deleting.ask(it, in: store) } }
+                Button("Delete…", systemImage: "trash", role: .destructive) { Task { await deleting.ask(it, in: store) } }
+                    .labelStyle(.titleAndIcon)
             }
         }
     }

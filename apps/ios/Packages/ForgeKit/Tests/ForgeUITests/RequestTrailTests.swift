@@ -14,15 +14,21 @@ import Testing
     }
 
     @Test func eachBotOpensItsOwnMemoryAndPermissions() async throws {
+        let center = NotificationCenter.default
+        let observer = center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { _ in
+            Issue.record("The offscreen test started tracking a native menu.")
+        }
+        defer { center.removeObserver(observer) }
+
         let demo = try await Demo(link: RequestTrailLink())
         let bots = demo.store.team.map(\.id)
         #expect(bots.count == 6)
         for bot in bots {
             for name in ["Memory", "About & permissions"] {
-                // Cancelling native menu tracking in an offscreen window can prevent
-                // the next menu from opening there. Give each selection its own window.
+                let navigation = Whereabouts()
                 let session = Session(link: RequestTrailLink(), clock: .demo())
-                let stage = try await Stage(DeskView(session: session, opening: "chat"), of: session, window(1180))
+                let desk = DeskView(session: session, opening: "chat", whereabouts: navigation)
+                let stage = try await Stage(desk, of: session, window(1180))
                 try await until { session.shown?.bots.value != nil }
                 let store = try #require(session.shown)
                 store.chat(.lead).draft = "Keep this draft"
@@ -35,7 +41,11 @@ import Testing
                 let more = try #require(page.first { $0.role == "AXMenuButton" && $0.frame.minX >= Desk.sidebar.ideal })
                 let title = try #require(page.first { $0.role == "AXStaticText" && $0.label == bot })
                 if bot == "tester", name == "Memory" { try stage.picture().keep("mac-bot-menu") }
-                let menu = try await stage.openMenu(more)
+                #expect(more.isOn)
+                // A native popup tracks the user's keyboard even when its parent is offscreen.
+                // Build the same menu items and dispatch the action without presenting it.
+                let menu = NSHostingMenu(rootView: DeskBotMenu.actions(for: bot, in: navigation))
+                menu.update()
                 let items = menu.items.filter { !$0.isSeparatorItem }
                 #expect(items.map(\.title) == ["Memory", "About & permissions"])
                 #expect(items.allSatisfy { $0.image != nil })
@@ -50,7 +60,7 @@ import Testing
                 let heading = try #require(opened.first { $0.role == "AXStaticText" && $0.label == bot })
                 #expect(abs(heading.frame.minY - title.frame.minY) <= 1)
                 if name == "Memory" {
-                    #expect(opened.contains { $0.label.contains("learned on") || $0.label.contains("hasn't noted anything yet") })
+                    #expect(opened.contains { $0.label.contains("learned on") || $0.label.contains("No saved notes") })
                 }
                 #expect(opened.contains { $0.isSelected && ($0.label == bot || $0.label.hasPrefix(bot + ",")) })
                 if bot == "tester" { try stage.picture().keep(name == "Memory" ? "mac-memory" : "mac-about") }
@@ -116,7 +126,7 @@ import Testing
         try await stage.scroll()
         let heard = try await stage.heard()
         let request = description == "Description of the original request" ? description : title
-        #expect(heard.contains { $0.label == "What was asked" } == (description != "absent"))
+        #expect(heard.contains { $0.label == "Details" } == (description != "absent"))
         if description != "absent" { #expect(heard.contains { $0.label.contains(request) }) }
         #expect(demo.store[card: 80].value?.card.title == title)
     }
@@ -133,8 +143,13 @@ import Testing
         try await until { demo.store[card: 80].value != nil && demo.store.shelf.results.value != nil }
         try await stage.scroll()
         let heard = try await stage.heard()
-        let titleFrames = Set(heard.filter { $0.label == title }.map { $0.frame.debugDescription })
-        #expect(titleFrames.count == 1, "one drawn title; SwiftUI may expose the same element twice")
+        // Selectable Mac text includes the inline suffix in its value.
+        // The phone speaks the number through the adjacent action.
+        let titles = heard.filter {
+            $0.label == title || (desk && !hasResult && $0.label == "\(title)\u{a0}#80")
+        }
+        let titleFrames = Set(titles.map { $0.frame.debugDescription })
+        #expect(titleFrames.count == 1, "one drawn title in \(heard.map(\.label))")
         #expect(!heard.contains { $0.label == "What the card asks for, written by you" })
         if hasResult { #expect(heard.contains { $0.label == "What the card asks for" }) }
     }

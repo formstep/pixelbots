@@ -8,20 +8,17 @@ struct PhoneWorkRow: View {
     let card: CardInfo
     let seen: Seen
 
-    private var place: Place {
-        // The current ask pages stay intact until #328 supplies the shared tray.
-        if let ask = seen.store.waitingAsks.first(where: { seen.store.place(of: $0).card == card.number }) {
-            return .ask(ask.id)
-        }
-        return .card(card.number)
-    }
-
     var body: some View {
         let second = PhoneProjectWork.second(card)
-        Opening(place: place, spoken: [PhoneProjectWork.bot(card), inALine(card.title), second.spoken].compactMap(\.self).joined(separator: ", ")) {
+        let bot = PhoneProjectWork.bot(card)
+        let spoken = [bot, inALine(card.title), second.spoken].compactMap(\.self).joined(separator: ", ")
+        let ask = seen.store.waitingAsks.first { seen.store.place(of: $0).card == card.number }
+        let place = ask.map { Place.ask($0.id) } ?? .card(card.number)
+        Opening(place: place, spoken: spoken) {
             PhoneWorkLine(
-                title: inALine(card.title), second: second,
-                look: PhoneProjectWork.bot(card).flatMap { seen.looks[$0] })
+                title: inALine(card.title), second: second, look: bot.flatMap { seen.looks[$0] },
+                number: card.number)
         }
+        .opensInlineCard()
     }
 }

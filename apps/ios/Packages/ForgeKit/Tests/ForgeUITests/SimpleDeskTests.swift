@@ -19,10 +19,29 @@ import Testing
         return (stage, session)
     }
 
-    @Test func theChatTitleAndTheLeadRepliesEachIdentifyTheLead() async throws {
+    @Test func failedWorkHasALatestUpdateAndItsState() async throws {
+        let (stage, _) = try await stage("card:84")
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label == "Latest update" })
+        #expect(heard.contains { $0.label == "Status: failed" })
+        #expect(heard.contains { $0.label == "Assigned to: backend-developer" && $0.role == "AXButton" })
+        #expect(heard.contains { $0.label.hasPrefix("backend-developer,") && $0.label.contains(":") })
+    }
+
+    @Test func aBlockerOpensTheOriginalCardWithoutInventingAnUpdate() async throws {
+        let (stage, _) = try await stage("card:88")
+        let heard = try await stage.heard()
+        #expect(!heard.contains { $0.label == "Latest update" })
+        let link = try #require(heard.first { $0.role == "AXButton" && $0.label == "Blocked by: #83" })
+        link.press()
+        try await stage.settle()
+        #expect(try await stage.heard().contains { $0.label.contains("#83, original card") })
+    }
+
+    @Test func chatNamesThePageAndTheRepliesIdentifyTheLead() async throws {
         let (stage, _) = try await stage("chat")
         let heard = try await stage.heard()
-        #expect(heard.filter { $0.role == "AXHeading" && $0.label == "lead" }.count == 1)
+        #expect(heard.filter { $0.role == "AXHeading" && $0.label == "Chat" }.count == 1)
         #expect(heard.contains { $0.role == "AXHeading" && $0.label.hasPrefix("lead,") && $0.label.contains(":") })
     }
 
@@ -61,6 +80,7 @@ import Testing
         let (stage, session) = try await stage("card:83")
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label.contains("Semicolons, not commas") })
+        #expect(heard.contains { $0.label.contains("#83") })
         #expect(heard.contains { $0.label == "Now" })
         #expect(heard.contains { $0.label == "Stop" })
         #expect(heard.contains { $0.role == "AXTextField" && $0.label == "Write about this" })
@@ -77,9 +97,15 @@ import Testing
         try await Task.sleep(for: .milliseconds(800))
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label.contains("You can now refund single things") })
+        let number = try #require(heard.first { $0.role == "AXButton" && $0.label == "Open card #80" })
         #expect(heard.contains { $0.label == "What was tried" })
-        #expect(heard.contains { $0.label == "What was asked" })
+        #expect(heard.contains { $0.label == "Details" })
         #expect(!heard.contains { $0.label == "Stop" })
+        number.press()
+        try await stage.settle()
+        let original = try await stage.heard()
+        #expect(original.contains { $0.label.hasPrefix("Refund a part of an order") })
+        #expect(!original.contains { $0.label == "What was tried" })
     }
 
     @Test func stoppingWorkUsesTheExistingCancelAndKeepsThePage() async throws {
@@ -94,6 +120,26 @@ import Testing
         #expect(!heard.contains { $0.label == "Stop" })
     }
 
+    @Test func projectFilesShowTheirSourceCards() async throws {
+        let (stage, _) = try await stage("files:shop")
+        let heard = try await stage.heard()
+        let file = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("export-sample.csv") })
+        let number = try #require(heard.first { $0.role == "AXButton" && $0.label == "Open card #83" })
+        #expect(file.frame.contains(CGPoint(x: number.frame.midX, y: number.frame.midY)))
+        #expect(number.frame.minX > file.frame.minX)
+        #expect(number.frame.midY < file.frame.midY)
+        #expect(number.frame.height < file.frame.height)
+        let unlinked = try #require(heard.first { $0.label.contains("brand-words.md") })
+        #expect(!heard.contains { $0.label.hasPrefix("Open card #") && unlinked.frame.minY...unlinked.frame.maxY ~= $0.frame.midY })
+        file.press()
+        try await stage.settle()
+        let selected = try await stage.heard()
+        #expect(selected.contains { $0.label == "Card 83" })
+        try #require(selected.first { $0.label == "Open card #80" }).press()
+        try await stage.settle()
+        #expect(try await stage.heard().contains { $0.label.hasPrefix("Refund a part of an order #80,") })
+    }
+
     @Test func resultsOmitUnacceptedWork() async throws {
         let demo = try await Demo()
         let stage = try await Stage(DeskView(session: demo.session, opening: "done:shop"), of: demo.session, window)
@@ -103,6 +149,7 @@ import Testing
         #expect(demo.store.shelf.results.value?.contains { $0.card == 80 } == true)
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label.contains("Everybody who leaves an address") })
+        #expect(heard.contains { $0.role == "AXButton" && $0.label == "Open card #75" })
         #expect(!heard.contains { $0.label.contains("You can now refund single things") })
     }
 
@@ -137,7 +184,7 @@ import Testing
             #expect(heard.contains { $0.label.contains(name) }, "\(name)")
         }
         #expect(heard.contains { $0.role == "AXTextField" && $0.label == "Write about shop" })
-        #expect(!heard.contains { $0.label.contains("#83") })
+        #expect(heard.contains { $0.role == "AXButton" && $0.label == "Open card #83" })
         #expect(!heard.contains { $0.label == "Board" || $0.label == "Chat" && $0.role == "AXRadioButton" })
         #expect(session.shown?.chat(.lead).draft.isEmpty == true)
     }

@@ -19,6 +19,37 @@ import Testing
         return (stage, session)
     }
 
+    @Test(arguments: [("files:shop", "Files"), ("done:shop", "Done"), ("card:80", "Result")])
+    func readerHeadingsIdentifyTheirPage(_ opening: String, heading: String) async throws {
+        let (stage, _) = try await stage(opening)
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.role == "AXHeading" && $0.label == heading && $0.frame.minY < Space.tap })
+    }
+
+    @Test func aRunOpensTheSameProjectAndHeaderAsItsCard() async throws {
+        let (stage, _) = try await stage("run:151")
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.role == "AXHeading" && $0.label == "Card" })
+        #expect(heard.contains { $0.label == "shop" && $0.isSelected })
+    }
+
+    @Test func aStoppedRoutineExplainsItsFailureSeparately() async throws {
+        let (stage, _) = try await stage("routines")
+        let heard = try await stage.heard()
+        #expect(heard.filter { $0.label == "Routines" }.count == 1)
+        #expect(heard.contains { $0.label == "Stopped after repeated failures" })
+    }
+
+    @Test func openingChatSettlesAtTheNewestMessage() async throws {
+        let (stage, session) = try await stage("chat")
+        await session.settled()
+        try await Task.sleep(for: .seconds(1))
+        try await stage.settle()
+        let heard = try await stage.heard()
+        try stage.picture().keep("desk-chat-settled")
+        #expect(!heard.contains { $0.label == "To the newest message" })
+    }
+
     @Test func quietBotsAreNamedAndFoldIndependentlyOfProjects() async throws {
         let (stage, _) = try await stage("chat")
         let before = try await stage.heard()
@@ -78,7 +109,7 @@ import Testing
     }
 
     @Test func theHeaderClearsTheWindowEdgeAndLinesUpWithTheSidebar() async throws {
-        for (place, title) in [("chat", "lead"), ("settings", "Settings"), ("knowledge", "Knowledge")] {
+        for (place, title) in [("chat", "Chat"), ("settings", "Settings"), ("knowledge", "Knowledge")] {
             let (stage, _) = try await stage(place)
             let heard = try await stage.heard()
             let heading = try #require(heard.first { $0.role == "AXHeading" && $0.label == title })
@@ -141,18 +172,27 @@ import Testing
         }
         #expect(heard.filter { $0.role == "AXTextField" }.map(\.label) == ["Write about shop"])
         #expect(!heard.contains { $0.label.contains("LFLF") })
+        #expect(heard.contains { $0.label.contains("Tax rates for 2026") })
+        #expect(heard.contains { $0.role == "AXButton" && $0.label == "Open card #88" })
+        #expect(heard.contains { $0.label.contains("You can now refund") })
+        #expect(heard.contains { $0.role == "AXButton" && $0.label == "Open card #80" })
         try #require(heard.first { $0.label == "Done, all 3" }).press()
         try await stage.settle()
-        #expect(try await stage.heard().contains { $0.label.contains("You can now refund single things") })
+        let result = try #require(try await stage.heard().first {
+            $0.role == "AXButton" && $0.label.contains("You can now refund single things")
+        })
+        result.press()
+        try await stage.settle()
+        #expect(try await stage.heard().contains { $0.label == "Open card #80" })
     }
 
     @Test func workNamesItsProjectAndBotAndBackNamesTheOrigin() async throws {
         let (stage, _) = try await stage("project:shop")
         try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label.hasPrefix("Semicolons, not commas") }).press()
         var heard = try await stage.heard()
-        #expect(heard.contains { $0.role == "AXButton" && $0.label == "shop" && $0.frame.minX >= Desk.sidebar.ideal })
+        #expect(heard.contains { $0.role == "AXButton" && $0.label == "Project: shop" && $0.frame.minX >= Desk.sidebar.ideal })
         let bot = try #require(heard.first {
-            $0.role == "AXButton" && $0.label == "backend-developer" && $0.frame.minX >= Desk.sidebar.ideal
+            $0.role == "AXButton" && $0.label == "Assigned to: backend-developer" && $0.frame.minX >= Desk.sidebar.ideal
         })
         bot.press()
         heard = try await stage.heard()

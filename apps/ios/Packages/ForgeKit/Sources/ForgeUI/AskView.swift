@@ -38,7 +38,11 @@ struct AskView: View {
             ForEach(page.warnings, id: \.self) { AskWarning(words: $0) }
             if !page.box.isEmpty { AskBox(parts: page.box) }
             let facts = page.facts.filter { $0.name != "asked" }
-            if !facts.isEmpty { Facts(facts: facts) }
+            if !isDesk, hasAnswersUnder, let scope = page.simpleCommandScope {
+                Text(verbatim: scope).type(.subheadline).foregroundStyle(Paint.text)
+            } else if !facts.isEmpty {
+                Facts(facts: facts)
+            }
             ForEach(page.notes, id: \.self) { words in
                 Text.coded(words, measures, in: .subheadline)
                     .type(.subheadline)
@@ -156,12 +160,12 @@ private struct AskHead: View {
     }
 
     private var line: some View {
-        let row = isDesk ? AnyLayout(QuestionHeadLayout(flexible: 1, spacing: Space.m))
+        let row = isDesk ? AnyLayout(QuestionHeadLayout(flexible: page.bot == nil ? 0 : 1, spacing: Space.m))
             : AnyLayout(HStackLayout(alignment: .top, spacing: Space.m))
         return row {
             if page.bot != nil {
                 FaceView(look: look, pixel: Pixel.row).padding(.top, isDesk ? 0 : Space.xs)
-            } else {
+            } else if !isDesk {
                 LeadSymbol(symbol: .waits, paint: .attention)
                     .frame(height: measures.line + Space.xs + Fixed.askHead)
             }
@@ -342,6 +346,10 @@ private struct AskAnswers: View {
     let answers: AskPage.Answers
     let giving: Giving
     let isOn: Bool
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.isDesk) private var isDesk
+
+    private var paired: Bool { giving.isInPrompt && !isDesk }
 
     @Environment(Whereabouts.self) private var whereabouts
 
@@ -349,8 +357,12 @@ private struct AskAnswers: View {
         VStack(spacing: Space.s) {
             switch answers {
             case .signed(let yes, let no):
-                answer(yes, .once, isSigned: true)
-                answer(no, .deny, isSigned: true)
+                let layout = paired ? AnyLayout(SignedAnswerLayout(stack: size.isAccessibilitySize))
+                    : AnyLayout(VStackLayout(spacing: Space.s))
+                layout {
+                    answer(yes, .once, isSigned: true)
+                    answer(no, .deny, isSigned: true)
+                }
             case .choices(let choices):
                 ForEach(Array(choices.enumerated()), id: \.offset) { at, choice in
                     Choice(words: choice, isGoing: isGoing(.choice(at + 1))) {
@@ -378,7 +390,7 @@ private struct AskAnswers: View {
     private func answer(
         _ words: String, _ given: PhoneAnswers.Given, isSigned: Bool = false
     ) -> some View {
-        AnswerButton(words: words, isSigned: isSigned, isGoing: isGoing(given)) {
+        AnswerButton(words: words, isSigned: isSigned, paired: paired && isSigned, isGoing: isGoing(given)) {
             giving.give(given)
         }
         .disabled(!giving.allows(.button))
@@ -391,6 +403,7 @@ private struct AskAnswers: View {
 struct AnswerButton: View {
     let words: String
     var isSigned = false
+    var paired = false
     var isGoing = false
     let act: () -> Void
 
@@ -411,8 +424,8 @@ struct AnswerButton: View {
             }
             .foregroundStyle(Paint.text)
             .padding(.vertical, Space.m)
-            .padding(.horizontal, Space.xl)
-            .frame(maxWidth: .infinity, minHeight: Space.control)
+            .padding(.horizontal, paired ? Space.s : Space.xl)
+            .frame(maxWidth: .infinity, minHeight: Space.control, maxHeight: paired ? .infinity : nil)
             .background(Paint.raised, in: .rect(cornerRadius: Space.control / 2))
             .contentShape(.rect(cornerRadius: Space.control / 2))
         }
@@ -538,7 +551,7 @@ private struct InWords: View {
     }
 
     private var edge: some View {
-        RoundedRectangle(cornerRadius: Corner.box).strokeBorder(Paint.edge, lineWidth: Space.hair)
+        RoundedRectangle(cornerRadius: Corner.box).hairline(.edge)
     }
 
     private var isGoing: Bool {

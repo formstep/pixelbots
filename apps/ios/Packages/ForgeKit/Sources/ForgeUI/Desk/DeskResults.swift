@@ -12,7 +12,6 @@ struct DeskResults: View {
     let project: String
 
     @Environment(\.deskDestination) private var destination
-    @Environment(Whereabouts.self) private var whereabouts
 
     @State private var pages = ProjectResultPages()
 
@@ -22,8 +21,9 @@ struct DeskResults: View {
             LazyVStack(alignment: .leading, spacing: Space.xxxl) {
                 DeskLoaded(results) { store.retry(pages.needs(project)) } content: { _ in
                     let finished = pages.results(project, in: store)
-                    if finished.isEmpty {
-                        EmptyLine("When a bot finishes something you can see, it shows you here how it was and how it is.")
+                    if finished.isEmpty, results.value?.total == 0, results.value?.next == nil,
+                       results.problem == nil, session.reach == nil {
+                        EmptyGuidance.results
                     }
                     ForEach(finished, id: \.card) { ResultView(store: store, result: $0, moment: session.moment) }
                     ForEach(Array(pages.cursors.dropFirst().enumerated()), id: \.offset) { _, cursor in
@@ -42,14 +42,9 @@ struct DeskResults: View {
             .padding(.top, Space.l)
             .padding(.bottom, Space.xxl)
         }
-        .onDesk("", wide: Desk.results, saysName: false) {
-            if whereabouts.open[whereabouts.tab]?.isEmpty ?? true {
-                HStack {
-                    DeskBackButton(name: inALine(project)) { destination.does(.project(project)) }
-                    Spacer()
-                }
-            }
-        }
+        .onDesk("Done", wide: Desk.results, back: DeskBackButton(name: inALine(project)) {
+            destination.does(.project(project))
+        })
         .modifier(KeptUp(store: store, needs: pages.needs(project)))
     }
 }
@@ -64,18 +59,16 @@ private struct ResultView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            if result.tainted { DeskOutside() }
             Button { whereabouts.push(.card(result.card)) } label: {
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(verbatim: inALine(result.words)).type(.title2).foregroundStyle(Paint.text)
-                    Text(verbatim: moment.heading(result.atMs)).type(.footnote).foregroundStyle(Paint.muted)
+                VStack(alignment: .leading, spacing: Space.s) {
+                    InlineCardTitle(title: inALine(result.words), number: result.card)
+                        .type(.title2).foregroundStyle(Paint.text)
+                    ResultCaption(result: result, moment: moment, looks: store.looks)
                 }
-                .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(.rect)
             }
-            .buttonStyle(.plain)
-            .hovered()
+            .buttonStyle(DeskRowStyle.result)
+            .opensInlineCard()
             if result.has(.after) { DeskResultPictures(store: store, result: result) }
         }
     }
@@ -106,7 +99,6 @@ struct DeskAskedResult: View {
         let result = store.shelf.results.value?.first { $0.card == done.card }
         VStack(alignment: .leading, spacing: Space.l) {
             if let result {
-                if result.tainted { DeskOutside() }
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(verbatim: "What \(inALine(result.bot)) shows you")
                         .type(.subheadline)
@@ -320,7 +312,7 @@ private struct Framed: View {
             .clipShape(.rect(cornerRadius: Corner.box))
             .overlay {
                 RoundedRectangle(cornerRadius: Corner.box)
-                    .strokeBorder(Paint.fieldEdge, lineWidth: Space.hair)
+                    .hairline()
             }
     }
 }

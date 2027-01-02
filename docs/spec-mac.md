@@ -49,8 +49,8 @@ is shown again. Its routines stay off until you switch them on. A Pixelbots on a
 The chosen design is [the simpler apps](design/simple/README.md), with its `mac-*.png` drawings. It takes
 precedence over earlier screen descriptions. The iPhone changes are separate from this Mac implementation.
 
-- **The grey sidebar** has Bots above Projects, with the lead first, always large and fixed while the rest scrolls.
-  Its present name and face open the one Chat (also ⌘1); its white waiting count stands alone, never beside a
+- **The translucent sidebar** has Bots above Projects, with the lead first, always large and fixed while the rest scrolls.
+  The lead’s present name and face open the one Chat (also ⌘1); its white waiting count stands alone, never beside a
   second needs-you mark. There is no Chat or Results row and no duplicate lead. `+` beside Projects and Bots
   begins the corresponding sentence in Chat. Quiet projects unfold in place. Bots itself opens everyone's timeline.
 - **The bots that matter now are large:** the open project's bots, any at work, and any needing you or stuck,
@@ -65,22 +65,26 @@ precedence over earlier screen descriptions. The iPhone changes are separate fro
   the broken block for work that got stuck. A sidebar mark stands alone with a tooltip and VoiceOver name.
 - **A project** is its name, linked faces of its bots and the first sentence of its `about` (operator, #327),
   then Now, Done, Next and Files. Empty parts are absent. Done shows the three newest accepted results beside
-  each other: the whole after picture, sentence and day; without a picture, the sentence takes its place. Its
+  each other: the whole after picture, sentence, card number and day. Without a picture, the sentence takes its place. Its
   All link opens that project's comparisons. Next shows three, with All n at the end of the heading to unfold
   the rest. Files is one heading with All n, counting kept files and project documents together, each once.
   It includes the main project's PRODUCT.md and DESIGN.md and newly accepted specs with recorded project
-  ownership (§10.2). The combined list uses plain title rows, author and time when known: pinned documents
-  first, then newest write/commit first, undated documents last. A document opens the existing document
-  reader in place; only kept files have versions or a prompt attachment. Factory documents (glossary,
+  ownership (§10.2). The combined list shows the title, source card number, author and time when known.
+  A file row links to its newest version's card just before the file name. The reader and version menu
+  link to each version's own source card. List pinned documents first, then the newest writes or commits,
+  with undated documents last. A document opens in place in the existing document reader.
+  Only kept files have versions or a prompt attachment. Factory documents (glossary,
   decisions, specs without a project) stay in Knowledge, never duplicated in Files. Older specs stay in
   Knowledge; a deleted project's disk documents return there without moving on disk. These are display
   groupings only: bot and phone permissions are unchanged. Part names are small and muted.
 - **A bot** is its face, name, one line on what it is for, then Now and its timeline by day. On that bot's
   page the work rows have no repeated face. Questions are rows under Now; clicking one opens that question in Chat.
-- **One work row** is the bot's face, the work's name and underneath how it stands. No card number, run or step
-  is shown. A card link by number still works.
+- **One work row** is the bot's face, the work's name and underneath how it stands. Project rows show
+  the underlined card number immediately after the title in Now and Next, including expanded lists.
+  Clicking a number on a work row, result, file or work page opens the original card, with its title,
+  column, assignee, priority, blocking cards and full request. Omit runs and steps.
 - **All results of a project**, not a global page, has accepted finished work newest first: its sentence,
-  day alone under the sentence (the head already names the project), and before and after beside each other,
+  underlined number at the end of the sentence, day underneath, and before and after beside each other,
   332 points wide. The same day says “Today” in both apps; standalone dates begin with a capital. The app asks `result.list` with
   the project and a limit of 200. Done's All n uses the reply's true total, not the bounded factory window.
   Show more reads `next` as `before` in the next request, retaining earlier results and their scroll position.
@@ -88,16 +92,21 @@ precedence over earlier screen descriptions. The iPhone changes are separate fro
 - **Pictures** on a work page, in a Done question and among a project's comparisons share one large viewer:
   Before or After above it, arrows to change, Escape or a click beside it to close. The page or question stays
   behind it. Clicking a project's Done thumbnail opens the work page instead.
-- **One piece of work** is the same page from Chat, Projects, Bots or a link. Its second line links to its
-  project and bot, and its project is marked in the sidebar. Back names the origin (including the lead's
-  present name), and Back, ⌘[ or Escape returns to the same position and draft. Under way it has its name,
-  what was asked, and Now with the bot's last words and Stop. Stop first confirms the named work and lists every active run on that card by its bot, not merely the bot whose last words are shown. “Keep working” is the default and Escape's safe choice. If those runs change while the confirmation is open, replace it with the new list before Stop is available again; an old callback cannot confirm the new scope. “Bots they asked for help stop too.” stands after the list: this sentence represents the question-started helpers that `run.cancel` also ends, whose identities the current app contract does not expose. It does not narrow or redefine backend cancellation, and Stop remains available without a new protocol. Finished, its result sentence is the title,
-  followed by pictures, What was tried and What was asked. The unfinished layout is `iphone-work.png` in
+- **One piece of work** is the same page from Chat, Projects, Bots or a link. The number after its title opens the
+  original card. The metadata links to the project and bot. The sidebar marks the project. Back names the origin (including the lead's
+  present name), and Back, ⌘[ or Escape returns to the same position and draft. Unfinished work shows its status and title,
+  then Now or Latest update with the bot's name, time and last words, followed by Details.
+  The same labeled chips as on iPhone include one Blocked by link per prerequisite. The description precedes its credit.
+  Active work includes Stop. Stop first confirms the named work and lists every active run on that card by its bot, not merely the bot whose last words are shown. “Keep working” is the default and Escape's safe choice. If those runs change while the confirmation is open, replace it with the new list before Stop is available again; an old callback cannot confirm the new scope. “Bots they asked for help stop too.” stands after the list: this sentence represents the question-started helpers that `run.cancel` also ends, whose identities the current app contract does not expose. It does not narrow or redefine backend cancellation, and Stop remains available without a new protocol. Finished, its result sentence is the title,
+  followed by pictures, What was tried and Details. The unfinished layout is `iphone-work.png` in
   the column of `mac-work-finished.png` (operator, #327). The card chat, inspector and facts are gone.
 - **Settings** keeps the existing controls and groups Knowledge, services and keys, phones and other Macs,
   what bots may do (including instructions, skills and model), memory, routines and usage. These no longer
   have sidebar destinations. Activity is the bots' timeline, not a separate page; routines have switches,
   not a history page.
+  Usage shares the iPhone's linear indicators. Show the selected provider first when known.
+  Each window shows its name, reported percentage, a bar and any status and reset information.
+  Stack the percentage under the name if the two won't fit side by side.
 - **Only what a phone may see** is there for a factory on another Mac: no results, knowledge, files,
   memories, secrets or routine switches. A local Mac view never grants another Mac an extra call.
 
@@ -119,9 +128,10 @@ takes precedence (placement decided by the operator). It says who you wait for, 
 newest answer without Markdown, or who needs you or got stuck, on one truncated line.
 Only bots still awaited are named as waiting. Interrupted and suspended work uses Chat's
 standing and mark (“can go on”, “waits for Claude”, or the Mac's standing), never working.
-An answer whose run has `taint_sources` begins with the warning mark and “From outside:”,
-before its name and words, visibly and for VoiceOver, on that same line. Until the run's record is as new as the
-answer, the line says “**designer** answered” without its words.
+VoiceOver reads the same name and answer as the receipt. If the Mac has yet to report
+what the run had read, the line says “**designer** answered” without showing the words.
+Chat, work, results, files and memory omit routine outside-content notices, including in VoiceOver.
+Keep provenance data, restrictions and every warning required to answer a question.
 A click pushes Chat at that actual message's displayed reply row (`run_id/reply`), opening
 its containing fold if necessary (yours until it answers); Back returns to the same page.
 There is no close button. It lasts across pages while waiting, then about 15 visible seconds
@@ -137,7 +147,8 @@ for a card known to be Done. It replaces the durable Done answer notice naming t
 acknowledgment yields. Today's forged emits no durable Done answer sentence, so a display-only row
 occupies that time. Only a complete “You said #83 is done” notice can yield, never a card mentioned in
 another answer. Older results wait for that history page. Consecutive results of one project show three at most, then “4 more in shop”
-opening its paged Done. Whole After, the project, card number and full title in one heading, and the sentence form one button to the work labeled “See details”.
+opening its paged Done. The number in the heading opens the original card.
+The remaining bubble, including empty space, opens the work.
 Without After only the picture is omitted. This is the same component on the phone, with no tab change.
 
 Every reply and result identifies its bot, including the lead, beside a muted time. Your time appears
@@ -185,7 +196,7 @@ first; one is shown at a time with “2 of 3”, Previous question, Next questio
 canonical head, warnings, literal box, facts and notes stay together. A bot's reason stays in the box in
 quotation marks. A long ask scrolls inside its panel; long choices or a growing answer may scroll too,
 never crowding out the last readable line of what they cover. Answers remain off until its exact contents have been seen to the end and its arrival rest has ended.
-Question and answers share one scrolling panel, including at the 760-point minimum window width; answers never occupy a separate pinned scroll. Every ask follows who and what → complete question/change → what a yes covers → answers → details (such as when it was asked). Approval-relevant facts, changes and tool input schemas stay before answers, never in optional details. This Mac shows the actual complete content it has; incomplete or unavailable changes or tool definitions explain what is missing and offer no approval, kept rule or proposal edit. A truncation notice, an input-argument-name list or “Your Mac shows them” is not read proof. If the current contract cannot supply the complete content, approval stays unavailable rather than substituting a file read or a placeholder.
+Question and answers share one scrolling panel, including at the 760-point minimum window width; answers never occupy a separate pinned scroll. Every ask follows who and what → complete question/change → what a yes covers → answers → any remaining details. The Mac omits the request timestamp. Approval-relevant facts, changes and tool input schemas stay before answers, never in optional details. This Mac shows the actual complete content it has; incomplete or unavailable changes or tool definitions explain what is missing and offer no approval, kept rule or proposal edit. A truncation notice, an input-argument-name list or “Your Mac shows them” is not read proof. If the current contract cannot supply the complete content, approval stays unavailable rather than substituting a file read or a placeholder.
 
 A changed ask loses its read proof immediately, says “This ask changed. Read it again.” and rests again.
 Unknown or incomplete content never gains an answer by moving into the prompt.

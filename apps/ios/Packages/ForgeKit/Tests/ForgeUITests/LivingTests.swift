@@ -235,21 +235,22 @@ import Testing
     @Test(arguments: [(Scene.shop, CreatureView.Life.still)])
     func inAListAFaceIsAtWorkWhereItsRowSaysWorking(scene: Scene, others: CreatureView.Life) async throws {
         let demo = try await Demo()
-        let rows = { (stage: Stage) in
-            try await stage.heard().filter { row in
-                row.role == "AXButton" && row.frame.minX == Phone.pageInset && row.frame.maxY < 700
-            }
-        }
-        let labels = try await rows(stage(scene.place, scene.tab, demo.session, setting(shut: nil))).map(\.label)
-        let wanted = labels.map { _ in others }
-        #expect(!wanted.isEmpty)
+        let cards = PhoneProjectWork(try #require(demo.store[board: "shop"].value)).now
+        #expect(cards.count == 5)
         let lives = try await lives(on: scene.place, scene.tab, demo.session) { stage in
-            // On Activity a face stands after the time.
-            try await rows(stage).map {
-                CGRect(x: $0.frame.minX, y: $0.frame.minY, width: 90, height: $0.frame.height)
+            let heard = try await stage.heard()
+            let picture = try stage.picture()
+            return try cards.map { card in
+                // A number can wrap to the last line. The face stays at the top of the row.
+                let row = try #require(heard.first {
+                    $0.role == "AXButton" && $0.label.contains(card.title)
+                })
+                let area = CGRect(x: Phone.pageInset, y: row.frame.minY, width: Space.lead, height: Space.tap)
+                #expect(!picture.isOnly(.canvas, in: area), "missing face for #\(card.number)")
+                return area
             }
         }
-        #expect(lives == wanted, "\(labels)")
+        #expect(lives == cards.map { _ in others })
     }
 
     /// Over a reply being written it's at work, and before its first word in

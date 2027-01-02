@@ -11,6 +11,7 @@ struct RoutinesScreen: View {
     let tab: Tabs
 
     @Environment(\.isDesk) private var isDesk
+    @Environment(\.measures) private var measures
 
     var body: some View {
         let read = store.routines
@@ -22,12 +23,15 @@ struct RoutinesScreen: View {
         } content: { _ in
             if let list = read.value {
                 if list.routines.isEmpty {
-                    EmptyLine("This factory has no routines. Ask the lead in Chat to set one up.")
+                    if read.problem == nil, session.reach == nil {
+                        EmptyGuidance(title: "No routines yet", next: "In Chat, tell the lead what to repeat and when.")
+                    }
                 } else {
                     schedule(list)
                 }
             }
         }
+        .environment(\.pageInset, isDesk ? Space.margin : Phone.pageInset)
     }
 
     @ViewBuilder private func schedule(_ list: RoutineList) -> some View {
@@ -42,12 +46,12 @@ struct RoutinesScreen: View {
                     Task { _ = await store.set(routinesPaused: !on) }
                 }
             }
-            SectionLabel(name: "Routines")
             SettingsRows {
                 ForEach(list.routines, id: \.name) { routine in
                     SettingsRow(
                         symbol: .starts, look: look(routine), name: "\(readable(routine.name))",
-                        why: "\(details(routine, withFailure: true))"
+                        why: "\(details(routine))",
+                        failure: routine.switch == .known(.tripped) ? "Stopped after repeated failures" : nil
                     ) {
                         if case .other(let word) = routine.switch {
                             Text(verbatim: inALine(word)).type(.body).foregroundStyle(Paint.muted)
@@ -60,6 +64,7 @@ struct RoutinesScreen: View {
                     }
                 }
             }
+            .padding(.top, Space.l)
         } else {
             readOnly(list, paused: paused)
         }
@@ -104,7 +109,13 @@ struct RoutinesScreen: View {
                 Text(verbatim: readable(routine.name)).type(.body).foregroundStyle(Paint.text)
                 Text(verbatim: details(routine)).type(.subheadline).foregroundStyle(Paint.muted)
                 if routine.switch == .known(.tripped) {
-                    Text("Stopped after repeated failures").type(.footnote).foregroundStyle(Paint.failed)
+                    HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                        Symbol.failed.drawn(marking: .footnote, measures)
+                            .foregroundStyle(Paint.failed)
+                            .accessibilityHidden(true)
+                        Text("Stopped after repeated failures").foregroundStyle(Paint.muted)
+                    }
+                    .type(.footnote)
                 }
             } tail: {
                 if !isDesk, case .known(let state) = routine.switch {
@@ -134,10 +145,8 @@ struct RoutinesScreen: View {
         return store.looks[bot]
     }
 
-    private func details(_ routine: RoutineInfo, withFailure: Bool = false) -> String {
-        var words = [routine.starts, routine.when.map(inALine)].compactMap(\.self)
-        if withFailure, routine.switch == .known(.tripped) { words.append("Stopped after repeated failures") }
-        return words.joined(separator: " · ")
+    private func details(_ routine: RoutineInfo) -> String {
+        [routine.starts, routine.when.map(inALine)].compactMap(\.self).joined(separator: " · ")
     }
 
     private func status(_ routine: RoutineInfo, paused: Bool) -> String {

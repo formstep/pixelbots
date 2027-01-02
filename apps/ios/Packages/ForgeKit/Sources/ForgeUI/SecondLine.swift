@@ -23,7 +23,12 @@ struct SecondLine: Hashable {
         self.what = what
     }
 
-    var saysWorking: Bool { parts.contains(.status(.working)) }
+    var saysWorking: Bool {
+        parts.contains { part in
+            if case .status(let standing) = part { return standing.mark == .works }
+            return false
+        }
+    }
 
     /// As it's read aloud: a status by its word.
     var spoken: String {

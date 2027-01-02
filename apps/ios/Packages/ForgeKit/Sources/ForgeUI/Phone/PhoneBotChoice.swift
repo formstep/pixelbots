@@ -18,17 +18,23 @@ struct PhoneBotChoice: View {
     }
 
     var body: some View {
+        let chosen = selected == bot.id
+        let name = Text(verbatim: inALine(bot.id))
         Button(action: choose) {
             VStack(spacing: Space.xs) {
                 FaceView(
                     look: seen.looks[bot.id], pixel: Phone.headFace / CGFloat(Pixels.width),
                     works: seen.store.works(bot), isAwake: true, isSquare: false)
                     // Recede only the face. Names and marks remain readable.
-                    .opacity(selected == nil || selected == bot.id ? 1 : Fixed.off)
-                Text(verbatim: inALine(bot.id))
-                    .type(.footnote)
-                    .foregroundStyle(selected == bot.id ? Paint.text : Paint.muted)
-                    .fixedSize()
+                    .opacity(selected == nil || chosen ? 1 : Fixed.off)
+                // Reserve both widths so the strip stays put when a name gains weight.
+                ZStack {
+                    name.opacity(chosen ? 0 : 1)
+                    name.font(measures.strong(.footnote)).opacity(chosen ? 1 : 0)
+                }
+                .type(.footnote)
+                .foregroundStyle(chosen ? Paint.text : Paint.muted)
+                .fixedSize()
                 ZStack {
                     Color.clear
                     if let state = standing, let mark = state.mark {
@@ -40,14 +46,13 @@ struct PhoneBotChoice: View {
                 .frame(height: CGFloat(PixelMark.dot.high))
             }
             .padding(.horizontal, Space.xs)
-            .frame(minWidth: Phone.botChoice)
-            .frame(height: Phone.botChoiceHeight)
-            .background(selected == bot.id ? AnyShapeStyle(Paint.raised) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Corner.bubble))
+            .frame(minWidth: Phone.botChoice, minHeight: Phone.botChoiceHeight)
+            .background(chosen ? AnyShapeStyle(Paint.raised) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Corner.bubble))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: [inALine(bot.id), standing?.word].compactMap(\.self).joined(separator: ", ")))
-        .accessibilityAddTraits(selected == bot.id ? .isSelected : [])
-        .accessibilityHint(selected == bot.id ? Text("Show all bots") : Text("Show this bot's work"))
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+        .accessibilityHint(chosen ? Text("Show all bots") : Text("Show this bot's work"))
     }
 }

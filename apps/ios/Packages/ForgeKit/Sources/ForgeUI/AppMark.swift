@@ -40,7 +40,7 @@ struct AppMark: View {
         AppLetter(pixel: Fixed.markPixel)
             .frame(width: Fixed.mark, height: Fixed.mark)
             .background(Paint.panel, in: shape)
-            .overlay { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+            .overlay { shape.hairline() }
             .accessibilityElement()
             .accessibilityLabel("Pixelbots")
             .accessibilityAddTraits(.isImage)

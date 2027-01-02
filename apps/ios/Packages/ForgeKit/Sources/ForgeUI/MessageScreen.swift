@@ -50,11 +50,21 @@ struct MessageScreen: View {
                 let cards = text.isInBubble ? [] : store.linkedCards(in: talk)
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if let written = text.written {
-                        WrittenBy(written: written, looks: store.looks)
+                        if let card, let detail = store[card: card].value {
+                            InlineCardTitle(title: inALine(detail.card.title), number: card)
+                                .type(.title2).foregroundStyle(Paint.text)
+                                .accessibilityAddTraits(.isHeader)
+                                .opensInlineCard()
+                                .padding(.bottom, Space.l)
+                        }
+                        WrittenBy(written: written, looks: store.looks, placement: .introduction)
                     }
                     ForEach(reading.pieces, id: \.self) { parts in
                         MarkdownPiece(reading: reading, parts: parts, cards: cards, style: style)
                             .equatable()
+                    }
+                    if let written = text.written {
+                        WrittenBy(written: written, looks: store.looks, placement: .footer)
                     }
                 }
                 .padding(.vertical, text.isInBubble ? Fixed.bubbleWords : 0)

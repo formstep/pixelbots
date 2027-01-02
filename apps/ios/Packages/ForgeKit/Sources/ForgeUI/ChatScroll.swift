@@ -102,8 +102,10 @@ final class ChatScroll {
     @ObservationIgnored private var read: [ChatAnchor: CGRect] = [:]
     @ObservationIgnored private var groupOf: [String: ChatAnchor] = [:]
     @ObservationIgnored private var seeksNewest = false
-    /// How often in a row a jump to the end didn't get there.
+    /// The budget belongs to a layout turn, even if an intermediate
+    /// measurement briefly says the end was reached.
     @ObservationIgnored private var misses = 0
+    @ObservationIgnored private var retryEnd = false
     @ObservationIgnored private var nextTry: Task<Void, Never>?
     private static let missesAtOnce = 4
     /// How many groups a jump went on by itself.
@@ -412,6 +414,10 @@ final class ChatScroll {
         defer { if moved != 0 { placed = nil } }
         if let placed, moved != 0, placed.isWhere(now) { return }
         if moved < -1, now.offEnd - before.offEnd < -1, !now.isAtEnd {
+            // A lazy stack can revise a row’s height and move its origin in
+            // opposite directions as the last preview loads. A manual gesture
+            // has already taken over before this phase-less path.
+            if follows, !startsAtTop, now.contentSize.height > before.contentSize.height { return }
             // Until it once stood at the end it's still being opened.
             guard !follows || startsAtTop || abs(before.offEnd) <= 1 else { return }
             takesOver()
@@ -505,31 +511,21 @@ final class ChatScroll {
         guard follows, !startsAtTop || returning else { return }
         let sought = seeksNewest
         seeksNewest = byName || (missesNewest && (sought || abs(off) <= 1))
-        if seeksNewest {
-            atOnce { position = ScrollPosition(id: ChatAnchor.newest, anchor: .bottom) }
-        } else if sought || abs(off) > 1 {
-            // Found, it's the end again and no longer a name. With the name
-            // kept, SwiftUI doesn't tell whoever scrolls up from there which
-            // group is in view, and then holds none as older messages come.
-            missesEnd()
-        } else {
-            misses = 0
+        retryEnd = seeksNewest || sought || abs(off) > 1
+        guard retryEnd else { return }
+        // A tab switch can alternate the viewport between two heights.
+        // Count both edge and named jumps, then let layout finish before
+        // correcting again. A final, settled measurement cancels the retry.
+        if nextTry == nil {
+            nextTry = Task { [weak self] in
+                guard let self, !Task.isCancelled else { return }
+                let pending = retryEnd && misses > Self.missesAtOnce
+                (nextTry, misses) = (nil, 0)
+                if pending, follows, !motion.isOn { jumpToEnd() }
+            }
         }
-    }
-
-    /// Goes to the end again, a few times at once and then in a turn of its
-    /// own. Where a long text comes over what's shown, each jump makes SwiftUI
-    /// guess its height anew. It went to and fro between two places, neither
-    /// of them the end, and the app stood still (card #251).
-    private func missesEnd() {
         misses += 1
-        guard misses > Self.missesAtOnce else { return jumpToEnd() }
-        guard nextTry == nil else { return }
-        nextTry = Task { [weak self] in
-            guard let self, !Task.isCancelled else { return }
-            (nextTry, misses) = (nil, 0)
-            if follows, !motion.isOn { jumpToEnd() }
-        }
+        if misses <= Self.missesAtOnce { jumpToEnd() }
     }
 
     /// One very high row leads SwiftUI's guess of the end so far astray that
@@ -545,7 +541,13 @@ final class ChatScroll {
     }
 
     private func jumpToEnd() {
-        atOnce { position.scrollTo(edge: .bottom) }
+        atOnce {
+            if seeksNewest {
+                position = ScrollPosition(id: ChatAnchor.newest, anchor: .bottom)
+            } else {
+                position.scrollTo(edge: .bottom)
+            }
+        }
     }
 
     private func cancelEndRetry() {
@@ -553,6 +555,7 @@ final class ChatScroll {
         nextTry?.cancel()
         nextTry = nil
         misses = 0
+        retryEnd = false
         seeksNewest = false
     }
 

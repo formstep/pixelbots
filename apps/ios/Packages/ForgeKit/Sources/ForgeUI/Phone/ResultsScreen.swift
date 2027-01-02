@@ -20,12 +20,20 @@ struct ResultsScreen: View {
              problems: gone ? [] : pages.problems(project, in: store), isRead: gone || loaded.value != nil,
              hasLead: false, hasPrompt: !gone
         ) { _ in
-            Color.clear.frame(height: Space.s).accessibilityHidden(true)
+            if !gone {
+                Text(verbatim: inALine(project)).type(.title2).foregroundStyle(Paint.text)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.leading, Phone.pageInset - Phone.chatInset)
+                    .padding(.bottom, Space.m)
+            }
         } content: { seen in
             let results = pages.results(project, in: store)
             if gone { EmptyLine("\(inALine(project)) isn't there any more.") }
             if loaded.value != nil {
-                if results.isEmpty, !gone { EmptyLine("When a bot finishes something you can see, it shows you here how it was and how it is.") }
+                if results.isEmpty, !gone, loaded.value?.total == 0, loaded.value?.next == nil,
+                   loaded.problem == nil, session.reach == nil {
+                    EmptyGuidance.results
+                }
                 ForEach(results, id: \.card) { result in
                     PhoneResultCard(store: store, result: result, seen: seen)
                         .padding(.bottom, Space.l)

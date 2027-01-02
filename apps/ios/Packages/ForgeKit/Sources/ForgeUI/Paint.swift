@@ -7,6 +7,7 @@ enum Paint: String, CaseIterable, ShapeStyle {
     case canvas, panel, raised, field
     case fieldEdge = "field-edge"
     case edge, text, muted
+    case promptHint = "prompt-hint"
     case accentFill = "accent-fill"
     case onAccent = "on-accent"
     /// Over the Mac app's sidebar.
@@ -44,6 +45,7 @@ enum Paint: String, CaseIterable, ShapeStyle {
         case .edge: (0x7C7C7C, 0x747982)
         case .text: (0xF0F0F0, 0x0B0C0E)
         case .muted: (0xA6A6A6, 0x555A63)
+        case .promptHint: (0xBDBDBD, 0x555A63)
         case .accentFill: (0xFFFFFF, 0x1F2126)
         case .onAccent: (0x000000, 0xFFFFFF)
         case .shade: (0x8C8C8C, 0xA6A6A6)

@@ -248,8 +248,9 @@ import Testing
         let detail = try Wire.decode(CardDetail.self, from: Data(json.utf8))
         let stage = try await Stage(PhoneWorkHead(detail: detail, seen: demo.seen()), of: demo.session)
         let heard = try await stage.heard()
-        #expect(heard.contains { $0.label == standing })
-        #expect(!heard.contains { $0.label == "done" })
+        #expect(heard.contains { $0.label == "Status: \(standing)" })
+        #expect(heard.contains { $0.role == "AXButton" && $0.label == "Open card #83" })
+        #expect(!heard.contains { $0.label == "Status: done" })
     }
 
     @Test func inactiveWorkPutsItsLatestUpdateBeforeTheOriginalRequest() async throws {
@@ -265,18 +266,22 @@ import Testing
         await demo.session.settled()
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label.contains("#83") })
-        #expect(heard.contains { $0.label == "done" })
+        #expect(heard.contains { $0.label == "Status: done" })
         #expect(!heard.contains { $0.label == "Now" })
         #expect(demo.store.shelf.results.problem == nil)
         try stage.picture().keep("card-update")
         let latest = try #require(heard.first { $0.label == "Latest update" })
-        let asked = try #require(heard.first { $0.label == "What was asked" })
+        let asked = try #require(heard.first { $0.label == "Details" })
         #expect(latest.frame.maxY <= asked.frame.minY)
-        #expect(heard.contains { $0.label == "Newest update stands here." })
+        let update = try #require(heard.first { $0.label == "Newest update stands here." })
+        let time = demo.seen().moment.when(1798106400000)
+        let byline = try #require(heard.first { $0.label.contains("lead") && $0.label.contains(time) })
+        #expect(latest.frame.maxY <= byline.frame.minY)
+        #expect(byline.frame.maxY <= update.frame.minY)
         try await stage.scroll()
         let rest = try await stage.heard()
         #expect(rest.contains { $0.label.contains("written by lead") })
-        #expect(rest.contains { $0.label.contains(Written.warning) })
+        #expect(!rest.contains { $0.label.contains("content from outside") })
         for paragraph in request.components(separatedBy: "\n\n") {
             #expect(rest.contains { $0.label.contains(paragraph) })
         }

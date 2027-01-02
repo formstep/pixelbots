@@ -84,14 +84,13 @@ extension View {
     /// Puts the dock at the foot of what scrolls. Without a hint there's no
     /// prompt. `head` is how much of it, from the top bar
     /// down, the reach line takes.
-    /// `isWriting` is set while the prompt stands on the keyboard. `fades` is
-    /// off where something of its own stands between the list and the dock.
+    /// `isWriting` is set while the prompt stands on the keyboard.
     func docked(
-        _ hint: Hint?, _ writer: Writer? = nil, under head: CGFloat = 0, fades: Bool = true,
+        _ hint: Hint?, _ writer: Writer? = nil, under head: CGFloat = 0,
         isWriting: Binding<Bool> = .constant(false)
     ) -> some View {
         modifier(
-            Docked(hint: hint, writer: writer, head: head, fades: fades, isWriting: isWriting))
+            Docked(hint: hint, writer: writer, head: head, isWriting: isWriting))
     }
 }
 
@@ -99,7 +98,6 @@ private struct Docked: ViewModifier {
     let hint: Hint?
     let writer: Writer?
     let head: CGFloat
-    let fades: Bool
     @Binding var isWriting: Bool
 
     /// From the top bar down to the keyboard, or to the screen's safe foot.
@@ -121,7 +119,7 @@ private struct Docked: ViewModifier {
     @ViewBuilder private var dock: some View {
         if isDesk || whereabouts.answers == nil || writer?.talk == .lead {
             Dock(
-                hint: hint, writer: writer, room: room, head: head, fades: fades,
+                hint: hint, writer: writer, room: room, head: head,
                 hasSafeFoot: hasSafeFoot, isRaised: $isWriting)
         }
     }
@@ -133,7 +131,6 @@ struct Dock: View {
     let writer: Writer?
     let room: CGFloat
     let head: CGFloat
-    let fades: Bool
     let hasSafeFoot: Bool
     /// The screen's own, told whether you write.
     @Binding var isRaisedThere: Bool
@@ -167,18 +164,18 @@ struct Dock: View {
     @Environment(\.openReference) private var openReference
 
     init(
-        hint: Hint?, writer: Writer?, room: CGFloat, head: CGFloat, fades: Bool = true,
+        hint: Hint?, writer: Writer?, room: CGFloat, head: CGFloat,
         hasSafeFoot: Bool, isRaised: Binding<Bool>
     ) {
         (self.hint, self.writer) = (hint, writer)
         (self.room, self.head) = (room, head)
-        (self.fades, self.hasSafeFoot) = (fades, hasSafeFoot)
+        self.hasSafeFoot = hasSafeFoot
         _isRaisedThere = isRaised
     }
 
     var body: some View {
         let free = room - head - height
-        // Less than a line between the two fades would only be scraps of one.
+        // Keep the same minimum reading room as the chat viewport.
         let showsList = free - Space.l - Space.xxl >= measures.line
         let tabsRoom = hasTabs && !isRaised && whereabouts.answers == nil ? Space.tap + Space.m : 0
         let questionRoom = max(0, room - Space.xxl - (isDesk ? 0 : head + tabsRoom))
@@ -201,6 +198,7 @@ struct Dock: View {
                 PhoneTabs().transition(.opacity.animation(Motion.fade))
             }
         }
+        .padding(.top, isDesk && hint != nil && questionContext == nil ? Space.m : 0)
         .padding(.bottom, isDesk ? Space.l : isRaised || !hasSafeFoot ? Space.s : 0)
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
@@ -208,7 +206,10 @@ struct Dock: View {
             // On a phone what scrolls passes under all of it, blurred by the
             // system (`barred`).
             if isDesk {
-                BottomEdge(over: !showsList ? max(0, free) : fades ? nil : 0)
+                Rectangle().fill(Paint.canvas)
+                    .ignoresSafeArea(edges: [.bottom, .horizontal])
+                    .padding(.top, showsList ? 0 : -max(0, free))
+                    .allowsHitTesting(false)
             } else if isPhone {
                 EdgeShade(edge: .bottom)
             }
@@ -240,7 +241,9 @@ struct Dock: View {
     }
 
     private func prompt(_ hint: Hint) -> some View {
-        let text = Binding(get: { draft }, set: { draft = $0 })
+        // Give the native editor a stable binding while the prompt grows
+        // and Chat measures its new viewport around the keyboard.
+        let text = chat.map { Bindable($0).draft } ?? Binding(get: { draft }, set: { draft = $0 })
         return VStack(spacing: 0) {
             // Always there, so that its height is known to be none, too.
             VStack(spacing: 0) {
@@ -416,22 +419,18 @@ struct Prompt: View {
     var body: some View {
         let isLarge = size.isAccessibilitySize
         let isEmpty = text.isEmpty
-        // The Mac keeps its existing large-text arrangement; the phone's
-        // discs stay beside the words, as in the 402-point drawing.
-        let isStacked = isDesk && isLarge && !isEmpty
+        // Keep the same field mounted while the controls move below it.
+        let isStacked = isRaised || isLarge || !isEmpty
         let isResting = isLarge && !isEmpty && !isRaised
         let grownLines = Self.lines(in: room, measures, isStacked: isStacked)
         let lines = isResting ? min(Self.restingLines, grownLines) : grownLines
-        let layout = isDesk
-            ? AnyLayout(PromptLayout(isStacked: isStacked, isCentered: isLarge))
-            : AnyLayout(PhonePromptLayout())
-        layout {
+        PromptLayout(isStacked: isStacked) {
             leading
             ZStack(alignment: .topLeading) {
                 if isEmpty {
                     Text(verbatim: talk.isOn ? "Listening…" : hint.drawn(isLarge: isLarge))
                         .type(.body)
-                        .foregroundStyle(Paint.muted)
+                        .foregroundStyle(Paint.promptHint)
                         // Never cut: the prompt grows with it.
                         .fixedSize(horizontal: false, vertical: true)
                         // The lead's name takes its place at once.
@@ -458,7 +457,7 @@ struct Prompt: View {
         .padding(isDesk ? Self.inset : (Phone.promptHeight - Space.tap) / 2)
         // Behind the words and the buttons, so a drag that starts on one of
         // them is theirs.
-        .modifier(PromptGround())
+        .modifier(PromptGround(isPrompt: true))
         .gesture(dragDown)
         .contentShape(.rect(cornerRadius: Corner.field, style: .circular))
         .onTapGesture { isWriting.wrappedValue = true }
@@ -500,32 +499,49 @@ struct Prompt: View {
     }
 }
 
-/// The ground of the prompt, and of every other field in the Mac app: the
-/// system's glass, so that what's written passes under it. On a phone some of
-/// the canvas is in it, so that what you write reads over a chat's messages.
-/// The tests' pictures have none, as it's drawn by the screen.
+/// The native material needs a light tint over the charcoal canvas. Keep
+/// the same outline when the user turns transparency off.
+struct ControlGlass<Surface: InsettableShape>: ViewModifier {
+    let shape: Surface
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isDesk) private var isDesk
+
+    func body(content: Content) -> some View {
+        let fill: Paint = scheme == .dark ? .panel : .field
+        Group {
+            if solid || (!isPhone && !isDesk) {
+                content.background(fill, in: shape)
+            } else {
+                content
+                    .glassEffect(.regular.interactive(), in: shape)
+                    .background(fill.opacity(Phone.promptTint), in: shape)
+            }
+        }
+        .overlay {
+            shape.hairline(scheme == .dark ? .edge : .fieldEdge)
+        }
+    }
+}
+
 struct PromptGround: ViewModifier {
     var corner = Corner.field
+    var isPrompt = false
 
     @Environment(\.isDesk) private var isDesk
-    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: corner, style: .circular)
-        if isPhone, !isDesk {
-            content
-                .glassEffect(
-                    .regular.tint(Paint.canvas.color(scheme).opacity(Phone.promptTint)).interactive(),
-                    in: shape)
-                .overlay { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+        if isPrompt {
+            content.modifier(ControlGlass(shape: shape))
         } else if isDesk {
             content
                 .glassEffect(.regular.interactive(), in: shape)
-                .overlay { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+                .overlay { shape.hairline() }
         } else {
             content
                 .background(Paint.field, in: shape)
-                .overlay { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+                .overlay { shape.hairline() }
         }
     }
 }
@@ -634,51 +650,5 @@ struct FaintWhenOff: ButtonStyle {
         configuration.label
             .environment(\.isPressed, configuration.isPressed)
             .opacity(isEnabled || isGoing ? 1 : Fixed.off)
-    }
-}
-
-/// The Mac's button to talk, words and Send. One layout keeps the field's
-/// identity when its large-text arrangement changes; moving between stacks
-/// would otherwise lose the keyboard.
-private struct PromptLayout: Layout {
-    let isStacked: Bool
-    /// Whether the buttons stand beside the middle of the words and not
-    /// beside their last line.
-    let isCentered: Bool
-    /// What stands before the words, beside them.
-    private func lead(_ parts: Subviews) -> CGFloat {
-        isStacked ? 0 : parts.count > 2 ? Space.tap : Space.s
-    }
-
-    private func words(_ width: CGFloat, _ parts: Subviews) -> CGSize {
-        let beside = isStacked ? 0 : lead(parts) + Space.tap
-        let wide = max(0, width - beside - 2 * Space.s)
-        let words = parts[parts.count - 2]
-        let high = words.sizeThatFits(ProposedViewSize(width: wide, height: nil)).height
-        return CGSize(width: wide, height: high)
-    }
-
-    func sizeThatFits(
-        proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
-    ) -> CGSize {
-        let width = proposal.replacingUnspecifiedDimensions().width
-        let words = words(width, subviews).height
-        return CGSize(width: width, height: isStacked ? words + Space.tap : max(words, Space.tap))
-    }
-
-    func placeSubviews(
-        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
-    ) {
-        let size = words(bounds.width, subviews)
-        let start = bounds.minX + Space.s + lead(subviews)
-        subviews[subviews.count - 2].place(
-            at: CGPoint(x: start, y: bounds.minY), proposal: ProposedViewSize(size))
-        let isBeside = isCentered && !isStacked
-        let top = isBeside ? bounds.midY - Space.tap / 2 : bounds.maxY - Space.tap
-        if subviews.count > 2 {
-            subviews[0].place(at: CGPoint(x: bounds.minX, y: top), proposal: .unspecified)
-        }
-        subviews[subviews.count - 1].place(
-            at: CGPoint(x: bounds.maxX - Space.tap, y: top), proposal: .unspecified)
     }
 }

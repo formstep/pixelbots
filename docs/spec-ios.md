@@ -84,22 +84,22 @@ A phone has **no Files part**, not even an unavailable state, and no About row. 
 aren't a standing sentence: until the Mac supplies one, the project's head doesn't invent progress.
 
 A card now opens one work page within the current tab, not a card conversation. Under its name
-are the project and bot as links; its text keeps the existing author and outside-content warnings.
+are links to the project and pixelbot. The request keeps its author.
 Now shows the bot's last words and Stop, only while work can be stopped and after confirmation.
 With the Mac away Stop is off. Every page has a prompt that says what the page shows (§5.4).
 The source stack is retained. A bot link opens the same timeline with that bot selected, within the
 current tab; it never opens a second kind of bot page. The bot strip has 48-point faces and 68 by 92 choices; other names and marks don't dim.
 
-Chat now has the one-line, 52-point prompt with the microphone and Send beside its words.
+Chat has a 52-point prompt at rest. The microphone and Send move below the draft while writing.
 Its hint is “Message lead · @ a bot”, using the actual lead's name. It grows to six lines,
 keeps the draft and recipient preview, and hides the tabs while writing. Empty or oversized
-words still cannot be sent. The Mac's prompt is unchanged.
+words still cannot be sent. The Mac uses the same layout and keeps Return to send.
 
 Done now reads #329's authorized results, shows up to three accepted results of that project
 sideways with whole pictures, and opens the work from the whole tile. All N uses the
 project-scoped reply's total and opens that project's paged results in this tab.
-A finished work page uses the result sentence as its title, project/day/bot links, Before and
-After, What was tried and the original attributed What was asked. Unaccepted work never gets
+A finished work page uses the result sentence as its title, project and bot links, Before and
+After, What was tried and the original attributed request under Details. Unaccepted work never gets
 this finished presentation. Picture buttons there and in project results open a full-screen
 black stage: Before/After, horizontal paging, downward dismissal, Close and VoiceOver adjustment.
 The originating page, question and draft stay behind it. Unknown/failed picture reads never
@@ -110,7 +110,10 @@ and `next`, at most 200 per page. Show more reads the next cursor; a failed page
 ones. The global newest window remains for Chat and the existing work reader. No new method or
 file access is granted.
 
-Chat has the lead's name at the top left, without a face in the title, and a single
+Chat, Projects and Bots name their tabs at the top left. A pushed page keeps its short name
+centered next to Back as the content scrolls. Project, Next and Done show the project name below.
+A work page says Card or Result according to the content shown. Opening the original always says Card.
+Chat has no face in its title and has a single
 chat symbol on its tab. What scrolls runs to both edges behind the head and the foot, blurred and shaded
 (Onur, 2027-01-01).
 The standalone Waiting list and answer page are removed; old ask links return to Chat at that
@@ -455,7 +458,7 @@ button jumps there immediately and stays available until the end is measured. A 
 bottom stays where released. If momentum interrupts the jump, retry when the swipe stops.
 Both jump controls have a 44-point tap area around a smaller visible surface.
 Paging older messages and jumping to your previous message preserve the
-draft and the text being read. The lead's name stands at the top left and opens its page. Every bot reply and result
+draft and the text being read. Tapping Chat at the top left opens the lead’s page. Every bot reply and result
 shows its author's face, name and clock time, including replies from the lead. The main project's `answers` identifies the lead;
 its wire channel is `all` (ADR 50). A factory without one asks for a bot with @.
 
@@ -467,9 +470,9 @@ its card is known to be Done. Its bubble replaces the durable answer notice nami
 a session-only acknowledgment yields too. Today's forged emits no durable Done answer sentence, so
 an in-memory row occupies that time. Only a complete “You said #83 is done” notice can yield, never a
 card mentioned in another answer. Older results wait for the corresponding history page. Consecutive results
-of one project show at most three, then “4 more in shop” opening its results. The shared bubble is
-one button with the whole After picture when present, a heading with the project, card number and full title, then the sentence.
-The visible “See details” action and the rest of the bubble open the same work page. A result without After omits only the picture.
+of one project show at most three, then “4 more in shop” opening its results. The shared bubble shows
+the whole After picture when present, a heading with the project, full title and linked card number,
+then the sentence. The number opens the original card. “See details” and the rest of the bubble open the work page. A result without After omits only the picture.
 
 Existing project names, card numbers with the complete title and @bot names (hyphens included)
 are semibold underlined links in messages, including yours. Only known destinations in the current
@@ -513,21 +516,18 @@ posted and when the run ends: that's when the fold can have changed. A phone isn
 - **Not connected:** a message written now shows "Not sent yet" under its bubble
   ([§10.2](#102-what-you-send)).
 - **A picture that's gone** (`gone`): a box of its shape that says "no longer kept".
-- **A picture from a run that had read content from outside** (`trust` `external`): "from
-  outside" under the row.
 
 ### 5.4 The message field
 
 Chat alone has the prompt, as described in §2 and drawn in
-[iphone-chat.png](design/simple/iphone-chat.png). The microphone and Send stand beside its
-words. The resting prompt is 52 points high and grows to six lines; then its words scroll.
+[iphone-chat.png](design/simple/iphone-chat.png). The microphone and Send sit at the trailing edge and move below the words when focused. The resting prompt is 52 points high and grows to six lines; then its words scroll.
 Its hint is “Message lead · @ a bot”, with the actual lead's name. The question tray takes
 its place, restoring the exact draft on Later. Sending pictures is not built.
 
 | Part | What it does |
 |---|---|
 | `+`, from milestone I5 on | Apple's menu: **Photo Library** (`PhotosPicker`, which needs no permission) and **Take Photo** (the camera) |
-| The microphone, at the leading edge until the `+` comes | Hold to talk, below |
+| The microphone | Hold to talk, below |
 | The text | Grows to six lines, then scrolls. The placeholder says who gets it: "Write to lead · @ another bot" in the factory's chat, "Write to shop · @ a bot" in a project, "Write to developer" on a card. The keyboard's dictation works here |
 | The pictures you added, above the text, each with `×` | At most four (R§8.3). A fifth isn't taken, and a line says "A message carries up to 4 pictures." |
 | The send button | On when there's text or a picture |
@@ -571,10 +571,8 @@ Several bots begin with “Waiting for answers from **designer** and **developer
 only those still awaited, then show the newest answer. Interrupted or suspended work uses
 Chat's standing (“**designer** can go on”, “**designer** waits for Claude”, or the standing
 sent by the Mac), with its mark; it is not still working and does not hold the receipt forever.
-An answer whose run has `taint_sources` starts with the warning mark and “From outside:”,
-before the bot's name and words, visibly and for VoiceOver. It stays on the same one line.
-Until the Mac's list of runs is as new as the answer, what its run had read isn't known: the line
-then says “**designer** answered”, without its words. Unknown content never supplies a guessed answer.
+VoiceOver reads the same name and answer as the receipt. If the Mac has yet to report
+what the run had read, the line says “**designer** answered” without showing the words.
 
 On another page the receipt stands above its empty prompt, a slightly narrower solid `panel` tab
 with rounded top corners and the prompt's hairline edge, joined without a gap. It goes while
@@ -614,7 +612,7 @@ sheet (Save Image, Copy). Under the picture: who sent it, when, and "1 of 2".
 | Part | Data |
 |---|---|
 | The picture | `image.get { id, size: "whole" }`; the small one shows, stretched, until it's there |
-| One line about a picture that isn't yours | `trust`: for `bot`, "A bot made this picture. Pixelbots never asks you anything inside one."; for `external`, "designer made this picture after reading content from outside. Pixelbots never asks you anything inside one." |
+| One line about a picture that isn't yours | For `bot` and `external`, identify the author when known and keep the reminder “Pixelbots never asks you to do anything in a picture.” |
 
 That line is why this screen has no button but close and share: a picture can show anything, a
 drawn "Allow" button too, and nothing on this screen answers anything.
@@ -659,18 +657,20 @@ part. A missing standing sentence is omitted, not inferred from instructions.
 `board.show` supplies the work. Now keeps every card needing the person even if its column
 acts as Done or Next, and conservatively keeps unknown columns. Next has the first three
 ready/backlog cards not waiting for the person; **All N** opens the complete existing list.
-The title, bot face and state form one link to the work page. The state uses PixelMark:
+In Now and Next, including the full list, put the underlined number immediately after the last word of the title.
+The number opens the original card. The title and state open the work or its pending question.
+The state uses PixelMark:
 moving tiles, empty field for needs you, broken block for got stuck. Cards cannot be moved here.
 
 Done has up to three accepted results from the project's `result.list` page, newest first.
 The row has 16-point side margins and 12 points between cards. One card fills the row.
 With several, each takes 85% of the available width up to 320 points, leaving the next card in view.
-Keep the whole picture, sentence and day together. Here, in scrolling bot rows and in prompt choices,
-fade only the edges with more content beyond them. A tap on the card opens
-the work, not the enlarged picture. **All N** uses the reply's true total (§2), and appears when
+Keep the whole picture, sentence, underlined card number and day together. Here, in scrolling bot rows and in prompt choices,
+fade only the edges with more content beyond them. Tapping the number opens the original card.
+The entire remaining tile, including the picture, date and blank space, opens the result. **All N** uses the reply's true total (§2), and appears when
 more than three exist. No factory-wide results page exists.
-Compact Done previews omit the outside-content warning, including in VoiceOver. The full
-results list and work details keep the warning before the result's words and pictures.
+Chat, Done, results and work pages omit routine outside-content notices, including in VoiceOver.
+Keep provenance data, restrictions and every warning required to answer a question.
 
 A missing project says so and cannot write. Failed reads retain known content and a retry;
 being away retains the reach line. The prompt writes about the project (§5.4).
@@ -682,16 +682,25 @@ on the phone alone and changes nothing on the Mac. **New project** begins a mess
 ### 5.8 A card
 
 One work page opens within its source tab, with Back to the source. `card.show` supplies the
-name, project and bot links, original request, author and outside-content warnings. Unknown
-authorship remains unknown; a title written after outside content keeps its separate warning.
+name, project and bot links, original request and author. Unknown authorship remains unknown.
 The request is never a second conversation. Beyond 12,000 characters it ends with **Show all N
 characters**, opening the whole attributed request in this tab. No card number replaces its name.
 
-For a card without a result, show its state and number above the title. Put the latest update
-before the original request and use **Latest update** for finished work. Under way, **Now** has the bot's last words from the existing card history, its failure reason
+The underlined number at the end of the title opens the original card from any work page.
+Show the card's number, title, column, assignee, project, priority, blocking cards and full attributed
+request when available. Keep the draft for that card. Back returns to the previous
+page. The open card’s own number ends its heading. Omit the list of cards that follow it. Other card numbers in its request link
+only when known (§5.4).
+
+Below the title, put a label above each chip’s value. Cards show Project, Status with its
+mark and Assigned to. Results show Project and Completed by. Use the pixelbot’s own face
+alongside its name, space chips evenly without separators and tint failures red.
+Show each update directly on the page before the original request, with the pixelbot’s name
+and time above its words. Use **Latest update** for finished work. Under way, **Now** has the bot's last words from the existing card history, its failure reason
 when known, and **Stop** after confirmation, disabled while the Mac is away. An accepted result changes the head to its result
-sentence, with project/day/bot, whole Before and After pictures and **What was tried** before
-the original **What was asked**. A merely finished or unaccepted card never receives this
+sentence, with an inline card link, project and bot, whole Before and After pictures and **What was tried** before
+the original request under **Details**. Place the visible author credit below the description.
+VoiceOver announces the author before the text. A merely finished or unaccepted card never receives this
 accepted presentation. Missing work says “This work isn't here any more.” and cannot write.
 
 The prompt writes about this work (§5.4). “Not yet” on its question opens Chat with `#83 ` begun,
@@ -703,7 +712,7 @@ other run machinery aren't shown.
 ### 5.9 Results, Activity and Used
 
 Results belong to a project (§5.7). Its list pages `result.list` by that project and cursor,
-newest first, with a date alone under the sentence (“Today” for the same day, a capital for a
+newest first, with an inline number after the sentence and the date underneath (“Today” for the same day, a capital for a
 standalone date) and whole Before/After pictures from `result.picture`. Show more reads the next
 page without replacing those already read. A tap on a picture enlarges it; the result opens its
 work page. Failed or unavailable reads say so, never “empty”; unaccepted work isn't shown as Done.
@@ -814,7 +823,6 @@ and under it the bot, its state and when.
 | `in`, a row that opens that chat | `run.channel`: "the factory's chat" or "csv-export" |
 | `routine`, `card`, each only if there is one | `run.routine`, `run.card` |
 | `tokens` | `run.tokens_in`, `run.tokens_out`: "18k in, 2k out" |
-| "It has read content from outside: a web page, an email." | `run.tainted`, `run.taint_sources` |
 | `error`, for a run that failed | `run.error` |
 | **Steps,** newest first: a verb and what it acted on, and "failed" after one that did. A call of the model isn't one | `steps[]`: `n`, `kind`, `tool`, `summary`, `status` |
 
@@ -928,7 +936,7 @@ An ask stands whole in Chat's question panel ([§5.6](#56-what-waits)). Its data
 
 1. **The head:** the face of the bot that asks, one sentence in Pixelbots’ words, the one the Mac's card has
    ([§8.8](#88-what-the-app-works-out-as-the-mac-does)), "developer wants to run a command", and under it
-   the card it's on: "shop · #61 Export endpoint". An ask of Pixelbots’ own or a workflow's has `◆` in the
+   the card it's on: "shop · Export endpoint #61". An ask of Pixelbots’ own or a workflow's has `◆` in the
    face's place. The question a bot asks is never the head.
 2. **The box:** what isn't Pixelbots’. The command, the path, the bot's reason, the bot's question.
    Inside it, each part stands under its name (`in`, `reason`).
@@ -995,9 +1003,14 @@ in the Mac's words for that kind (`forge::asks::answers`):
 | `run_start` | Start it | Start nothing |
 | `gate` | Pass it | Stop it there |
 
+The iPhone gives signed answers equal widths and heights on one row when they fit.
+With larger text or long choices they stack. A command shows its folder and quoted reason
+inside the box. When the complete scope is one call as the Mac owner, the prompt says
+“Runs once as you on your Mac.” Any additional scope keeps the full list of facts.
+
 **Either answer asks for Face ID** (Touch ID on a phone that has that), as R§6.2 has it: the
 answer is signed by the answer key, which iOS lets sign only after it. Under the answers of a
-permission stands "Keeping a rule or changing the command is done on your Mac.", or "Keeping a
+permission stands "Edit the command or save a rule on your Mac.", or "Keeping a
 rule is done on your Mac." for what isn't a command.
 
 **The answers aren't offered,** "Answer this on your Mac" stands in their place with one of
@@ -1222,9 +1235,9 @@ other than a file's trust.
 apps/ios/
   DESIGN.md             how it looks (the designer's)
   project.yml           the Xcode project, as text (§8.11)
-  Config/               Forge.xcconfig; Local.xcconfig for your team and bundle id, not committed
-  App/                  ForgeApp.swift (the entry), Assets.xcassets, Localizable.xcstrings,
-                        Forge.entitlements, PrivacyInfo.xcprivacy
+  Config/               Pixelbots.xcconfig; Local.xcconfig for your team and bundle id, not committed
+  App/                  PixelbotsApp.swift (the entry), Assets.xcassets, Localizable.xcstrings,
+                        Pixelbots.entitlements, PrivacyInfo.xcprivacy
   Packages/
     ForgeKit/           everything that needs no iPhone: pure Swift, built and tested on a Mac
     ForgePhone/         the Rust package for Swift, the connection through the relay, the keys
@@ -1476,7 +1489,7 @@ as it does any text, and nobody merges an `.xcodeproj`.
 
 - Deployment target 27.0; device family iPhone; upright only; Swift 6.
 - The bundle id and the team come from `Config/Local.xcconfig` (`FORGE_BUNDLE_ID`,
-  `DEVELOPMENT_TEAM`), which isn't committed; `Config/Forge.xcconfig` has a placeholder that
+  `DEVELOPMENT_TEAM`), which isn't committed; `Config/Pixelbots.xcconfig` has a placeholder that
   builds for the simulator without signing.
 - Info.plist: `NSCameraUsageDescription` ([§5.1](#51-first-run)); `NSFaceIDUsageDescription`,
   "Pixelbots asks for Face ID before it sends your answer to a bot, and to open the app.";

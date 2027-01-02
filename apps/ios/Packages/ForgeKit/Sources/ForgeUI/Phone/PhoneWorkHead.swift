@@ -6,69 +6,113 @@ struct PhoneWorkHead: View {
     let detail: CardDetail
     let seen: Seen
     var result: ResultInfo?
+    var original = false
+
+    var body: some View {
+        let title = flowing(result?.words ?? detail.card.title)
+        let number = detail.card.number
+        VStack(alignment: .leading, spacing: Space.s) {
+            InlineCardTitle(title: title, number: number, current: original)
+                .type(.title2).foregroundStyle(Paint.text)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityLabel(Text(verbatim: "\(title) #\(number), original card"), isEnabled: original)
+                .opensInlineCard()
+            WorkMetadata(detail: detail, seen: seen, result: result, original: original)
+        }
+    }
+}
+
+/// Card facts and their destinations are shared by the phone and Mac.
+struct WorkMetadata: View {
+    let detail: CardDetail
+    let seen: Seen
+    var result: ResultInfo?
+    var original = false
+    @Environment(\.isDesk) private var isDesk
 
     private var standing: Standing? {
-        let card = detail.card
-        if let state = card.state { return state }
-        return card.shownIn.actsAs == .known(.done) ? .done : nil
+        PhoneProjectWork.standing(detail.card)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            if result?.tainted == true { PhoneResultWarning() }
-            if result == nil {
-                HStack(spacing: Space.m) {
-                    HStack(spacing: Space.xs) {
-                        Symbol.brief.drawn(Space.l).accessibilityHidden(true)
-                        Text(verbatim: "#\(detail.card.number)")
-                    }
-                    .padding(.horizontal, Space.s)
-                    .padding(.vertical, Space.xs)
-                    .background(Paint.panel, in: .capsule)
-                    if let standing, let mark = standing.mark {
-                        Symbol(mark).drawn(Space.l)
-                            .foregroundStyle(Paint(markOf: standing))
-                            .livingMarks(standing == .working)
-                            .accessibilityHidden(true)
-                    }
-                    Text(verbatim: standing?.word ?? inALine(detail.card.shownIn.name))
+        Flowing {
+            if let project = detail.card.project {
+                let known = seen.store.projects.value?.contains { $0.name == project } == true
+                field("Project", inALine(project), opens: !isDesk || known ? .project(project) : nil)
+            }
+            if let result {
+                botField("Completed by", result.bot)
+            } else {
+                status
+                if case .bot(let bot) = detail.card.assignee {
+                    botField("Assigned to", bot)
+                } else {
+                    field("Assigned to", seen.assignee(detail.card.assignee))
                 }
-                .type(.subheadline).foregroundStyle(Paint.muted)
             }
-            Text(verbatim: flowing(result?.words ?? detail.card.title))
-                .type(result == nil ? .headline : .title2).foregroundStyle(Paint.text)
-                .accessibilityAddTraits(.isHeader)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Space.s) { links }
-                VStack(alignment: .leading, spacing: Space.s) { links }
+            if original {
+                let name = inALine(detail.card.shownIn.name)
+                if let state = standing, state.word.lowercased() != name.lowercased() {
+                    field("Column", name)
+                }
+                field("Priority", inALine(detail.card.priority.text))
             }
-            if let warning = detail.titleWarning { WarningLine(words: warning) }
+            if result == nil {
+                ForEach(detail.card.waitsFor ?? [], id: \.self) { number in
+                    field("Blocked by", "#\(number)", opens: .originalCard(number))
+                }
+            }
         }
-        .padding(.bottom, Space.s)
     }
 
-    @ViewBuilder private var links: some View {
-        if let project = detail.card.project {
-            Opening(place: .project(project), spoken: inALine(project)) {
-                Text(verbatim: inALine(project)).underline()
-                    .type(.subheadline).foregroundStyle(Paint.text)
-                    .frame(minWidth: Space.tap, minHeight: Space.tap, alignment: .leading)
-                    .contentShape(.rect)
+    private func field(_ name: String, _ words: String, opens place: Place? = nil) -> some View {
+        chip(name, words, opens: place) {
+            Text(verbatim: words).underline(place != nil)
+        }
+    }
+
+    private func botField(_ name: String, _ bot: String) -> some View {
+        let linked = !isDesk || seen.store.team.contains { $0.id == bot }
+        return chip(name, inALine(bot), opens: linked ? .bot(bot) : nil) {
+            PhoneBotName(bot: bot, looks: seen.looks, linked: linked)
+        }
+    }
+
+    private func chip(
+        _ name: String, _ words: String, opens place: Place? = nil, failed: Bool = false,
+        @ViewBuilder value: () -> some View
+    ) -> some View {
+        let content = value()
+        return Opening(place: place, spoken: "\(name): \(words)") {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(verbatim: name).type(.caption).foregroundStyle(Paint.muted)
+                content.type(.subheadline).foregroundStyle(failed ? Paint.bad : Paint.text)
+            }
+            .metadataChip(failed: failed, labeled: true)
+            .contentShape(.rect)
+        }
+    }
+
+    private var status: some View {
+        let state = standing
+        let words = state?.word ?? inALine(detail.card.shownIn.name)
+        let mark = state?.mark.map(Symbol.init) ?? fallbackMark
+        return chip("Status", words, failed: state?.mark == .failed) {
+            HStack(spacing: Space.xs) {
+                mark.drawn(Space.l)
+                    .foregroundStyle(state.map { Paint(markOf: $0) } ?? Paint.muted)
+                    .livingMarks(state == .working)
+                    .accessibilityHidden(true)
+                Text(verbatim: words)
             }
         }
-        if let result {
-            Text(verbatim: seen.moment.day(result.atMs)).type(.subheadline).foregroundStyle(Paint.muted)
-        }
-        if let bot = result?.bot ?? PhoneProjectWork.bot(detail.card) {
-            Opening(place: .bot(bot), spoken: inALine(bot)) {
-                HStack(spacing: Space.xs) {
-                    InlineFace(look: seen.looks[bot], face: .subheadline)
-                    Text(verbatim: inALine(bot)).underline()
-                }
-                .type(.subheadline).foregroundStyle(Paint.text)
-                .frame(minWidth: Space.tap, minHeight: Space.tap)
-                .contentShape(.rect)
-            }
+    }
+
+    private var fallbackMark: Symbol {
+        switch detail.card.standing {
+        case .known(.waitsForCards), .known(.waitsForClaude): .tooMany
+        case .known(.needsABot): .noBot
+        default: .projects
         }
     }
 }

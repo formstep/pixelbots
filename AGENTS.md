@@ -89,7 +89,12 @@ bash apps/mac/scripts/live.sh
 bash apps/ios/scripts/test.sh phone
 ```
 
-`check.sh` owns the whole gate, including Chrome, the relay, oldest Rust and cargo-deny.
+`check.sh` selects the affected checks from the merge base with local `main`, including local edits.
+Use `--plan` to inspect the steps, `--base REF` to supply a different comparison point and `--full`
+for all checks including Chrome, relay, oldest Rust and cargo-deny. CI, unclassified changes and
+missing or ambiguous comparisons use the full suite. SwiftUI changes in ForgeUI run ForgeKit
+tests and an iOS simulator build. Public app entry points build both apps. Those builds may need
+to compile the phone framework once, but skip Rust tests unless Rust inputs also changed.
 For text fixtures, use `FORGE_WRITE_FIXTURES=1 cargo test -p forge-text the_iphone_app_says --locked`.
 The fake phone is `cargo run -p forge-testkit --bin forge-fake-phone`.
 
@@ -104,7 +109,7 @@ test rather than the whole suite. Record uncovered refusals and why in PROGRESS.
 
 Run `scripts/check.sh` on the exact commit, in a clean worktree outside temporary folders,
 and report the result. Finished work, including changes to code that limits bots, goes into
-local `main` after independent review and the whole check passes. Tell Onur plainly what changed.
+local `main` after independent review and all selected checks pass. Tell Onur plainly what changed.
 Every push still needs Onur's yes. The operator may then
 install it in the dogfood, after a backup. None of this authorizes installing over Onur's own
 Pixelbots, deployment, new spending or activation of new authority; ADR 72's separate activation requirements remain.

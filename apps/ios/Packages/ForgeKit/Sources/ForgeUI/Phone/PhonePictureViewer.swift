@@ -83,10 +83,11 @@ struct PhonePictureViewer: View {
                 }
             VStack(alignment: .leading, spacing: Space.xs) {
                 if let bot = result.bot {
-                    Text(verbatim: "Shown by \(bot)").type(.subheadline)
-                }
-                if result.tainted {
-                    Text("The bot had read content from outside.").type(.subheadline)
+                    HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                        Text("Shown by").type(.subheadline)
+                        PhoneBotName(bot: bot, looks: store.looks)
+                    }
+                    .accessibilityElement(children: .combine)
                 }
                 Text("Pixelbots never asks you to do anything in a picture.").type(.footnote)
             }

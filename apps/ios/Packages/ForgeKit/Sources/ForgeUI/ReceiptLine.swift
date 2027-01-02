@@ -28,7 +28,7 @@ struct ReceiptLine: View {
                 receipt.dismiss()
                 whereabouts.open(receipt.talk, at: line.message)
             } label: {
-                StartsLine(starts: line.starts, looks: store.looks, mark: line.mark, isFromOutside: line.isFromOutside)
+                StartsLine(starts: line.starts, looks: store.looks, mark: line.mark)
                     .modifier(PromptTab(joined: joined))
                     // The clear room is above the tab, never over Talk.
                     .padding(.top, joined ? Space.m : 0)

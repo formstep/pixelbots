@@ -66,13 +66,13 @@ private struct Phone<Screen: View>: View {
     var body: some View {
         screen
             .safeAreaPadding(.bottom, setting.foot)
-            .safeAreaPadding(.top, setting.head + Stage.bar - Stage.statusBar)
+            .safeAreaPadding(.top, setting.head > 0 ? setting.head + Stage.bar - Stage.statusBar : 0)
             .overlay(alignment: .top) {
                 HStack {
                     if place != nil {
                         glass { Image(systemName: "chevron.left") }
-                    } else if whereabouts.tab == .projects || whereabouts.tab == .bots {
-                        Text(whereabouts.tab.name).type(.title1).foregroundStyle(Paint.text)
+                    } else if setting.head > 0, whereabouts.tab != .chats || screen is FirstScreen {
+                        Text(whereabouts.tab.name).type(.title3).foregroundStyle(Paint.text)
                             .padding(.leading, ForgeUI.Phone.pageInset - Space.l)
                     }
                     Spacer()
@@ -83,10 +83,8 @@ private struct Phone<Screen: View>: View {
                 .overlay {
                     // A chat has the faces of who answers there instead, which
                     // the screen itself gives the system's bar.
-                    if let place, !place.hasItsOwnHead,
-                        let title = phoneBarTitle(place, store: session.shown, factory: session.shownFactory?.name ?? "")
-                    {
-                        BarTitleView(title: title)
+                    if let place, !place.hasConversationTitle {
+                        BarTitleView(title: phoneBarTitle(place, store: session.shown))
                     }
                 }
                 .dynamicTypeSize(.large)
@@ -461,7 +459,13 @@ final class Stage {
                 role: role, label: label, value: value, level: level, isSelected: isSelected,
                 isOn: element.isAccessibilityEnabled(), frame: turned,
                 increment: { _ = element.accessibilityPerformIncrement() }
-            ) { _ = element.accessibilityPerformPress() }
+            ) {
+                guard role != "AXMenuButton", role != "AXPopUpButton" else {
+                    Issue.record("Opening a native menu can capture keyboard input. Use NSHostingMenu offscreen.")
+                    return
+                }
+                _ = element.accessibilityPerformPress()
+            }
         ] + below
     }
 }

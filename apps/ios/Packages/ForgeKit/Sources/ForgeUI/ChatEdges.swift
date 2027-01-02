@@ -21,7 +21,6 @@ struct ChatEdges<Head: View>: ViewModifier {
     func body(content: Content) -> some View {
         if isDesk {
             content
-                .overlay(alignment: .bottom) { ChatFade() }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if showsNewest {
                         NewestButton(act: toNewest)

@@ -91,6 +91,9 @@ enum Corner {
 
 /// What has a size of its own and doesn't grow with the text.
 enum Fixed {
+    static let factoryMenuMac: CGFloat = 264
+    static let factoryMenuPhone: CGFloat = 288
+    static let factoryMenuHeight: CGFloat = 540
     static let resultBubble: CGFloat = 300
     static let resultPreview = CGSize(width: 288, height: 198)
     static let resultInset: CGFloat = 6
@@ -165,6 +168,8 @@ enum Fixed {
     private static let capitals: CGFloat = 0.7
     /// A chip's sides, and from a mark to its words.
     static let chipSides: CGFloat = 14
+    static let usageBar: CGFloat = 5
+    static let failedChipTint: Double = 0.13
     static let markRoom: CGFloat = 6
     /// How faint the arrow is on what opens something.
     static let opens: Double = 0.6
@@ -185,6 +190,11 @@ enum Fixed {
     /// lines it grows to.
     static let codeField: CGFloat = 96
     static let codeLines = 6
+    // Accessibility text on a project row always gets as many lines as it needs.
+    static let projectNameLines = 1
+    static let projectDetailLines = 2
+    /// Leave the editor reachable even for a very long unknown mention.
+    static let recipientLines = 2
     /// The square the camera looks through, the mark in each of its corners,
     /// how thick that is, and how far in it stands.
     static let finder: CGFloat = 264
@@ -257,11 +267,8 @@ enum Desk {
     static let few = 3
     /// A card beside its board.
     static let beside: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (320, 400, 620)
-    /// How much of a limit is used, as a ring, and a day's bar.
-    static let ring: CGFloat = 96
-    static let ringLine: CGFloat = 5
+    /// Thickness of a day's usage bar.
     static let bar: CGFloat = 4
-    static let fills = Animation.smooth(duration: 0.6)
     /// The room of a timeline's rail, its marks (at the day, at a thing of
     /// it, and where you are), and how high each stands.
     static let rail: CGFloat = 60

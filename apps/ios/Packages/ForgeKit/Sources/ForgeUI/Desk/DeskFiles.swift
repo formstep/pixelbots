@@ -33,8 +33,9 @@ struct DeskFiles: View {
         let shown: FileInfo? = if case .file(let file) = selected { file } else { nil }
         let loaded = shown.flatMap { store.shelf[file: params($0)].value }
         DeskReading(
-            isEmpty: files.value != nil && documents.value != nil && entries.isEmpty,
-            empty: "What the bots write for this project stands here."
+            isEmpty: files.value != nil && documents.value != nil && entries.isEmpty
+                && files.problem == nil && documents.problem == nil && session.reach == nil && opening == nil,
+            empty: EmptyGuidance(title: "No files yet", next: "Ask a pixelbot to save a file from this project.")
         ) {
             DeskLoaded(files, from: Desk.halo) { session.retry([.files(project: project)]) } content: { _ in EmptyView() }
             DeskLoaded(documents, from: Desk.halo) { session.retry([.documents]) } content: { _ in EmptyView() }
@@ -46,14 +47,14 @@ struct DeskFiles: View {
                 let by = entry.by.map(inALine) ?? (entry.isKept ? "you" : nil)
                 let under = [by, entry.atMs.map(session.moment.when)].compactMap(\.self).joined(separator: " · ")
                 DeskReadingRow(
-                    title: title, under: under.isEmpty ? nil : under,
+                    title: title, under: under.isEmpty ? nil : under, card: entry.sourceCard,
                     by: entry.by.flatMap { store.looks[$0] }, isChosen: entry.id == selected?.id
                 ) {
                     (chosen, version) = (entry.id, nil)
                 }
             }
         } shown: {
-            if opening != nil, selected == nil, files.value != nil {
+            if opening != nil, selected == nil, files.value != nil, files.problem == nil, session.reach == nil {
                 EmptyLine("This file isn't here any more.")
             }
             if case .document(let document) = selected {
@@ -64,18 +65,14 @@ struct DeskFiles: View {
                 } content: { file in
                     let (title, text) = Self.titled(file)
                     head(file, title)
-                    if file.shown.tainted { DeskOutside() }
                     DeskText(text: text, name: file.file.name).id(params(shown))
                 }
             }
         }
-        .underDeskHead("") {
+        .underDeskHead("Files", back: DeskBackButton(name: inALine(project)) {
+            if let back { back() } else { destination.does(.project(project)) }
+        }) {
             HStack {
-                if whereabouts.open[whereabouts.tab]?.isEmpty ?? true {
-                    DeskBackButton(name: inALine(project)) {
-                        if let back { back() } else { destination.does(.project(project)) }
-                    }
-                }
                 Spacer()
                 if store.isHere, let loaded {
                     DeskTalk(label: "Talk about \(inALine(project))", words: "\(project) ", file: FileContext(loaded))
@@ -118,9 +115,10 @@ struct DeskFiles: View {
         DeskPageHead(title: title) {
             HStack(spacing: Space.xl) {
                 if let card = file.shown.card {
-                    Opening(place: .card(card), spoken: "Card \(card)", taller: Space.xs) {
-                        Text(verbatim: "From \(store.title(ofCard: card).map(inALine) ?? "#\(card)")")
-                            .lineLimit(1)
+                    Opening(place: .originalCard(card), spoken: "Card \(card)", taller: Space.xs) {
+                        let name = store.title(ofCard: card).map { "\(inALine($0)) " } ?? ""
+                        Text("From \(Text(verbatim: name))\(Text.cardNumber(card))")
+                            .multilineTextAlignment(.leading)
                     }
                 }
                 if file.versions.count > 1 { versions(file) }
@@ -133,10 +131,18 @@ struct DeskFiles: View {
     private func versions(_ file: FileDetail) -> some View {
         Menu {
             ForEach(file.versions, id: \.version) { one in
-                Button {
-                    version = one.version == file.versions.first?.version ? nil : one.version
-                } label: {
-                    Text(verbatim: "Version \(one.version), \(session.moment.when(one.atMs))")
+                Section {
+                    Button {
+                        version = one.version == file.versions.first?.version ? nil : one.version
+                    } label: {
+                        Text(verbatim: "Version \(one.version), \(session.moment.when(one.atMs))")
+                    }
+                    if let card = one.card {
+                        Button("Open card #\(card)", systemImage: "rectangle.on.rectangle") {
+                            whereabouts.push(.originalCard(card))
+                        }
+                        .labelStyle(.titleAndIcon)
+                    }
                 }
             }
         } label: {
@@ -150,6 +156,10 @@ struct DeskFiles: View {
 }
 
 extension ProjectFiles.Entry {
+    fileprivate var sourceCard: Int? {
+        if case .file(let file) = self { file.newest.card } else { nil }
+    }
+
     fileprivate var isKept: Bool {
         if case .file = self { true } else { false }
     }

@@ -20,13 +20,13 @@ struct DeskKnowledge: View {
         let shown = knowledge.groups.flatMap(\.documents).first { $0.id == chosen }?.id ?? knowledge.first?.id
         let groups = knowledge.groups(with: words)
         DeskReading(
-            isEmpty: documents.value != nil && knowledge.groups.isEmpty,
-            empty: "Nothing is written down yet. Your bots write here what everybody should know."
+            isEmpty: documents.value != nil && knowledge.groups.isEmpty && documents.problem == nil && session.reach == nil,
+            empty: EmptyGuidance(title: "No shared documents yet", next: "Ask the lead in Chat to record a decision or define a term.")
         ) {
             DeskSearch(prompt: "Find", words: $words)
             DeskLoaded(documents, from: Desk.halo, retry: retry) { _ in
-                if groups.isEmpty {
-                    EmptyLine("No document is called that.").padding(Desk.halo)
+                if groups.isEmpty, !words.isEmpty, documents.problem == nil {
+                    EmptyLine("No matching documents. Try another title or clear the search.").padding(Desk.halo)
                 }
                 ForEach(groups, id: \.name) { group in
                     DeskGroupName(words: group.name)

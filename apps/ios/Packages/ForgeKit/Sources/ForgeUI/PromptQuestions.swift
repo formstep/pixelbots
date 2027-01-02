@@ -13,7 +13,6 @@ struct PromptQuestions<Prompt: View>: View {
     @State private var wordsAreEmpty = true
     @State private var workNoticeHeight: CGFloat = 0
     @Environment(Whereabouts.self) private var whereabouts
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.measures) private var measures
     @Environment(\.isDesk) private var isDesk
     @Environment(\.factoryWorkSession) private var workSession
@@ -47,18 +46,19 @@ struct PromptQuestions<Prompt: View>: View {
                     Button { queue.open() } label: {
                         HStack(spacing: Space.s) {
                             Symbol.waits.drawn(marking: .subheadline, measures)
-                                .foregroundStyle(Paint.attention.color(scheme == .dark ? .light : .dark))
+                                .foregroundStyle(Paint.attention)
                                 .accessibilityHidden(true)
                             Text(verbatim: "\(items.count) \(items.count == 1 ? "question waits" : "questions wait")")
                                 .type(.subheadlineSemibold)
                         }
-                        .foregroundStyle(Paint.onAccent)
+                        .foregroundStyle(Paint.text)
                         .padding(.horizontal, Space.l)
                         .frame(minHeight: Space.tap)
-                        .background(Paint.accentFill, in: .capsule)
+                        .modifier(ControlGlass(shape: Capsule()))
+                        .contentShape(.capsule)
                     }
                     .buttonStyle(.plain)
-                    .lighterWhenOver(.onAccent)
+                    .lighterWhenOver(.text)
                 }
                 prompt
             }
@@ -101,15 +101,14 @@ struct PromptQuestions<Prompt: View>: View {
         let hasControlRow = !isDesk && queue.ids.count > 1
         return VStack(alignment: .leading, spacing: Space.s) {
             if hasControlRow {
-                QuestionControls(queue: queue)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                QuestionControls(queue: queue, spansRow: true)
             }
             question(item, extraHeadRoom: hasControlRow ? Space.tap + Space.s : 0)
                 .environment(\.promptQuestionQueue, hasControlRow ? nil : queue)
         }
         .padding(Space.l)
         .background(Paint.panel, in: .rect(cornerRadius: Corner.field))
-        .overlay { RoundedRectangle(cornerRadius: Corner.field).strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+        .overlay { RoundedRectangle(cornerRadius: Corner.field).hairline() }
         .onChange(of: queue.shown) { wordsAreEmpty = true }
         #if os(macOS)
             .background {

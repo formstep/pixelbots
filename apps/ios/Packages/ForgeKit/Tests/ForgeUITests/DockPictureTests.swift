@@ -35,5 +35,9 @@ extension Pictures {
         #expect(heard.contains { $0.value == text })
         #expect(demo.store.chat(.lead).draft == text)
         #expect(try stage.picture().promptHeight(.dark) > Phone.promptHeight)
+        let field = try #require(heard.first { $0.role == "AXTextField" })
+        let send = try #require(heard.first { $0.label == "Send" && $0.role == "AXButton" })
+        #expect(field.frame.maxY <= send.frame.minY)
+        #expect(field.frame.maxX > send.frame.midX)
     }
 }

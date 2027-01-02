@@ -20,26 +20,27 @@ struct PhoneProjectDone: View {
             PhoneStrip {
                 HStack(alignment: .top, spacing: Space.m) {
                     ForEach(results.prefix(3), id: \.card) { result in
-                        Opening(place: .card(result.card), spoken: "\(flowing(result.words)), \(seen.moment.day(result.atMs)). Opens the work") {
+                        Opening(place: .card(result.card), spoken: "\(flowing(result.words)), \(inALine(result.bot)), \(seen.moment.heading(result.atMs)). Opens the work") {
                             VStack(alignment: .leading, spacing: Space.s) {
                                 if result.has(.after) {
-                                    PhoneResultImage(store: store, result: result, side: .after)
+                                    PhoneResultImage(store: store, result: result, side: .after, retries: false)
                                         .frame(maxWidth: .infinity)
                                         .frame(height: Phone.previewHeight, alignment: .top)
                                         .clipShape(.rect(cornerRadius: Corner.box))
                                 }
-                                Text(verbatim: flowing(result.words)).type(.subheadlineSemibold).foregroundStyle(Paint.text)
-                                Text(verbatim: seen.moment.day(result.atMs)).type(.footnote).foregroundStyle(Paint.muted)
+                                InlineCardTitle(title: flowing(result.words), number: result.card)
+                                    .type(.subheadlineSemibold).foregroundStyle(Paint.text)
+                                ResultCaption(result: result, moment: seen.moment, looks: seen.looks, onPanel: true)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(Space.m)
-                            .containerRelativeFrame(.horizontal) { width, _ in
-                                Phone.resultWidth(in: width, single: results.count == 1)
-                            }
-                            .frame(maxHeight: .infinity, alignment: .top)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             .modifier(ResultGround())
                             .contentShape(.rect)
                         }
+                        .containerRelativeFrame(.horizontal) { width, _ in
+                            Phone.resultWidth(in: width, single: results.count == 1)
+                        }
+                        .opensInlineCard()
                     }
                 }
                 // As high as the highest of them, and no higher.

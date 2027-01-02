@@ -18,3 +18,8 @@
 /apps/mac/build/
 # Local daemon data when FORGE_HOME points inside the repo.
 /.forge-home
+# Per-developer Impeccable consent, runtime state and local Claude settings.
+/.impeccable/config.local.json
+/.impeccable/hook.cache.json
+/.impeccable/hook.pending.json
+/.claude/settings.local.json

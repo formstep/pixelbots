@@ -30,7 +30,8 @@ commit (Onur, 2026-12-29). Onur's own Pixelbots is installed only when Onur asks
 a dogfood build, back up its home:
 database migrations are one-way. `pixelbots dogfood install` builds the selected work;
 `.dogfood/bin/commit` records the running commit. Do not infer it from a branch name.
-The dogfood has no login item; `pixelbots dogfood` starts it after a restart.
+Dogfood has no login item. After a restart, run `pixelbots dogfood daemon start` in the repository,
+then choose Dogfood in the Mac factory menu and select the repository folder if prompted.
 When replacing a running binary manually, write a new file and move it over the old one;
 overwriting it with `cp` can cause macOS to kill the next launch.
 

@@ -16,8 +16,14 @@ struct PhoneLeftWork: View {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(verbatim: left.head).type(.headline).foregroundStyle(Paint.text)
                         .accessibilityAddTraits(.isHeader)
-                    Text(verbatim: "\(left.title) · \(seen.moment.when(left.run.updatedAtMs))")
+                    let number = left.run.card
+                    let title = number.map { left.title == "Card #\($0)" ? "Card" : left.title } ?? left.title
+                    InlineCardTitle(title: title, number: number)
+                        .type(.subheadline).foregroundStyle(Paint.muted)
+                        .opensInlineCard()
+                    Text(verbatim: seen.moment.when(left.run.updatedAtMs))
                         .type(.footnote).foregroundStyle(Paint.muted)
+                        .metadataChip(onPanel: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let questionQueue { QuestionControls(queue: questionQueue) }

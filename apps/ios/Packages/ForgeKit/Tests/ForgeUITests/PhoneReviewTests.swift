@@ -7,7 +7,7 @@ import Testing
 @testable import ForgeUI
 
 @MainActor @Suite(.serialized) struct PhoneReview {
-    @Test func donePreviewsOmitTheWarningButFullResultsStillWarnBeforeTheWords() async throws {
+    @Test func donePreviewsAndFullResultsOmitTheOutsideNotice() async throws {
         let json = #"{"results":[{"card":75,"title":"Receipts","project":"shop","bot":"backend-developer","run":1,"words":"Receipts reach your mail.","tried":[],"tainted":true,"at_ms":1,"pictures":[]}],"total":1}"#
         let demo = try await Demo(link: StagedLink(answers: [.resultList: json]))
         demo.store.show([.projectResults("shop", before: nil), .card(75)])
@@ -28,9 +28,8 @@ import Testing
             try tile.picture().keep("review-done-outside-\(setting.name)")
             let list = try await Stage(ResultsScreen(session: demo.session, store: demo.store, project: "shop", tab: .projects), of: demo.session, setting, at: .projectResults("shop"))
             let rows = try await list.heard()
-            let notice = try #require(rows.first { $0.label == warning })
-            let words = try #require(rows.first { $0.role == "AXButton" && $0.label.contains("Receipts reach") })
-            #expect(notice.frame.maxY <= words.frame.minY)
+            #expect(!rows.contains { $0.label.contains(warning) })
+            #expect(rows.contains { $0.role == "AXButton" && $0.label.contains("Receipts reach") })
             try list.picture().keep("review-project-results-\(setting.name)")
         }
     }
@@ -40,12 +39,18 @@ import Testing
         demo.store.show([.results, .card(80)])
         await demo.session.settled()
         let detail = try #require(demo.store[card: 80].value)
-        let result = demo.store.shelf.results.value?.first { $0.card == 80 }
-        let stage = try await Stage(PhoneWorkHead(detail: detail, seen: demo.seen(), result: result), of: demo.session)
-        let links = try await stage.heard().filter { $0.role == "AXButton" }
-        let project = try #require(links.first { $0.label == "shop" })
-        let bot = try #require(links.first { $0.label == "backend-developer" })
+        let result = try #require(demo.store.shelf.results.value?.first { $0.card == 80 })
+        let seen = demo.seen()
+        let stage = try await Stage(PhoneWorkHead(detail: detail, seen: seen, result: result), of: demo.session)
+        let heard = try await stage.heard()
+        let title = try #require(heard.first { $0.label == flowing(result.words) })
+        #expect(!heard.contains { $0.label == seen.moment.heading(result.atMs) })
+        let links = heard.filter { $0.role == "AXButton" }
+        #expect(links.contains { $0.label == "Open card #80" })
+        let project = try #require(links.first { $0.label == "Project: shop" })
+        let bot = try #require(links.first { $0.label == "Completed by: backend-developer" })
         for link in [project, bot] {
+            #expect(link.frame.minY >= title.frame.maxY)
             #expect(link.frame.width >= Space.tap && link.frame.height >= Space.tap)
         }
         #expect(!project.frame.intersects(bot.frame))
@@ -96,7 +101,7 @@ import Testing
         }
     }
 
-    @Test func workProjectWordsBeginAtThePageEdgeWithoutLosingTheirTapSquare() async throws {
+    @Test func projectChipsBeginAtThePageEdgeWithoutLosingTheirTapSquare() async throws {
         for finished in [false, true] {
             let demo = try await finished ? Demo(link: FinishedDeskLink()) : Demo()
             let number = finished ? 80 : 83
@@ -106,12 +111,13 @@ import Testing
                 let at = Whereabouts()
                 at.tap(.projects)
                 let stage = try await Stage(PhoneWork(session: demo.session, store: demo.store, number: number, tab: .projects), of: demo.session, setting, at, at: .card(number))
-                let project = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label == "shop" })
+                let project = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label == "Project: shop" })
                 #expect(project.frame.width >= Space.tap && project.frame.height >= Space.tap)
                 #expect(abs(project.frame.minX - Phone.pageInset) < 1)
-                // Test the word itself, not merely its wider, invisible hit area.
+                let picture = try stage.picture()
                 let leading = CGRect(x: Phone.pageInset, y: project.frame.minY, width: Space.xs, height: project.frame.height)
-                #expect(try stage.picture().has(.text, in: leading, setting.scheme))
+                #expect(picture.has(.panel, in: leading, setting.scheme))
+                #expect(picture.has(.text, in: project.frame, setting.scheme))
                 try stage.picture().keep("review-aligned-\(finished ? "finished" : "work")-\(setting.name)")
                 project.press()
                 #expect(at.open[.projects] == [.project("shop")])
@@ -134,13 +140,14 @@ import Testing
         #expect(question.label.contains("needs you"))
     }
 
-    @Test func aFullRequestNamesTheWorkAndAnUnavailableNameHasAFallback() async throws {
+    @Test func thePhoneNamesResultsCardsAndFullRequests() async throws {
         let demo = try await Demo()
-        demo.store.show([.card(80)])
+        demo.store.show([.card(80), .card(75), .results])
         await demo.session.settled()
-        let title = try #require(demo.store[card: 80].value?.card.title)
-        #expect(phoneBarTitle(.asked(card: 80), store: demo.store, factory: "acme") == inALine(title))
-        #expect(phoneBarTitle(.asked(card: 999), store: demo.store, factory: "acme") == "What was asked")
+        #expect(phoneBarTitle(.card(75), store: demo.store) == "Result")
+        #expect(phoneBarTitle(.originalCard(75), store: demo.store) == "Card")
+        #expect(phoneBarTitle(.asked(card: 80), store: demo.store) == "Details")
+        #expect(phoneBarTitle(.asked(card: 999), store: demo.store) == "Details")
     }
 
     @Test func whatPassesBehindThePreviousLaneIsSeen() async throws {

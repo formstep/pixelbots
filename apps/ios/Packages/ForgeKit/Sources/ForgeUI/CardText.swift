@@ -8,15 +8,7 @@ import SwiftUI
 /// Who wrote it.
 struct Written: Equatable {
     let by: Actor
-    /// Whether the Mac says that a run that had read content from outside
-    /// wrote on the card. One that says nothing doesn't say it's clean, and
-    /// neither does the app.
-    let isTainted: Bool
     let hasKnownAuthor: Bool
-
-    init(by: Actor, isTainted: Bool, hasKnownAuthor: Bool = true) {
-        (self.by, self.isTainted, self.hasKnownAuthor) = (by, isTainted, hasKnownAuthor)
-    }
 
     /// What VoiceOver says before the text.
     var spoken: String {
@@ -28,35 +20,15 @@ struct Written: Equatable {
             case .forge: "Pixelbots"
             case .other: Self.someone
             }
-        let says = "What the card asks for, written by \(who)"
-        return warns ? "\(says). \(Self.warning)" : says
+        return "What the card asks for, written by \(who)"
     }
 
-    /// It isn't said over a text that no run wrote: it stands under the
-    /// title then.
-    var warns: Bool { isTainted && ![.you, .forge].contains(by) }
-
     static let someone = "someone"
-    static let warning = "A run that read content from outside wrote on this card"
-    static let warnsOfTitle = "A run that read content from outside wrote its title"
 }
 
 extension CardDetail {
     var written: Written {
-        Written(by: asksFor == nil ? .other("") : descriptionBy, isTainted: tainted ?? false,
-                hasKnownAuthor: asksFor != nil)
-    }
-
-    /// The warning under its title, where none stands over its text. A text
-    /// that a bot wrote any of stays that bot's, so with one of yours or
-    /// Forge's under it, what such a run wrote was the title.
-    var titleWarning: String? {
-        guard tainted == true else { return nil }
-        guard asksFor != nil else { return Written.warning }
-        return switch written.by {
-        case .you, .forge: Written.warnsOfTitle
-        case .bot, .other: nil
-        }
+        Written(by: asksFor == nil ? .other("") : descriptionBy, hasKnownAuthor: asksFor != nil)
     }
 
     /// The request under a finished result. The result's headline is never
@@ -83,29 +55,34 @@ extension MarkdownStyle {
     }
 }
 
-/// Over a card's text: who wrote it, and the warning. Over yours nothing is
-/// drawn, and it's heard all the same.
+/// Attribute the request to its author. VoiceOver also identifies your own words.
 struct WrittenBy: View {
     let written: Written
     let looks: Looks
+    /// On a detail page, keep the spoken attribution ahead of Markdown
+    /// headings while placing the visible credit after the description.
+    enum Placement { case above, introduction, footer }
+    var placement: Placement = .above
 
     @Environment(\.measures) private var measures
 
     var body: some View {
-        if !written.hasKnownAuthor {
+        if placement == .footer {
+            if written.hasKnownAuthor, written.by != .you {
+                attribution.padding(.top, Space.s).accessibilityHidden(true)
+            }
+        } else if placement == .introduction || !written.hasKnownAuthor || written.by == .you {
             heard(Color.clear.frame(height: measures.line))
                 .padding(.bottom, -measures.line)
         } else {
-            attribution
+            heard(attribution).padding(.bottom, Space.m)
         }
     }
 
     @ViewBuilder private var attribution: some View {
         switch written.by {
         case .you:
-            // On the text's first line, so that it takes no room.
-            heard(Color.clear.frame(height: measures.line))
-                .padding(.bottom, -measures.line)
+            EmptyView()
         case .bot(let bot):
             let look = looks[bot]
             let name = Text(verbatim: inALine(bot))
@@ -119,22 +96,11 @@ struct WrittenBy: View {
     }
 
     private func drawn(_ who: Text, @ViewBuilder mark: () -> some View) -> some View {
-        heard(
-            VStack(alignment: .leading, spacing: Space.xs) {
-                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                    mark()
-                    who.foregroundStyle(Paint.muted)
-                }
-                if written.warns {
-                    // As wide as a face, so both lines' words have one edge.
-                    WarningLine(
-                        words: Written.warning,
-                        markWidth: CGFloat(Pixels.width) * measures.pixel(beside: .subheadline))
-                }
-            }
-            .type(.subheadline)
-        )
-        .padding(.bottom, Space.m)
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            mark()
+            who.foregroundStyle(Paint.muted)
+        }
+        .type(.subheadline)
     }
 
     private func heard(_ content: some View) -> some View {
@@ -147,11 +113,9 @@ struct WrittenBy: View {
     }
 }
 
-/// What to know before you trust or do something: that a run which had read
-/// content from outside wrote a text, or what a bot from a template would have.
+/// What to know before granting a pixelbot access.
 struct WarningLine: View {
     let words: String
-    var markWidth: CGFloat?
 
     @Environment(\.measures) private var measures
 
@@ -159,7 +123,6 @@ struct WarningLine: View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
             Symbol.warns.drawn(marking: .subheadline, measures)
                 .foregroundStyle(Paint.bad)
-                .frame(width: markWidth)
             Text(verbatim: words)
                 .foregroundStyle(Paint.text)
         }
@@ -207,13 +170,14 @@ struct CardTextPiece: View {
 /// a wide table's head can come to both edges once the table is scrolled, but
 /// that one is muted and has the head right over it.
 private struct CardEnd: View {
+    @Environment(\.outlineWidth) private var ruleWidth
     @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         // In a window the page has no edges to go to.
         Rectangle()
             .fill(isDesk ? Paint.raised : .edge)
-            .frame(height: Space.hair)
+            .frame(height: ruleWidth)
             .padding(.horizontal, isDesk ? 0 : -Space.margin)
             .accessibilityHidden(true)
     }

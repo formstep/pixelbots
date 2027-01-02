@@ -86,7 +86,7 @@ private struct CodeField: View {
         .onTapGesture { isWriting.wrappedValue = true }
         .overlay {
             RoundedRectangle(cornerRadius: Corner.box)
-                .strokeBorder(Paint.edge, lineWidth: Space.hair)
+                .hairline(.edge)
         }
     }
 

@@ -1,67 +1,6 @@
 import ForgeText
 import SwiftUI
 
-/// The limits beside each other, each a ring that fills as it's used.
-struct LimitRings: View {
-    let lines: [LimitsPart.Line]
-
-    var body: some View {
-        HStack(alignment: .top, spacing: Space.m) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                VStack(spacing: Space.m) {
-                    UsedRing(percent: line.percent, isNearlyUsed: line.standing != nil)
-                    VStack(spacing: Space.xs) {
-                        Text(verbatim: line.name.prefix(1).uppercased() + line.name.dropFirst())
-                            .type(.subheadlineSemibold)
-                            .foregroundStyle(Paint.text)
-                        // The word says what the ring's color does.
-                        Text(verbatim: line.standing?.word ?? line.resets ?? " ")
-                            .type(.footnote)
-                            .foregroundStyle(line.standing == nil ? Paint.muted : .text)
-                        if line.standing != nil, let resets = line.resets {
-                            Text(verbatim: resets).type(.footnote).foregroundStyle(Paint.muted)
-                        }
-                    }
-                    .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity, alignment: .top)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: line.spoken))
-            }
-        }
-        .padding(.vertical, Space.xl)
-    }
-}
-
-struct UsedRing: View {
-    /// None while nobody knows it.
-    let percent: Int?
-    let isNearlyUsed: Bool
-    @Environment(\.accessibilityReduceMotion) private var isStill
-    @State private var share: Double = 0
-
-    var body: some View {
-        let width = Desk.ringLine
-        let size = Desk.ring
-        let line = StrokeStyle(lineWidth: width, lineCap: .round)
-        ZStack {
-            Circle().stroke(Paint.raised, style: line)
-            Circle()
-                .trim(from: 0, to: share)
-                .stroke(isNearlyUsed ? Paint.failed : .accentFill, style: line)
-                .rotationEffect(.degrees(-90))
-            Text(verbatim: percent.map { "\($0)%" } ?? "?")
-                .type(.title2)
-                .foregroundStyle(Paint.text)
-        }
-        .padding(width / 2)
-        .frame(width: size, height: size)
-        .onChange(of: percent, initial: true) {
-            withAnimation(isStill ? nil : Desk.fills) { share = min(1, Double(percent ?? 0) / 100) }
-        }
-    }
-}
-
 /// The days under each other, each a bar as long as what it used.
 struct DayBars: View {
     let used: UsedDays
@@ -70,7 +9,7 @@ struct DayBars: View {
         Grid(alignment: .leading, horizontalSpacing: Space.l, verticalSpacing: Space.m) {
             ForEach(used.days, id: \.name) { row($0) }
         }
-        .padding(.vertical, Space.m)
+        .padding(.top, Space.m)
     }
 
     private func row(_ day: UsedDays.Day) -> some View {

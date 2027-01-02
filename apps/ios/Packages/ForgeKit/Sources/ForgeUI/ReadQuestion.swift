@@ -54,7 +54,7 @@ struct ReadQuestion: View {
     var body: some View {
         let giving = answerer
         let shown = AskPage(info, store.place(of: info), store.leader, seen.moment, doneOnPhone: !isDesk)
-        let page = (isDesk && store.isHere ? shown.onThisMac(info) : shown.on(giving.way)).withQuotedReasons
+        let page = (isDesk && store.isHere ? shown.onThisMac(info) : shown.on(giving.way)).forPrompt(onPhone: !isDesk)
         panel(page, giving)
         .task {
             reading.begin(info)
@@ -130,7 +130,7 @@ struct ReadQuestion: View {
             #else
                 phoneReplies(page, giving, canAnswerNow)
             #endif
-            AskDetails(page: page)
+            AskDetails(page: page, compact: !isDesk)
         }
         .fixedSize(horizontal: false, vertical: true)
     }

@@ -5,12 +5,11 @@ import Testing
 @testable import ForgeStore
 @testable import ForgeUI
 
-/// Why a run failed has the mark of what failed, and that it had read content
-/// from outside the one of a warning (DESIGN.md, "Icons").
+/// The failure keeps its own mark regardless of what the pixelbot read.
 @MainActor
 @Suite(.serialized) struct FailedRun {
     nonisolated static let answer = """
-        {"run": {"number": 145, "id": "01JFW6ZK3T0000000000000145", "bot": "developer", "channel": "#84",
+        {"run": {"number": 145, "id": "01JFW6ZK3T0000000000000145", "bot": "backend-developer", "channel": "#84",
          "status": "failed", "wait_reason": null, "standing": "failed", "authorization": "you_confirmed",
          "mode": "autonomous", "created_at_ms": 1798105800000, "updated_at_ms": 1798106280000,
          "error": "\(why)", "tokens_in": 52000, "tokens_out": 4000,
@@ -20,15 +19,22 @@ import Testing
     nonisolated static let why = "the payment sandbox answered 503"
     nonisolated static let outside = "It has read content from outside: a web page."
 
-    @Test(arguments: [Setting.dark, .light])
-    func failedWorkAndItsOutsideRunKeepTheirOwnMarks(_ setting: Setting) async throws {
+    @Test(arguments: [Setting.dark, .light], [false, true])
+    func failedWorkKeepsItsReasonWithoutAnOutsideNotice(_ setting: Setting, _ failureOnly: Bool) async throws {
         let detail = try #require(JSONSerialization.jsonObject(with: Data(Self.answer.utf8)) as? [String: Any])
-        let runObject = try #require(detail["run"])
+        var runObject = try #require(detail["run"] as? [String: Any])
+        let reason = failureOnly
+            ? "The payment sandbox answered 503 after waiting for a connection. No payment was taken. Please try again later."
+            : Self.why
+        if failureOnly {
+            runObject["said"] = NSNull()
+            runObject["error"] = reason
+        }
         let run = String(decoding: try JSONSerialization.data(withJSONObject: runObject), as: UTF8.self)
         let card = """
             {"card": {"number": 84, "column": "in_progress", "title": "Retry a failed payment",
-             "project": "shop", "priority": "normal", "assignee": {"bot": "developer"},
-             "run": {"number": 145, "bot": "developer", "status": "failed"},
+             "project": "shop", "priority": "normal", "assignee": {"bot": "backend-developer"},
+             "run": {"number": 145, "bot": "backend-developer", "status": "failed"},
              "description": "Keep the payment safe.", "created_at_ms": 1798100000000,
              "updated_at_ms": 1798106280000}, "tainted": false, "description_by": "you"}
             """
@@ -48,19 +54,53 @@ import Testing
         let work = try await Stage(PushedScreen(session: demo.session, place: .card(84), tab: .bots),
                                    of: demo.session, setting, whereabouts, at: .card(84))
         let workHeard = try await work.heard()
-        let failure = try #require(workHeard.first { $0.label == Self.why })
-        let warning = try #require(workHeard.first { $0.label == Self.outside })
-        #expect(warning.frame.maxY <= failure.frame.minY)
-        let words = try #require(workHeard.first { $0.label == "The payment was not retried." })
-        #expect(warning.frame.maxY <= words.frame.minY)
-        #expect(!workHeard.contains { $0.label == Written.warnsOfTitle })
+        let failure = try #require(workHeard.first { $0.label == reason })
+        #expect(!workHeard.contains { $0.label.contains("content from outside") })
+        let time = demo.seen().moment.when(1798106280000)
+        let bylines = workHeard.filter { $0.label.contains("backend-developer") && $0.label.contains(time) }
+        #expect(bylines.count == (failureOnly ? 1 : 2))
+        let last = try #require(bylines.last)
+        #expect(last.frame.maxY <= failure.frame.minY)
+        #expect(!workHeard.contains { $0.label == time })
+        let failedChip = try #require(workHeard.first { $0.label == "Status: failed" })
+        #expect(failedChip.frame.maxY <= failure.frame.minY)
+        let picture = try work.picture()
+        #expect(picture.has(.bad, in: failedChip.frame, setting.scheme))
+        let icon = try #require(workHeard.first { $0.label == "Failed" })
+        #expect(icon.frame.minX == Phone.pageInset)
+        #expect(abs(failure.frame.minX - icon.frame.maxX - Space.s) < 1)
+        let assignee = try #require(workHeard.first { $0.label == "Assigned to: backend-developer" })
+        let look = try #require(demo.store.looks["backend-developer"])
+        #expect(picture.hasFace(look.hue, in: assignee.frame))
+        for byline in bylines {
+            #expect(byline.frame.minX == Phone.pageInset)
+            #expect(picture.hasFace(look.hue, in: byline.frame))
+        }
+        #expect(picture.has(.failed, in: failedChip.frame, setting.scheme))
+        let reply = workHeard.first { $0.label == "The payment was not retried." }
+        if failureOnly {
+            #expect(reply == nil)
+            #expect(failure.frame.height > Space.tap)
+            #expect(!workHeard.contains { $0.label == "got stuck" })
+        } else {
+            let words = try #require(reply)
+            #expect(words.frame.minX == Phone.pageInset)
+            let first = try #require(bylines.first)
+            #expect(first.frame.maxY <= words.frame.minY)
+            #expect(words.frame.maxY < last.frame.minY)
+        }
         let whyMarked = failure.frame.offsetBy(dx: -Space.lead - Space.m, dy: 0).union(failure.frame)
-        #expect(try work.picture().has(.failed, in: whyMarked, setting.scheme))
-        #expect(try !work.picture().has(.bad, in: whyMarked, setting.scheme))
-        let marked = CGRect(x: Phone.pageInset, y: warning.frame.minY,
-                            width: warning.frame.maxX - Phone.pageInset, height: warning.frame.height)
-        #expect(try work.picture().has(.bad, in: marked, setting.scheme))
-        try work.picture().keep("phone-failed-work-\(setting.name)")
+        #expect(picture.has(.failed, in: whyMarked, setting.scheme))
+        #expect(!picture.has(.bad, in: whyMarked, setting.scheme))
+        try picture.keep("phone-failed-work-\(failureOnly ? "only-" : "")\(setting.name)")
+
+        let place = Place.originalCard(84)
+        whereabouts.push(place)
+        let original = try await Stage(PushedScreen(session: demo.session, place: place, tab: .bots),
+                                       of: demo.session, setting, whereabouts, at: place)
+        let labels = try await original.heard().map(\.label)
+        #expect(labels.contains("Status: failed"))
+        #expect(labels.contains("Column: In progress"), "\(labels)")
     }
 
     /// `lead` is how far before the words their mark begins at most.
@@ -71,11 +111,10 @@ import Testing
         let heard = try await stage.heard()
         let drawn = try stage.picture()
         try drawn.keep("run-failed-\(device)-\(setting.name)")
-        for (words, mark, other) in [(why, Paint.failed, Paint.bad), (outside, .bad, .failed)] {
-            let line = try #require(heard.first { $0.label.contains(words) }).frame
-            let start = line.offsetBy(dx: -lead, dy: 0).union(line)
-            #expect(drawn.has(mark, in: start, setting.scheme), "\(words)")
-            #expect(!drawn.has(other, in: start, setting.scheme), "\(words)")
-        }
+        #expect(!heard.contains { $0.label.contains(outside) })
+        let line = try #require(heard.first { $0.label.contains(why) }).frame
+        let start = line.offsetBy(dx: -lead, dy: 0).union(line)
+        #expect(drawn.has(.failed, in: start, setting.scheme))
+        #expect(!drawn.has(.bad, in: start, setting.scheme))
     }
 }

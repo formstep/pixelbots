@@ -539,9 +539,9 @@ import Testing
             OpensCards.open(try #require(URL(string: address)), on: whereabouts)
         }
         #expect(try opens("forge-card:86"))
-        #expect(whereabouts.open[.chats] == [.card(86)])
+        #expect(whereabouts.open[.chats] == [.originalCard(86)])
         #expect(try !opens("https://x.y/86"), "the system's")
-        #expect(whereabouts.open[.chats] == [.card(86)])
+        #expect(whereabouts.open[.chats] == [.originalCard(86)])
     }
 
     /// A card's own number is no link, in its chat or on its text's page: a

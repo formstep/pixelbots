@@ -16,7 +16,7 @@ struct DeskBot: View {
             session, store, .chats,
             needs: store.busyBoards.union([.bots, .projects, .runs, .asks, .boards]),
             writer: known.map { Writer(store, .bot($0.id)) },
-            problems: [store.bots.problem, store.runs.problem, store.projects.problem],
+            problems: [store.bots.problem, store.runs.problem, store.asks.problem, store.projects.problem],
             isRead: store.bots.isSettled && store.runs.isSettled,
             // Nobody reads what's written to a bot that isn't there.
             hasPrompt: bot == nil || known != nil
@@ -67,14 +67,16 @@ struct DeskMemory: View {
             DeskSearch(prompt: "Find a note", words: $words).padding(.bottom, Space.xl)
         }
         if list.memories.isEmpty {
-            EmptyLine("\(inALine(bot)) hasn't noted anything yet. Tell it in Chat what to remember.")
+            if store.shelf[memories: bot].problem == nil, session.reach == nil {
+                EmptyGuidance(title: "No saved notes", next: "In Chat, mention @\(inALine(bot)) and say what to remember.")
+            }
         } else if groups.isEmpty {
-            EmptyLine("No note says that.")
+            EmptyLine("No matching notes. Try another word or clear the search.")
         }
         ForEach(groups, id: \.whose) { group in
             SectionLabel(name: group.whose.heading, isFirst: group.whose == groups.first?.whose)
             ForEach(group.memories, id: \.id) { memory in
-                Note(text: memory.text, under: under(memory))
+                Note(text: memory.text, under: under(memory), place: memory.place)
             }
         }
         if words.isEmpty, !list.gone.isEmpty { went(list.gone) }
@@ -85,13 +87,18 @@ struct DeskMemory: View {
     @ViewBuilder
     private func went(_ gone: [GoneMemory]) -> some View {
         if !showsGone {
-            Button { showsGone = true } label: { ShowMore(words: "Show \(gone.count) gone lately", hasLead: false) }
-                .buttonStyle(DeskRowStyle(hangs: true))
+            Button { showsGone = true } label: {
+                HStack(spacing: Space.s) {
+                    Symbol.opens.drawn(Desk.icon).foregroundStyle(Paint.muted).accessibilityHidden(true)
+                    ShowMore(words: "Show \(gone.count) gone lately", hasLead: false)
+                }
+            }
+            .buttonStyle(DeskRowStyle(hangs: true))
             .padding(.top, Space.m)
         } else {
             SectionLabel(name: "Gone lately")
             ForEach(gone, id: \.memory.id) { one in
-                Note(text: one.memory.text, under: under(one.gone), isGone: true)
+                Note(text: one.memory.text, under: under(one.gone), place: one.gone.place, isGone: true)
             }
         }
     }
@@ -103,7 +110,6 @@ struct DeskMemory: View {
         var words = [moment.when(memory.updatedAtMs)]
         if memory.byYou { words.append("from you") }
         if let learned = memory.learned(store.leader) { words.append(learned) }
-        if memory.tainted { words.append("after reading something from outside") }
         return words.joined(separator: " · ")
     }
 
@@ -116,6 +122,7 @@ struct DeskMemory: View {
 private struct Note: View {
     let text: String
     let under: String
+    let place: String?
     var isGone = false
 
     var body: some View {
@@ -125,15 +132,29 @@ private struct Note: View {
             } else {
                 MarkdownView(text: text, style: .desk).equatable()
             }
-            Text(verbatim: under)
-                .type(.footnote)
-                .foregroundStyle(Paint.muted)
+            attribution.type(.footnote).foregroundStyle(Paint.muted)
         }
         .textSelection(.enabled)
         .padding(.vertical, Space.m)
-        // Text that can be selected isn't combined: it would go unheard.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(inALine(text)) \(under)"))
+    }
+
+    @ViewBuilder private var attribution: some View {
+        // Only the recorded source is a destination. A reason can contain
+        // arbitrary numbers, including other cards.
+        if let place, place.first == "#", let number = Int(place.dropFirst()),
+           number > 0, place == "#\(number)", let range = under.range(of: place) {
+            let before = Text(verbatim: String(under[..<range.lowerBound]))
+            let after = Text(verbatim: String(under[range.upperBound...]))
+            Opening(place: .originalCard(number), spoken: under) {
+                Text("\(before)\(Text.cardNumber(number).foregroundStyle(Paint.text))\(after)")
+                    .multilineTextAlignment(.leading)
+                    .contentShape(.rect)
+            }
+            .textSelection(.disabled)
+            .accessibilityHint("Opens the original card")
+        } else {
+            Text(verbatim: under)
+        }
     }
 }
 #endif

@@ -18,7 +18,14 @@ enum Tabs: CaseIterable {
 @MainActor @Observable
 final class Whereabouts {
     /// The phone opens in its conversation with the lead.
-    private(set) var tab = Tabs.chats
+    private(set) var tab = Tabs.chats {
+        didSet {
+            if tabMove?.to != tab { tabMove = nil }
+        }
+    }
+    // Each navigation stack has its own dock. Share the start of a tap
+    // so the incoming dock can finish the same movement.
+    private(set) var tabMove: TabMove?
     var open: [Tabs: [Place]] = [:]
     /// Grows each time a tab's first screen is asked to go to its top.
     private(set) var toTop: [Tabs: Int] = [:]
@@ -171,7 +178,8 @@ final class Whereabouts {
 
     /// Another tab comes to the front as it was left. The one in front goes
     /// to its first screen, and from there to its top.
-    func tap(_ tapped: Tabs) {
+    func tap(_ tapped: Tabs, animated: Bool = false) {
+        tabMove = animated && tapped != tab ? TabMove(from: tab, to: tapped) : nil
         if tapped != tab {
             tab = tapped
         } else if !open[tab, default: []].isEmpty {
@@ -179,6 +187,10 @@ final class Whereabouts {
         } else {
             toTop[tab, default: 0] += 1
         }
+    }
+
+    func finish(_ move: TabMove) {
+        if tabMove == move { tabMove = nil }
     }
 
     /// Where a script asked to begin.
@@ -221,6 +233,8 @@ enum Place: Hashable {
     case conversation(Talk)
     case quiet
     case card(Int)
+    /// The original work even when its accepted result has a different title.
+    case originalCard(Int)
     /// What waits for you, whole and with its answers, by its number.
     case ask(Int)
     /// Temporary access to the existing ask pages until #328's tray arrives.

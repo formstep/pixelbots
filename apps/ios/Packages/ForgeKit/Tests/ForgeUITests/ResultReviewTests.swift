@@ -11,7 +11,7 @@ import Testing
     private let window = Setting(name: "window", screen: CGSize(width: 1_440, height: 900), foot: 0, head: 0)
 
     @Test(arguments: [false, true], [false, true])
-    func outsideWarningsPrecedeTheWordsAndPicturesOnBothApps(_ isDesk: Bool, _ hasPicture: Bool) async throws {
+    func chatResultsKeepTheSameHeightAndLabelRegardlessOfProvenance(_ isDesk: Bool, _ hasPicture: Bool) async throws {
         let demo = try await Demo()
         demo.store.show([.results])
         await demo.store.settled()
@@ -24,7 +24,7 @@ import Testing
                 ChatResultBubble(store: demo.store, result: result).environment(\.isDesk, isDesk),
                 of: demo.session, isDesk ? window : .dark)
             let button = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label.contains(result.words) })
-            #expect(button.label.hasPrefix(PhoneResultWarning.words) == tainted)
+            #expect(button.label.hasPrefix(result.bot))
             #expect(button.label.hasSuffix("See details"))
             #expect(button.label.contains("\(result.project), card \(result.card), \(result.title). \(result.words)"))
             #expect(try await stage.heard().count { $0.role == "AXButton" && $0.label.contains("See details") } == 1)
@@ -33,38 +33,35 @@ import Testing
             }
             heights.append(button.frame.height)
         }
-        #expect(heights[1] > heights[0] + Space.l, "the warning is drawn, not only spoken")
+        #expect(heights[1] == heights[0])
     }
 
-    /// On every page of the Mac: you know it before you read what it says.
     @Test(arguments: ["done:shop", "card:80"], [false, true])
-    func outsideWarningsStandAboveAResultsWords(_ place: String, _ isOutside: Bool) async throws {
+    func resultsStartWithTheOutcome(_ place: String, _ isOutside: Bool) async throws {
         let demo = try await Demo(link: OutsideResultsLink(isOutside: isOutside))
         let stage = try await Stage(DeskView(session: demo.session, opening: place), of: demo.session, window)
         await demo.store.settled()
         try await stage.settle()
-        try expectWarning(isOutside, in: try await stage.heard())
+        expectResult(try await stage.heard())
     }
 
     @Test(arguments: [false, true])
-    func aQuestionsResultWarnsBeforeItsWords(_ isOutside: Bool) async throws {
+    func aQuestionsResultDoesNotAddASecondNotice(_ isOutside: Bool) async throws {
         let demo = try await Demo(link: OutsideResultsLink(isOutside: isOutside))
         demo.store.show([.results])
         await demo.store.settled()
         let done = try Wire.decode(Ask.Done.self, from: Data(#"{"card": 80, "title": "Refund a part of an order", "starts": []}"#.utf8))
         let stage = try await Stage(DeskAskedResult(store: demo.store, done: done, run: nil), of: demo.session, window)
-        try expectWarning(isOutside, in: try await stage.heard())
+        expectResult(try await stage.heard())
     }
 
-    private func expectWarning(_ isOutside: Bool, in heard: [Stage.Heard]) throws {
-        let words = try #require(heard.first { $0.label.contains("You can now refund single things") })
-        let warning = heard.first { $0.label.contains("Check it before you rely on it") }
-        #expect((warning != nil) == isOutside)
-        if let warning { #expect(warning.frame.maxY <= words.frame.minY) }
+    private func expectResult(_ heard: [Stage.Heard]) {
+        #expect(heard.contains { $0.label.contains("You can now refund single things") })
+        #expect(!heard.contains { $0.label.contains("Check it before you rely on it") })
     }
 
     @Test(arguments: [false, true])
-    func aProjectsDoneSaysFromOutsideFirst(_ isOutside: Bool) async throws {
+    func aProjectsDoneOmitsTheOutsideNotice(_ isOutside: Bool) async throws {
         let demo = try await Demo(link: OutsideResultsLink(isOutside: isOutside))
         let stage = try await Stage(DeskView(session: demo.session, opening: "project:shop"), of: demo.session, window)
         await demo.store.settled()
@@ -72,7 +69,7 @@ import Testing
         let result = try #require(try await stage.heard().first {
             $0.role == "AXButton" && $0.label.contains("You can now refund single things")
         })
-        #expect(result.label.hasPrefix("from outside, ") == isOutside)
+        #expect(!result.label.hasPrefix("from outside, "))
     }
 
     /// The list of a project has accepted work alone, and its count with it;

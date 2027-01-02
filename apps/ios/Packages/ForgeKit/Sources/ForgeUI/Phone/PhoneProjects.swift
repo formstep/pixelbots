@@ -21,7 +21,9 @@ struct PhoneProjects: View {
         ) { _ in
         } content: { seen in
             let (pinned, others) = (projects(.pinned), projects(.others))
-            if store.projects.value?.isEmpty == true { EmptyLine("No projects yet.") }
+            if store.projects.value?.isEmpty == true, store.projects.problem == nil, session.reach == nil {
+                EmptyGuidance(title: "No projects yet", next: "Tap New project to describe your idea to the lead.")
+            }
             VStack(alignment: .leading, spacing: 0) {
                 if !pinned.isEmpty {
                     SectionLabel(name: "Pinned", isFirst: true)
@@ -40,8 +42,11 @@ struct PhoneProjects: View {
             }
             let count = store.quietProjects.count { !order.isPinned($0.name, in: store.id) }
             if count > 0 {
-                Opening(place: .quiet, spoken: "\(count) quiet projects") {
-                    PhoneProjectLine(symbol: .folder, paint: .muted, name: "\(count) quiet", isQuiet: true) { EmptyView() }
+                let name = count == 1 ? "1 quiet project" : "\(count) quiet projects"
+                Opening(place: .quiet, spoken: name) {
+                    PhoneProjectLine(symbol: .folder, paint: .muted, name: name, isQuiet: true) {
+                        Symbol.opens.drawn(Space.m).foregroundStyle(Paint.muted)
+                    }
                 }
             }
             if store.projects.value != nil {

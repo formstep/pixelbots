@@ -34,6 +34,9 @@ struct DeskSidebar: View {
                             DeskSidebarHeading(words: "Projects", adding: "New project") {
                                 begin(.newProject, in: store)
                             }
+                            if store.projects.value?.isEmpty == true, store.projects.problem == nil, session.reach == nil {
+                                EmptyLine("Use + to start a project.").padding(.horizontal, Desk.rowSides)
+                            }
                             projects(store.busyProjects, in: store)
                             let quiet = store.quietProjects
                             if !quiet.isEmpty {
@@ -46,6 +49,9 @@ struct DeskSidebar: View {
                                 words: "Bots", adding: "New bot", open: { destination.does(.bots) },
                                 isChosen: selection == .bots || selection == .activity
                             ) { begin(.newBot, in: store) }
+                            if store.bots.value?.isEmpty == true, store.bots.problem == nil, session.reach == nil {
+                                EmptyLine("Use + to add a pixelbot.").padding(.horizontal, Desk.rowSides)
+                            }
                             DeskTeam(store: store, moment: session.moment, selected: selection?.bot, deleting: deleting)
                         }
                         .padding(.horizontal, Desk.rowSides)
@@ -102,7 +108,7 @@ struct DeskSidebar: View {
                         .foregroundStyle(info.quiet ? Paint.muted : Paint(Hue.standing(for: info.name)))
                 } end: {
                     if info.waits { Symbol.waits.drawn(Desk.icon).foregroundStyle(Paint.attention) }
-                    Text(verbatim: time).type(.footnote).foregroundStyle(Paint.muted)
+                    Text(verbatim: time).type(.footnote).foregroundStyle(chosen ? Paint.text : .muted)
                 }
             }
             .buttonStyle(DeskRowStyle(isChosen: chosen))

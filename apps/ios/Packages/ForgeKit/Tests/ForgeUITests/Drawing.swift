@@ -63,6 +63,11 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
         return pixels.contains { Self.isNear($0, body) }
     }
 
+    func hasFace(_ hue: Hue, in area: CGRect) -> Bool {
+        let body = CreatureTones(hue).body
+        return pixels(area).contains { Self.isNear($0, body) }
+    }
+
     /// Whether a mark is filled with it: 6 points wide and 3 high of nothing
     /// else. The accent is a near black or white, which the edges of letters
     /// go through too.
@@ -114,7 +119,7 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
     /// from side to side, with its ground inside them. Its fill is nearly the
     /// canvas, which says nothing, and what scrolls passes outside them.
     func promptRows(_ scheme: ColorScheme) -> ClosedRange<Int>? {
-        let grounds = [Paint.canvas, .field].map { hex(of: $0, scheme) }
+        let grounds = [Paint.canvas, .field, .panel].map { hex(of: $0, scheme) }
         let side = 68 * Self.scale
         let across = { (row: Int) in
             pixels[row * image.width + side..<(row + 1) * image.width - side]

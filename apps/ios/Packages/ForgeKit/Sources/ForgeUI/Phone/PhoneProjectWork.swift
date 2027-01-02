@@ -23,6 +23,16 @@ struct PhoneProjectWork {
         return nil
     }
 
+    static func standing(_ card: CardInfo) -> Standing? {
+        if let state = card.state { return state }
+        // Compact rows omit waits-for-cards and needs-a-bot. A labeled
+        // status must not claim that a blocked card is ready.
+        if let explicit = card.standing { return .of(explicit) }
+        if card.shownIn.actsAs == .known(.done) { return .done }
+        if card.run?.status == .known(.failed) { return .failed }
+        return nil
+    }
+
     static func second(_ card: CardInfo) -> SecondLine {
         if card.waitsForYou { return SecondLine(.status(.asksYou)) }
         switch card.standing {
@@ -32,9 +42,11 @@ struct PhoneProjectWork {
             return SecondLine(.status(state))
         case .known(.working):
             let who = card.run?.bot ?? bot(card)
-            return SecondLine(.words(who.map { "\(inALine($0)) is working" } ?? "Working"))
+            var working = Standing.working
+            working.word = who.map { "\(inALine($0)) is working" } ?? "Working"
+            return SecondLine(.status(working))
         default:
-            if let state = card.state { return SecondLine(.status(state)) }
+            if let state = standing(card) { return SecondLine(.status(state)) }
             return SecondLine(.words(bot(card).map(inALine) ?? "No bot yet"))
         }
     }

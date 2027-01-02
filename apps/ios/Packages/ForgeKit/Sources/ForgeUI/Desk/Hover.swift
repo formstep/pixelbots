@@ -111,24 +111,44 @@ extension View {
 /// is a little lighter. It's drawn here since the system's own ground of a
 /// chosen row is as blue as its icon.
 struct DeskRowStyle: ButtonStyle {
+    /// Leave room above the title and below the last chip, even when it wraps.
+    static let result = DeskRowStyle(hangs: true, verticalInset: Space.s)
+
     var isChosen = false
     /// Whether its ground hangs out at both sides, so that on a page its words
     /// stand at the same edge as all others.
     var hangs = false
 
+    var verticalInset = Space.xs
+
+    func makeBody(configuration: Configuration) -> some View {
+        DeskRowGround(isChosen: isChosen, hangs: hangs, isPressed: configuration.isPressed, verticalInset: verticalInset) {
+            configuration.label
+        }
+    }
+}
+
+/// One selection and hover background even if a row contains two actions.
+struct DeskRowGround<Label: View>: View {
+    let isChosen: Bool
+    var hangs = false
+    var isPressed = false
+    var verticalInset = Space.xs
+    @ViewBuilder let label: Label
+
     @Environment(\.isEnabled) private var isEnabled
     @State private var isOver = false
 
-    func makeBody(configuration: Configuration) -> some View {
+    var body: some View {
         let shape = RoundedRectangle(cornerRadius: Desk.rowCorner)
         let ground =
-            if isChosen || configuration.isPressed { Desk.chosen } else if isOver && isEnabled { Desk.over } else {
+            if isChosen || isPressed { Desk.chosen } else if isOver && isEnabled { Desk.over } else {
                 0.0
             }
-        configuration.label
+        label
             .environment(\.isDeskChosen, isChosen)
             .padding(.horizontal, Desk.halo)
-            .padding(.vertical, Space.xs)
+            .padding(.vertical, verticalInset)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background { shape.fill(Paint.text).opacity(ground) }
             .clickable(in: shape)

@@ -3,8 +3,8 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// One destination, including the whole After picture. Never a picture
-/// viewer or a retry button nested inside the work's button.
+/// The picture and outcome open the result. The number above the
+/// outcome opens the underlying card without nesting two buttons.
 struct ChatResultBubble: View {
     let store: FactoryStore
     let result: ResultInfo
@@ -14,11 +14,6 @@ struct ChatResultBubble: View {
     var body: some View {
         Button { whereabouts.push(.card(result.card)) } label: {
             VStack(alignment: .leading, spacing: 0) {
-                if result.tainted {
-                    PhoneResultWarning()
-                        .padding(.horizontal, Space.l)
-                        .padding(.top, Space.m)
-                }
                 if result.has(.after) {
                     PhoneResultImage(store: store, result: result, side: .after, retries: false)
                         .frame(maxWidth: Fixed.resultPreview.width)
@@ -28,9 +23,10 @@ struct ChatResultBubble: View {
                         .padding(.top, Fixed.resultInset)
                 }
                 VStack(alignment: .leading, spacing: Space.m) {
-                    Text(verbatim: "\(inALine(result.project)) · #\(result.card) · \(inALine(result.title))")
-                        .type(.subheadlineSemibold).foregroundStyle(Paint.muted)
-                        .fixedSize(horizontal: false, vertical: true)
+                    InlineCardTitle(
+                        title: "\(inALine(result.project)) · \(inALine(result.title))", number: result.card
+                    )
+                    .type(.subheadline).foregroundStyle(Paint.muted)
                     Text(verbatim: inALine(result.words)).type(.headline).foregroundStyle(Paint.text)
                         .fixedSize(horizontal: false, vertical: true)
                     ChatActionLabel(title: "See details")
@@ -42,8 +38,9 @@ struct ChatResultBubble: View {
             .multilineTextAlignment(.leading)
         }
         .buttonStyle(ChatPanelStyle(outlined: true))
-        .accessibilityLabel(Text(verbatim: "\(result.tainted ? PhoneResultWarning.words + " " : "")\(inALine(result.bot)), \(inALine(result.project)), card \(result.card), \(inALine(result.title)). \(inALine(result.words)) See details"))
+        .accessibilityLabel(Text(verbatim: "\(inALine(result.bot)), \(inALine(result.project)), card \(result.card), \(inALine(result.title)). \(inALine(result.words)) See details"))
         .accessibilityHint("Opens the work")
+        .opensInlineCard()
     }
 }
 
@@ -64,7 +61,7 @@ struct ChatPanelStyle: ButtonStyle {
                 shape.fill(Paint.panel)
                 shape.fill(Paint.raised).opacity(emphasis)
                     .animation(Desk.quick, value: emphasis)
-                if outlined { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+                if outlined { shape.hairline() }
             }
             .clickable(in: shape)
             .pointed($over)

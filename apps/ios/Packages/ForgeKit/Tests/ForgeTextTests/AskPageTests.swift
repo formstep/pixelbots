@@ -48,7 +48,8 @@ private func inBox(_ page: AskPage, _ name: String) -> String? {
     let asked = try page(
         permission(#"{"kind": "command", "line": "\#(line)", "asking": ["\#(line)"], "cwd": "~/code/shop"}"#))
     #expect(asked.head == "qa wants to run a command")
-    #expect(asked.place == "shop · #85 Check the file in Excel")
+    #expect(asked.simpleCommandScope == "Runs once as you on your Mac.")
+    #expect(asked.place == "shop · Check the file in Excel #85")
     #expect(
         asked.box == [
             .command(line),
@@ -70,6 +71,7 @@ private func inBox(_ page: AskPage, _ name: String) -> String? {
             {"kind": "command", "line": "ls && a`b", "asking": ["a`b", "c"], "cwd": "/",
              "given": [{"command": "a`b", "secrets": ["TOKEN", "KEY"]}]}
             """))
+    #expect(asked.simpleCommandScope == nil)
     #expect(fact(asked, "asking") == "`a⟨U+0060⟩b`\n`c`")
     #expect(fact(asked, "gives") == "TOKEN, KEY to `a⟨U+0060⟩b`")
 }

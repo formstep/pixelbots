@@ -11,7 +11,7 @@ public struct DeskView: View {
     let session: Session
     private let first: DeskPlace
 
-    @State private var whereabouts = Whereabouts()
+    @State private var whereabouts: Whereabouts
     @State private var chosen: DeskPlace?
     @State private var enlarged: Enlarged?
     @State private var pictureAnswers: AnswerInteraction?
@@ -27,6 +27,11 @@ public struct DeskView: View {
 
     /// `opening` is what's shown first, as `DeskPlace` reads it.
     public init(session: Session, opening: String? = nil) {
+        self.init(session: session, opening: opening, whereabouts: Whereabouts())
+    }
+
+    init(session: Session, opening: String?, whereabouts: Whereabouts) {
+        _whereabouts = State(initialValue: whereabouts)
         self.session = session
         ask = opening.flatMap { $0.hasPrefix("waiting:") ? Int($0.dropFirst(8)) : nil }
         first = opening.flatMap(DeskPlace.init) ?? .chat
@@ -177,7 +182,7 @@ public struct DeskView: View {
             case .file(_, let name): return inALine(name)
             case .document(_, let id): return session.shown?.shelf.documents.value?.first { $0.id == id }?.title ?? "File"
             case .bot(let name), .old(let name): return inALine(name)
-            case .card(let number), .asked(let number):
+            case .card(let number), .originalCard(let number), .asked(let number):
                 return (session.shown?[card: number].value?.card.title).map(inALine) ?? "Work"
             case .factorysChat: return session.shown?.lead?.id ?? "Chat"
             default: return "Back"
@@ -203,7 +208,7 @@ public struct DeskView: View {
             switch place {
             case .conversation, .factorysChat, .ask, .questions: return nil
             // Their own prompt has it.
-            case .card, .asked, .project, .chat, .next, .bot, .old, .activity, .runs, .run, .message, .quiet: return nil
+            case .card, .originalCard, .asked, .project, .chat, .next, .bot, .old, .activity, .runs, .run, .message, .quiet: return nil
             default: return session.shown
             }
         }
@@ -220,8 +225,12 @@ public struct DeskView: View {
         case .bot(let name), .old(let name), .botDetail(let name, _): return .bot(name)
         case .project(let name), .chat(let name), .next(let name), .projectResults(let name): return .project(name)
         case .file(let project, _), .document(let project, _): return .project(project)
-        case .card(let number), .asked(let number):
+        case .card(let number), .originalCard(let number), .asked(let number):
             return (session.shown?[card: number].value?.card.project ?? chosen?.project).map(DeskPlace.project)
+        case .run(let number):
+            guard let run = session.shown?.runs.value?.first(where: { $0.number == number }),
+                  let card = run.card else { return .bots }
+            return (session.shown?[card: card].value?.card.project ?? chosen?.project).map(DeskPlace.project)
         case .factorysChat, .conversation(.lead): return .chat
         case .activity, .runs: return .bots
         default: return nil
@@ -377,8 +386,7 @@ private struct DeskRoot: View {
     var body: some View {
         switch place {
         case .chat:
-            ChatScreen(session: session, store: store, talk: .lead).onDesk(store.lead?.id ?? "Chat")
-                .environment(\.deskHeadFace, store.lead.flatMap { store.looks[$0.id] })
+            ChatScreen(session: session, store: store, talk: .lead).onDesk("Chat")
         case .activity:
             DeskBot(session: session, store: store)
         case .bots:
@@ -413,8 +421,10 @@ private struct DeskWaits: View {
             if let reach = session.reach {
                 ReachLine(reach: reach, calendar: session.clock.calendar)
                     .frame(maxWidth: Desk.page)
-            } else if session.factories.value != nil {
-                EmptyLine("No factory yet.")
+            } else if let problem = session.factories.problem {
+                FailureLine(words: flowing(problem)) { session.retry([]) }
+            } else if session.factories.value?.isEmpty == true {
+                EmptyGuidance(title: "No factories yet", next: "Create a factory on the Mac running Pixelbots.")
             }
             if let chooseForge, session.reach != nil || session.factories.value != nil {
                 Button("Choose another Mac", action: chooseForge.does).buttonStyle(AnswerStyle())
@@ -441,9 +451,9 @@ extension View {
     @ViewBuilder
     func onDesk(
         _ title: String, wide: CGFloat = Desk.page, saysName: Bool = true,
-        @ViewBuilder beside: () -> some View = { EmptyView() }
+        back: DeskBackButton? = nil, @ViewBuilder beside: () -> some View = { EmptyView() }
     ) -> some View {
-        deskColumn(wide).underDeskHead(title, saysName: saysName, beside: beside)
+        deskColumn(wide).underDeskHead(title, saysName: saysName, back: back, beside: beside)
     }
 
     /// Whatever it would need: the window asks for its least size at no width
@@ -464,10 +474,10 @@ extension View {
     /// cuts the sidebar off, and in full screen it's grey.
     /// A page that says its name itself doesn't have it here too.
     func underDeskHead(
-        _ title: String, saysName: Bool = true, @ViewBuilder beside: () -> some View
+        _ title: String, saysName: Bool = true, back: DeskBackButton? = nil, @ViewBuilder beside: () -> some View
     ) -> some View {
         let beside = beside()
-        return safeAreaInset(edge: .top, spacing: 0) { DeskHead(title: saysName ? title : "") { beside } }
+        return safeAreaInset(edge: .top, spacing: 0) { DeskHead(title: saysName ? title : "", back: back) { beside } }
             .background(Paint.canvas)
             .navigationTitle(Text(verbatim: title))
             .navigationBarBackButtonHidden()
@@ -485,10 +495,12 @@ private struct DeskReach: View {
 
     @State private var starting = Starting()
     @Environment(\.startsForge) private var startForge
+    @Environment(\.isDogfoodWindow) private var isDogfood
     @Environment(\.device) private var device
 
     var body: some View {
-        let start = device == .here && reach.kind == .macAway ? startForge : nil
+        let asleep = device == .here && reach.kind == .macAway
+        let start = asleep && !isDogfood ? startForge : nil
         HStack(spacing: Space.l) {
             ReachLine(reach: reach, calendar: session.clock.calendar, canStart: start != nil)
             Spacer(minLength: 0)
@@ -505,6 +517,7 @@ private struct DeskReach: View {
 /// Where you are, the way back, and what the page has beside its name.
 private struct DeskHead<Beside: View>: View {
     let title: String
+    let back: DeskBackButton?
     @ViewBuilder let beside: Beside
 
     @Environment(Whereabouts.self) private var whereabouts
@@ -513,7 +526,6 @@ private struct DeskHead<Beside: View>: View {
     @Environment(\.accessibilityReduceMotion) private var isStill
     @Environment(\.deskParentBot) private var parentBot
     @Environment(\.deskDestination) private var destination
-    @Environment(\.deskHeadFace) private var face
     @Environment(\.deskBackName) private var backName
 
     var body: some View {
@@ -541,10 +553,11 @@ private struct DeskHead<Beside: View>: View {
                 DeskBackButton(name: backName) {
                     whereabouts.open[whereabouts.tab]?.removeLast()
                 }
+            } else if let back {
+                back
             } else if let parentBot {
                 DeskBackButton(name: inALine(parentBot)) { destination.does(.bot(parentBot)) }
             }
-            if let face { FaceView(look: face, pixel: Pixel.name) }
             if !title.isEmpty {
                 Text(verbatim: title)
                     .type(.headline)
@@ -576,8 +589,7 @@ struct DeskBackButton: View {
                 .font(.headline.weight(.semibold))
                 .foregroundStyle(Paint.text)
                 .frame(width: Desk.answer, height: Desk.answer)
-                .background(Paint.raised, in: .circle)
-                .glassEffect(.regular.interactive(), in: .circle)
+                .modifier(ControlGlass(shape: Circle()))
                 .lighterWhenOver(in: Circle())
                 .clickable(in: Circle())
         }

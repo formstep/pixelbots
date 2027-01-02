@@ -15,7 +15,7 @@ struct DeskSwitchStyle: ToggleStyle {
                     .fill(configuration.isOn ? Paint.accentFill : .raised)
                     .overlay {
                         if !configuration.isOn {
-                            Capsule(style: .circular).strokeBorder(Paint.fieldEdge, lineWidth: Space.hair)
+                            Capsule(style: .circular).hairline()
                         }
                     }
                     .overlay(alignment: configuration.isOn ? .trailing : .leading) {

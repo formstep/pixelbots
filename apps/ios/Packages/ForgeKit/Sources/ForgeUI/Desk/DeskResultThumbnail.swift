@@ -18,6 +18,10 @@ struct DeskResultThumbnail: View {
             if let image {
                 Image(nsImage: image).resizable().scaledToFit()
                     .clipShape(.rect(cornerRadius: Corner.box))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: Corner.box)
+                            .hairline()
+                    }
             } else if data.problem != nil || data.value != nil {
                 Text("The picture can't be shown.").type(.footnote).foregroundStyle(Paint.muted)
             } else {
