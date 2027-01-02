@@ -32,7 +32,9 @@ private func written(_ hex: UInt32, _ cover: Double) -> String {
     let surface = Paint.panel.values.dark
     #expect(contrast(Paint.edge.values.dark, Paint.canvas.values.dark) >= 3)
     #expect(contrast(Paint.edge.values.dark, surface) >= 3)
-    #expect(contrast(Paint.muted.values.dark, surface) >= 4.5)
+    #expect(contrast(Paint.promptHint.values.dark, surface) >= 4.5)
+    // The native glass over chat can be lighter than the solid fallback.
+    #expect(contrast(Paint.promptHint.values.dark, 0x3F3F3F) >= 4.5)
 }
 
 @Test func theColorsAreDesignMds() throws {

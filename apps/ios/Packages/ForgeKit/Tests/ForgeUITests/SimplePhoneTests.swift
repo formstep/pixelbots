@@ -9,6 +9,24 @@ import Testing
 /// until the shared question tray arrives (#328).
 @MainActor
 @Suite(.serialized) struct SimplePhone {
+    @Test func onlyAnExplicitChangeOfTabMovesTheSelection() throws {
+        let place = Whereabouts()
+        place.tap(.bots, animated: true)
+        let move = try #require(place.tabMove)
+        #expect(move.offset(at: move.start) == -2)
+        #expect(move.offset(at: move.start.addingTimeInterval(Motion.tabTime * 2)) == 0)
+        place.tap(.projects, animated: true)
+        #expect(place.tabMove?.from == .bots)
+        place.tap(.projects, animated: true)
+        #expect(place.tabMove == nil)
+        #expect(place.toTop[.projects] == 1)
+        place.tap(.chats)
+        #expect(place.tabMove == nil)
+        place.tap(.bots, animated: true)
+        place.showQuestion(nil)
+        #expect(place.tabMove == nil)
+    }
+
     @Test func threePlacesKeepTheirOwnStack() {
         #expect(Tabs.allCases.map(\.name) == ["Chat", "Projects", "Bots"])
         let whereAt = Whereabouts()

@@ -240,7 +240,9 @@ struct Dock: View {
     }
 
     private func prompt(_ hint: Hint) -> some View {
-        let text = Binding(get: { draft }, set: { draft = $0 })
+        // Give the native editor a stable binding while the prompt grows
+        // and Chat measures its new viewport around the keyboard.
+        let text = chat.map { Bindable($0).draft } ?? Binding(get: { draft }, set: { draft = $0 })
         return VStack(spacing: 0) {
             // Always there, so that its height is known to be none, too.
             VStack(spacing: 0) {
@@ -427,7 +429,7 @@ struct Prompt: View {
                 if isEmpty {
                     Text(verbatim: talk.isOn ? "Listening…" : hint.drawn(isLarge: isLarge))
                         .type(.body)
-                        .foregroundStyle(Paint.muted)
+                        .foregroundStyle(Paint.promptHint)
                         // Never cut: the prompt grows with it.
                         .fixedSize(horizontal: false, vertical: true)
                         // The lead's name takes its place at once.

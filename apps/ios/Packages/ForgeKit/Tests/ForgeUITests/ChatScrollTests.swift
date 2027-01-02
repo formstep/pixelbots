@@ -432,6 +432,21 @@ struct ChatScrollTests {
         #expect(scroll.follows)
     }
 
+    @Test func aTransientBottomCannotRestartTheRetryBudgetDuringTabLayout() async {
+        let scroll = ChatScroll()
+        var jumps = 0
+        for _ in 0..<20 {
+            scroll.position = ScrollPosition(idType: ChatAnchor.self)
+            scroll.stands(geometry(at: 600, high: 1_260), startsAtTop: false)
+            if scroll.position.edge == .bottom { jumps += 1 }
+            scroll.stands(geometry(at: 600), startsAtTop: false)
+        }
+        #expect(jumps == 4)
+        scroll.position = ScrollPosition(idType: ChatAnchor.self)
+        await Task.yield()
+        #expect(scroll.position.edge == nil)
+    }
+
     private func geometry(
         at y: CGFloat, high: CGFloat = 1_200, view: CGFloat = 600
     ) -> ScrollGeometry {

@@ -64,12 +64,13 @@ the contrast below.
 |---|---|---|---|
 | `canvas` | `#191919` | `#FFFFFF` | The ground of every screen. The box inside an ask |
 | `panel` | `#242424` | `#F0F2F5` | A sheet, your bubble, an ask's notice, a code block, the chip behind code in a line |
-| `raised` | `#2F2F2F` | `#E2E5EA` | The capsule of the chosen tab, the prompt's discs, a button or a choice, a picture's ground, a skeleton |
+| `raised` | `#2F2F2F` | `#E2E5EA` | The prompt's discs, a button or a choice, a picture's ground, a skeleton |
 | `field` | `#1D1D1D` | `#FFFFFF` | The prompt |
 | `field-edge` | white at 24% | black at 18% | The prompt's outline |
 | `edge` | `#7C7C7C` | `#747982` | An outline that must be seen: "Answer in words", the field for the pairing code. The line where a card ends and what's said on it begins |
 | `text` | `#F0F0F0` | `#0B0C0E` | Names, titles, what a bot or you wrote, a button's label, "needs you", the chosen tab, an unread dot |
-| `muted` | `#A6A6A6` | `#555A63` | Second lines, labels, times, fact names, Pixelbots’ lines, the prompt's hint, the other tabs |
+| `muted` | `#A6A6A6` | `#555A63` | Second lines, labels, times, fact names, Pixelbots’ lines, the other tabs |
+| `prompt-hint` | `#BDBDBD` | `#555A63` | The hint over the glass prompt |
 | `accent-fill` | `#FFFFFF` | `#1F2126` | The accent, the brightest thing on the screen: the count on Chat, the send button when it's ready, a first-run button |
 | `on-accent` | `#000000` | `#FFFFFF` | Text and symbols on `accent-fill` |
 | `shade` | `#8C8C8C` | `#A6A6A6` | The neutral grey over the Mac app's sidebar, never more than a sixth of it |
@@ -116,6 +117,7 @@ must be seen needs 3 to 1.
 |---|---|---|---|---|
 | `text` | 15.43 | 13.62 | 19.57 | 17.45 |
 | `muted` | 7.22 | 6.38 | 6.93 | 6.18 |
+| `prompt-hint` | 9.36 | 8.26 | 6.93 | 6.18 |
 | `attention` | 7.27 | 6.42 | 5.68 | 5.07 |
 | `good` | 8.92 | 7.87 | 6.27 | 5.59 |
 | `bad` | 7.26 | 6.41 | 6.33 | 5.65 |
@@ -276,7 +278,8 @@ A question that needs you leads to Chat instead.
 
 **Chat, Projects, Bots**, in that order, stand at the foot of the first and pushed screens.
 Three symbols without words or a bar of their own. The chosen one is filled in `text` on a
-64 by 44 capsule of `raised`; the others are `muted`. The capsule changes at once.
+64 by 44 glass capsule. The others are `muted`. The capsule glides to the selection on tap
+and uses a solid fill with Reduce Transparency.
 Chat alone carries the number of questions, 18 high, `on-accent` on `accent-fill`. It grows
 sideways and goes at zero.
 
@@ -815,7 +818,7 @@ Existing project, work, file and @bot names in messages are semibold and underli
 The prompt is a vertical TextField. It uses Liquid Glass with a `panel` tint and `hair` outline in `edge`
 over charcoal. Light mode uses a `field` tint and `field-edge` outline. Reduce Transparency
 keeps the same outline around a solid fill. At rest one line is `promptHeight` high. “Message lead · @ a bot” is Body
-`muted`. The microphone and Send sit at the trailing end and move below the draft during editing and while it has text. Both have `tap` squares.
+`prompt-hint`. The microphone and Send sit at the trailing end and move below the draft during editing and while it has text. Both have `tap` squares.
 Send is `muted` on `raised` until there's something to send, then `on-accent` on
 `accent-fill`. No attachment button until attaching works.
 
@@ -1100,7 +1103,7 @@ The system's motion, and little of ours. Nothing moves to draw the eye.
 | What | How |
 |---|---|
 | Push, pop, sheet, menu, keyboard | The system's, untouched |
-| A change of tab | At once: the page and the capsule change with no move |
+| A change of tab | The page changes at once. The glass capsule settles under the new tab in 0.24 s as its icon grows by 8% and returns. With Reduce Motion both change at once. |
 | The keyboard rising and going | The prompt moves with it, in its own time and curve, and so does its height where it rests at two lines. The tabs fade out as it rises and in as it goes |
 | The line over the prompt | Fade, 0.2 s. The prompt doesn't move for it |
 | A reply being written | Text appears as it comes. The view stays at the bottom unless you've scrolled up. No typing dots |

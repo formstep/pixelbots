@@ -46,6 +46,28 @@ extension Tabs {
     }
 }
 
+struct TabMove: Equatable {
+    let from: Tabs
+    let to: Tabs
+    let start = Date()
+
+    private func fraction(at date: Date) -> Double {
+        min(1, max(0, date.timeIntervalSince(start) / Motion.tabTime))
+    }
+
+    /// In tab widths, relative to the new selection.
+    func offset(at date: Date) -> CGFloat {
+        guard let old = Tabs.allCases.firstIndex(of: from),
+              let new = Tabs.allCases.firstIndex(of: to) else { return 0 }
+        let remaining = 1 - fraction(at: date)
+        return CGFloat(old - new) * remaining * remaining * remaining
+    }
+
+    func scale(at date: Date) -> CGFloat {
+        1 + Motion.tabLift * sin(.pi * fraction(at: date))
+    }
+}
+
 /// The three places, at the foot of each one's first screen: symbols alone,
 /// with no bar behind them. The one in front is filled and stands on a quiet
 /// capsule; the others are grey outlines. It's drawn, so it brings what the
@@ -55,31 +77,54 @@ struct PhoneTabs: View {
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.tabMarks) private var marks
 
+    @Environment(\.accessibilityReduceMotion) private var isStill
+
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Tabs.allCases, id: \.self) { tab in
-                button(tab, isChosen: tab == whereabouts.tab)
-                    .frame(maxWidth: .infinity)
+        let move = isStill ? nil : whereabouts.tabMove
+        TimelineView(.animation(paused: move == nil)) { frame in
+            HStack(spacing: 0) {
+                ForEach(Tabs.allCases, id: \.self) { tab in
+                    let chosen = tab == whereabouts.tab
+                    button(tab, isChosen: chosen, scale: chosen ? move?.scale(at: frame.date) ?? 1 : 1)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .background {
+                GeometryReader { bar in
+                    let cell = bar.size.width / CGFloat(Tabs.allCases.count)
+                    let index = Tabs.allCases.firstIndex(of: whereabouts.tab) ?? 0
+                    let shift = move?.offset(at: frame.date) ?? 0
+                    Color.clear
+                        .frame(width: Fixed.tab, height: Space.tap)
+                        .modifier(ControlGlass(shape: Capsule()))
+                        .frame(width: cell)
+                        .offset(x: cell * (CGFloat(index) + shift))
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
         }
+        .task(id: whereabouts.tabMove) {
+            guard let active = whereabouts.tabMove else { return }
+            try? await Task.sleep(for: .seconds(Motion.tabTime))
+            if !Task.isCancelled { whereabouts.finish(active) }
+        }
         .padding(.horizontal, Space.l)
-        // The capsule doesn't slide, and the count changes at once.
-        .animation(nil, value: whereabouts.tab)
         .animation(nil, value: marks)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)
     }
 
-    private func button(_ tab: Tabs, isChosen: Bool) -> some View {
+    private func button(_ tab: Tabs, isChosen: Bool, scale: CGFloat) -> some View {
         let count = tab == .chats ? marks.waiting : 0
         return Button {
-            whereabouts.tap(tab)
+            whereabouts.tap(tab, animated: !isStill)
         } label: {
             PhoneTabIcon(tab: tab, isChosen: isChosen)
                 .fixedSize()
+                .scaleEffect(scale)
                 .foregroundStyle(isChosen ? Paint.text : .muted)
                 .frame(width: Fixed.tab, height: Space.tap)
-                .background(isChosen ? AnyShapeStyle(Paint.raised) : AnyShapeStyle(.clear), in: .capsule)
                 .overlay(alignment: .topLeading) {
                     if count > 0 { Count(count: count).offset(Fixed.tabCount) }
                 }

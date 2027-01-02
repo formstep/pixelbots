@@ -102,7 +102,7 @@ struct DeskSidebar: View {
                         .foregroundStyle(info.quiet ? Paint.muted : Paint(Hue.standing(for: info.name)))
                 } end: {
                     if info.waits { Symbol.waits.drawn(Desk.icon).foregroundStyle(Paint.attention) }
-                    Text(verbatim: time).type(.footnote).foregroundStyle(Paint.muted)
+                    Text(verbatim: time).type(.footnote).foregroundStyle(chosen ? Paint.text : .muted)
                 }
             }
             .buttonStyle(DeskRowStyle(isChosen: chosen))

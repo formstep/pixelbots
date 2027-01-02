@@ -241,6 +241,8 @@ struct SkeletonRows: View {
 }
 
 enum Motion {
+    static let tabTime: TimeInterval = 0.24
+    static let tabLift: CGFloat = 0.08
     /// What comes, goes, or takes another's place in a list.
     static let fade = Animation.easeInOut(duration: fadeTime)
     /// The same in seconds, for a window, which SwiftUI doesn't fade.
