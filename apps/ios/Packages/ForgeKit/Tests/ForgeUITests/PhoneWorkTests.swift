@@ -40,7 +40,7 @@ import Testing
         let row = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("Check the file in Excel") })
         let number = try #require(heard.first { $0.role == "AXButton" && $0.label == "Open card #85" })
         #expect(number.frame.width >= Space.tap && number.frame.height >= Space.tap)
-        #expect(!row.frame.intersects(number.frame))
+        #expect(number.frame.minX - row.frame.maxX >= Space.s)
         number.press()
         #expect(at.open[.projects] == [.project("shop"), .card(85)])
         #expect(at.tab == .projects && !at.wantsQuestions)

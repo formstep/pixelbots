@@ -661,13 +661,13 @@ acts as Done or Next, and conservatively keeps unknown columns. Next has the fir
 ready/backlog cards not waiting for the person; **All N** opens the complete existing list.
 Show the card number in Now and Next, including the full list. A tap on the number always
 opens the card details. Keep the whole row one link to the work unless it opens a question.
-In that case the number is a separate link at the trailing edge. The state uses PixelMark:
+In that case the underlined number is a separate inline link beside the title. The state uses PixelMark:
 moving tiles, empty field for needs you, broken block for got stuck. Cards cannot be moved here.
 
 Done has up to three accepted results from the project's `result.list` page, newest first.
 The row has 16-point side margins and 12 points between cards. One card fills the row.
 With several, each takes 85% of the available width up to 320 points, leaving the next card in view.
-Keep the whole picture, sentence, card number and day together. Here, in scrolling bot rows and in prompt choices,
+Keep the whole picture, sentence, underlined card number and day together. Here, in scrolling bot rows and in prompt choices,
 fade only the edges with more content beyond them. A tap on the card opens
 the work, not the enlarged picture. **All N** uses the reply's true total (§2), and appears when
 more than three exist. No factory-wide results page exists.

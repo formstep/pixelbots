@@ -310,16 +310,29 @@ struct Opening<Label: View>: View {
     }
 }
 
+extension Text {
+    static func cardNumber(_ number: Int) -> Text {
+        Text(verbatim: "#\(number)").underline()
+    }
+}
+
 /// A separate link when the rest of the row opens a file or a question.
 struct CardNumberLink: View {
     let number: Int
 
+    @Environment(Whereabouts.self) private var whereabouts
+    @Environment(\.isDesk) private var isDesk
+
     var body: some View {
-        Opening(place: .card(number), spoken: "Open card #\(number)") {
-            Text(verbatim: "#\(number)").underline()
+        let minimum: CGFloat? = isDesk ? nil : Space.tap
+        Button { whereabouts.push(.card(number)) } label: {
+            Text.cardNumber(number)
                 .foregroundStyle(Paint.text)
-                .frame(minWidth: Space.tap, minHeight: Space.tap)
+                .fixedSize()
+                .frame(minWidth: minimum, minHeight: minimum)
                 .contentShape(.rect)
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: "Open card #\(number)"))
     }
 }

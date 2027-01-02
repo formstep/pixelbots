@@ -8,6 +8,7 @@ struct PhoneWorkLine: View {
     let look: Look?
     var hasFace = true
     var time: String?
+    var fillsWidth = true
 
     var body: some View {
         HStack(alignment: .top, spacing: Phone.workGap) {
@@ -20,7 +21,7 @@ struct PhoneWorkLine: View {
                 Text(verbatim: title).type(.body).foregroundStyle(Paint.text)
                 SecondLineView(line: second)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: .leading)
             if let time {
                 Text(verbatim: time).type(.footnote).foregroundStyle(Paint.muted)
                     .padding(.top, Space.m)

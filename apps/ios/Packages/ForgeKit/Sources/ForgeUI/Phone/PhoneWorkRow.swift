@@ -11,9 +11,10 @@ struct PhoneWorkRow: View {
     var body: some View {
         let second = PhoneProjectWork.second(card)
         if let ask = seen.store.waitingAsks.first(where: { seen.store.place(of: $0).card == card.number }) {
-            HStack(spacing: Space.s) {
-                row(.ask(ask.id), second)
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                row(.ask(ask.id), second, fillsWidth: false)
                 CardNumberLink(number: card.number).type(.subheadline)
+                Spacer(minLength: 0)
             }
         } else {
             row(.card(card.number), numbered(second))
@@ -22,15 +23,15 @@ struct PhoneWorkRow: View {
 
     private func numbered(_ status: SecondLine) -> SecondLine {
         var line = status
-        line.parts.append(.words("#\(card.number)"))
+        line.parts.append(.card(card.number))
         return line
     }
 
-    private func row(_ place: Place, _ second: SecondLine) -> some View {
+    private func row(_ place: Place, _ second: SecondLine, fillsWidth: Bool = true) -> some View {
         let bot = PhoneProjectWork.bot(card)
         let spoken = [bot, inALine(card.title), second.spoken].compactMap(\.self).joined(separator: ", ")
         return Opening(place: place, spoken: spoken) {
-            PhoneWorkLine(title: inALine(card.title), second: second, look: bot.flatMap { seen.looks[$0] })
+            PhoneWorkLine(title: inALine(card.title), second: second, look: bot.flatMap { seen.looks[$0] }, fillsWidth: fillsWidth)
         }
     }
 }

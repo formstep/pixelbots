@@ -78,11 +78,29 @@ struct DeskReadingRow: View {
     /// What kind of thing it is.
     var symbol: Symbol?
     var under: String?
+    var card: Int?
     var by: Look?
     let isChosen: Bool
     let choose: () -> Void
 
     var body: some View {
+        if let card {
+            DeskRowGround(isChosen: isChosen) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                    CardNumberLink(number: card).type(.callout)
+                    Button(action: choose) {
+                        words.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isChosen ? .isSelected : [])
+                }
+            }
+        } else {
+            regularRow
+        }
+    }
+
+    private var regularRow: some View {
         Button(action: choose) {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                 if let symbol {

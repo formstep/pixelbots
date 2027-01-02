@@ -20,8 +20,8 @@ struct PhoneProjectDone: View {
             PhoneStrip {
                 HStack(alignment: .top, spacing: Space.m) {
                     ForEach(results.prefix(3), id: \.card) { result in
-                        let caption = result.caption(at: seen.moment)
-                        Opening(place: .card(result.card), spoken: "\(flowing(result.words)), \(caption). Opens the work") {
+                        let caption = ResultCaption(result, at: seen.moment)
+                        Opening(place: .card(result.card), spoken: "\(flowing(result.words)), \(caption.words). Opens the work") {
                             VStack(alignment: .leading, spacing: Space.s) {
                                 if result.has(.after) {
                                     PhoneResultImage(store: store, result: result, side: .after)
@@ -30,7 +30,7 @@ struct PhoneProjectDone: View {
                                         .clipShape(.rect(cornerRadius: Corner.box))
                                 }
                                 Text(verbatim: flowing(result.words)).type(.subheadlineSemibold).foregroundStyle(Paint.text)
-                                Text(verbatim: caption).type(.footnote).foregroundStyle(Paint.muted)
+                                caption.link.type(.footnote).foregroundStyle(Paint.muted)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(Space.m)

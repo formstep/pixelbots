@@ -57,7 +57,7 @@ struct PhoneWorkHead: View {
             }
         }
         if let result {
-            Text(verbatim: result.caption(at: seen.moment)).type(.subheadline).foregroundStyle(Paint.muted)
+            Text(verbatim: ResultCaption(result, at: seen.moment).words).type(.subheadline).foregroundStyle(Paint.muted)
         }
         if let bot = result?.bot ?? PhoneProjectWork.bot(detail.card) {
             Opening(place: .bot(bot), spoken: inALine(bot)) {

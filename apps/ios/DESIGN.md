@@ -513,7 +513,7 @@ sideways. The standing sentence wraps whole. Then Now, Done, Next, omitting empt
 **Now** has work in progress, what needs you and what got stuck. **Next** has the first
 three things to come, with All when there's more. A row that needs you opens Chat at that
 question. The others open the work. Include the number with the status in both lists.
-When the row opens a question, put the underlined number in its own 44-point control at the trailing edge.
+When the row opens a question, put the underlined number beside the title with a 44-point tap target.
 The number always opens the work.
 
 **Done** is a horizontal ScrollView of the three newest accepted results, newest first.
@@ -1020,8 +1020,9 @@ sentence, card number and day; with no image, the sentence takes its place. That
 end of the Done, Next and Files line. Next shows `Desk.few` (three) before unfolding. Done's All opens this
 project's comparisons, two `Desk.resultPicture` images (332 each), `space-l` apart. At the existing 200-result
 factory window it says All without a number; below that All n (operator, #327; pagination is #334).
-Card numbers in project rows and results open the work. A file's source number is a separate underlined
-link at the end of the row. Offer each version's source card beside its version choice.
+Underline the inline card numbers in project rows and results on both devices. Each opens the work.
+Put the file's source number just before its name, sharing one hover and selection background with the file.
+Offer each version's source card beside its version choice.
 
 **Work and pictures.** A work page's second line links to its project and bot, with that project's sidebar row
 marked. Under way: what was asked, then Now with the bot's last words and Stop. Finished: result sentence,

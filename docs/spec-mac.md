@@ -70,7 +70,7 @@ precedence over earlier screen descriptions. The iPhone changes are separate fro
   the rest. Files is one heading with All n, counting kept files and project documents together, each once.
   It includes the main project's PRODUCT.md and DESIGN.md and newly accepted specs with recorded project
   ownership (§10.2). The combined list shows the title, source card number, author and time when known.
-  A file row links to its newest version's card separately from the file. The reader and version menu
+  A file row links to its newest version's card just before the file name. The reader and version menu
   link to each version's own source card. List pinned documents first, then the newest writes or commits,
   with undated documents last. A document opens in place in the existing document reader.
   Only kept files have versions or a prompt attachment. Factory documents (glossary,
@@ -80,8 +80,8 @@ precedence over earlier screen descriptions. The iPhone changes are separate fro
 - **A bot** is its face, name, one line on what it is for, then Now and its timeline by day. On that bot's
   page the work rows have no repeated face. Questions are rows under Now; clicking one opens that question in Chat.
 - **One work row** is the bot's face, the work's name and underneath how it stands. Project rows show
-  the card number beside the status in Now and Next, including expanded lists. Clicking a number on
-  a work row, result or file opens the card details. Omit runs and steps.
+  the card number beside the status in Now and Next, including expanded lists. Underline the number inline.
+  Clicking a number on a work row, result or file opens the card details. Omit runs and steps.
 - **All results of a project**, not a global page, has accepted finished work newest first: its sentence,
   card number and day under the sentence, and before and after beside each other,
   332 points wide. The same day says “Today” in both apps; standalone dates begin with a capital. The app asks `result.list` with

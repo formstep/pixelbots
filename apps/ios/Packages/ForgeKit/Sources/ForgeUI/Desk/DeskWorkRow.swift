@@ -9,6 +9,7 @@ struct DeskWorkRow: View {
     let title: String
     let bot: String?
     let under: String
+    var card: Int?
     var mark: PixelMark?
     var time: String?
     var hasFace = true
@@ -31,9 +32,13 @@ struct DeskWorkRow: View {
                                 .foregroundStyle(mark == .dot ? Paint.attention : .failed)
                         }
                         Text(verbatim: inALine(under))
-                            .type(.footnote)
                             .foregroundStyle(mark == .dot ? Paint.text : .muted)
+                        if let card {
+                            Text("·").foregroundStyle(Paint.muted)
+                            Text.cardNumber(card).foregroundStyle(Paint.text)
+                        }
                     }
+                    .type(.footnote)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let time {

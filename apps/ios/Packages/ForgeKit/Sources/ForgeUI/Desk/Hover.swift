@@ -116,16 +116,30 @@ struct DeskRowStyle: ButtonStyle {
     /// stand at the same edge as all others.
     var hangs = false
 
+    func makeBody(configuration: Configuration) -> some View {
+        DeskRowGround(isChosen: isChosen, hangs: hangs, isPressed: configuration.isPressed) {
+            configuration.label
+        }
+    }
+}
+
+/// One selection and hover background even if a row contains two actions.
+struct DeskRowGround<Label: View>: View {
+    let isChosen: Bool
+    var hangs = false
+    var isPressed = false
+    @ViewBuilder let label: Label
+
     @Environment(\.isEnabled) private var isEnabled
     @State private var isOver = false
 
-    func makeBody(configuration: Configuration) -> some View {
+    var body: some View {
         let shape = RoundedRectangle(cornerRadius: Desk.rowCorner)
         let ground =
-            if isChosen || configuration.isPressed { Desk.chosen } else if isOver && isEnabled { Desk.over } else {
+            if isChosen || isPressed { Desk.chosen } else if isOver && isEnabled { Desk.over } else {
                 0.0
             }
-        configuration.label
+        label
             .environment(\.isDeskChosen, isChosen)
             .padding(.horizontal, Desk.halo)
             .padding(.vertical, Space.xs)

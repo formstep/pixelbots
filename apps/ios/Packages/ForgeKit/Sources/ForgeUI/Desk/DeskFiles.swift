@@ -45,16 +45,11 @@ struct DeskFiles: View {
                 }
                 let by = entry.by.map(inALine) ?? (entry.isKept ? "you" : nil)
                 let under = [by, entry.atMs.map(session.moment.when)].compactMap(\.self).joined(separator: " · ")
-                HStack(spacing: Desk.halo + Space.xs) {
-                    DeskReadingRow(
-                        title: title, under: under.isEmpty ? nil : under,
-                        by: entry.by.flatMap { store.looks[$0] }, isChosen: entry.id == selected?.id
-                    ) {
-                        (chosen, version) = (entry.id, nil)
-                    }
-                    if case .file(let file) = entry, let card = file.newest.card {
-                        CardNumberLink(number: card).type(.footnote)
-                    }
+                DeskReadingRow(
+                    title: title, under: under.isEmpty ? nil : under, card: entry.sourceCard,
+                    by: entry.by.flatMap { store.looks[$0] }, isChosen: entry.id == selected?.id
+                ) {
+                    (chosen, version) = (entry.id, nil)
                 }
             }
         } shown: {
@@ -124,9 +119,8 @@ struct DeskFiles: View {
             HStack(spacing: Space.xl) {
                 if let card = file.shown.card {
                     Opening(place: .card(card), spoken: "Card \(card)", taller: Space.xs) {
-                        let source = ["#\(card)", store.title(ofCard: card).map(inALine)]
-                            .compactMap(\.self).joined(separator: " · ")
-                        Text(verbatim: "From \(source)")
+                        let name = store.title(ofCard: card).map { " · \(inALine($0))" } ?? ""
+                        Text("From \(Text.cardNumber(card))\(Text(verbatim: name))")
                             .lineLimit(1)
                     }
                 }
@@ -162,6 +156,10 @@ struct DeskFiles: View {
 }
 
 extension ProjectFiles.Entry {
+    fileprivate var sourceCard: Int? {
+        if case .file(let file) = self { file.newest.card } else { nil }
+    }
+
     fileprivate var isKept: Bool {
         if case .file = self { true } else { false }
     }
