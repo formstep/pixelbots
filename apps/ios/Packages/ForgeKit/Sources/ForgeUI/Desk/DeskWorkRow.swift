@@ -19,38 +19,59 @@ struct DeskWorkRow: View {
     @Environment(\.measures) private var measures
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: Space.m) {
-                if hasFace {
-                    FaceView(look: bot.flatMap { store.looks[$0] }, pixel: Pixel.row, works: works)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(verbatim: inALine(title)).type(.body).foregroundStyle(Paint.text)
-                    HStack(spacing: Space.xs) {
-                        if let mark {
-                            Text(mark, pixel: Pixel.of(measures.footnote.size))
-                                .foregroundStyle(mark == .dot ? Paint.attention : .failed)
-                        }
-                        Text(verbatim: inALine(under))
-                            .foregroundStyle(mark == .dot ? Paint.text : .muted)
-                        if let card {
-                            Text("·").foregroundStyle(Paint.muted)
-                            Text.cardNumber(card).foregroundStyle(Paint.text)
-                        }
+        if let card {
+            DeskRowGround(isChosen: false, hangs: true) {
+                HStack(spacing: Space.m) {
+                    if hasFace {
+                        Button(action: open) { face.contentShape(.rect) }
+                            .buttonStyle(.plain)
+                            .accessibilityHidden(true)
                     }
-                    .type(.footnote)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if let time {
-                    Text(verbatim: time).type(.footnote).foregroundStyle(Paint.muted)
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                        CardNumberLink(number: card).type(.callout)
+                        row.buttonStyle(.plain)
+                    }
                 }
             }
-            .multilineTextAlignment(.leading)
-            .padding(.vertical, Space.xs)
-            .contentShape(.rect)
+        } else {
+            row.buttonStyle(DeskRowStyle(hangs: true))
         }
-        .buttonStyle(DeskRowStyle(hangs: true))
+    }
+
+    private var face: some View {
+        FaceView(look: bot.flatMap { store.looks[$0] }, pixel: Pixel.row, works: works)
+    }
+
+    private var row: some View {
+        Button(action: open) {
+            label
+        }
         .accessibilityElement(children: .combine)
+    }
+
+    private var label: some View {
+        HStack(spacing: Space.m) {
+            if hasFace && card == nil { face }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: inALine(title)).type(.body).foregroundStyle(Paint.text)
+                HStack(spacing: Space.xs) {
+                    if let mark {
+                        Text(mark, pixel: Pixel.of(measures.footnote.size))
+                            .foregroundStyle(mark == .dot ? Paint.attention : .failed)
+                    }
+                    Text(verbatim: inALine(under))
+                        .foregroundStyle(mark == .dot ? Paint.text : .muted)
+                }
+                .type(.footnote)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let time {
+                Text(verbatim: time).type(.footnote).foregroundStyle(Paint.muted)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.vertical, Space.xs)
+        .contentShape(.rect)
     }
 }
 #endif

@@ -65,17 +65,16 @@ private struct ResultView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
             if result.tainted { DeskOutside() }
-            Button { whereabouts.push(.card(result.card)) } label: {
-                VStack(alignment: .leading, spacing: Space.xs) {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Button { whereabouts.push(.card(result.card)) } label: {
                     Text(verbatim: inALine(result.words)).type(.title2).foregroundStyle(Paint.text)
-                    ResultCaption(result, at: moment).link.type(.footnote).foregroundStyle(Paint.muted)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
                 }
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(.rect)
+                .buttonStyle(.plain).hovered(taller: 0)
+                ResultCaption(result: result, moment: moment).type(.footnote)
             }
-            .buttonStyle(.plain)
-            .hovered()
             if result.has(.after) { DeskResultPictures(store: store, result: result) }
         }
     }

@@ -81,11 +81,33 @@ import Testing
         for destination in [MessageDestination.project("shop"), .card(83), .bot("backend-developer")] {
             at.follow(destination)
             #expect(at.tab == .chats)
+            if case .card(let number) = destination {
+                #expect(at.open[.chats]?.last == .originalCard(number))
+            }
             at.open[.chats]?.removeLast()
             #expect(at.open[.projects] == [.project("shop")])
             #expect(demo.store.chat(.lead).draft == "Keep my words")
         }
         #expect(demo.store.messageNames(includingFiles: false).destination(for: MessageDestination.file(project: "shop", name: "refunds-explained.md").url) == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func chatResultSeparatesTheCardFromItsOutcome(_ desk: Bool) async throws {
+        let demo = try await Demo(link: FinishedDeskLink())
+        demo.store.show([.results])
+        await demo.store.settled()
+        let result = try #require(demo.store.shelf.result(ofCard: 80))
+        let at = Whereabouts()
+        let stage = try await Stage(
+            ChatResultBubble(store: demo.store, result: result).environment(\.isDesk, desk),
+            of: demo.session, desk ? window : .dark, at)
+        let heard = try await stage.heard()
+        let card = try #require(heard.first { $0.role == "AXButton" && $0.label == "Open card #80" })
+        card.press()
+        #expect(at.open[.chats] == [.originalCard(80)])
+        at.open[.chats] = []
+        try #require(heard.first { $0.role == "AXButton" && $0.label.contains("See details") }).press()
+        #expect(at.open[.chats] == [.card(80)])
     }
 
     @Test func aResultOpensTheWorkAndBackKeepsTheChatAndDraft() async throws {

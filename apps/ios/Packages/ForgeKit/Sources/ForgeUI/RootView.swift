@@ -149,7 +149,7 @@ extension Place {
     /// a chat has the name of who answers there.
     var hasItsOwnHead: Bool {
         switch self {
-        case .chat, .factorysChat, .card, .project, .next, .ask, .questions: true
+        case .chat, .factorysChat, .card, .originalCard, .project, .next, .ask, .questions: true
         default: false
         }
     }
@@ -159,7 +159,7 @@ extension Place {
     /// Whether the page begins with its own name.
     fileprivate var saysItsNameOnThePage: Bool {
         switch self {
-        case .card, .project, .factorysChat, .ask, .questions: true
+        case .card, .originalCard, .project, .factorysChat, .ask, .questions: true
         default: false
         }
     }
@@ -216,6 +216,8 @@ struct PushedScreen: View {
             case .conversation(let talk): chat(talk, store)
             case .card(let number):
                 PhoneWork(session: session, store: store, number: number, tab: tab)
+            case .originalCard(let number):
+                OriginalCardPage(session: session, store: store, number: number, tab: tab)
             case .ask, .questions:
                 ChatScreen(session: session, store: store, talk: .lead)
                     .onAppear {

@@ -249,6 +249,7 @@ import Testing
         let stage = try await Stage(PhoneWorkHead(detail: detail, seen: demo.seen()), of: demo.session)
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label == standing })
+        #expect(heard.contains { $0.role == "AXButton" && $0.label == "Open card #83" })
         #expect(!heard.contains { $0.label == "done" })
     }
 

@@ -190,7 +190,7 @@ struct OpensCards: ViewModifier {
     /// Whether it's a card's number, which opens.
     static func open(_ url: URL, on whereabouts: Whereabouts) -> Bool {
         guard let number = Ink.card(of: url) else { return false }
-        whereabouts.push(.card(number))
+        whereabouts.push(.originalCard(number))
         return true
     }
 }

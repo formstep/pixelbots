@@ -8,6 +8,30 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct PhoneWorkTests {
+    @Test func originalCardsKeepTheirStateAndGroupTheNextLinks() async throws {
+        let demo = try await Demo()
+        let at = Whereabouts()
+        at.tap(.projects)
+        for number in [84, 83] {
+            let place = Place.originalCard(number)
+            at.push(place)
+            let stage = try await Stage(
+                PushedScreen(session: demo.session, place: place, tab: .projects),
+                of: demo.session, .dark, at, at: place)
+            let heard = try await stage.heard()
+            if number == 84 {
+                #expect(heard.contains { $0.label.contains("failed") })
+            } else {
+                #expect(heard.filter { $0.label == "Then" }.count == 1)
+                let links = heard.filter { $0.role == "AXButton" && $0.label.hasPrefix("Open card #") }
+                #expect(links.count == 2)
+                let first = try #require(links.first)
+                first.press()
+                #expect(at.open[.projects]?.last == .originalCard(88))
+            }
+        }
+    }
+
     @Test func projectHasWorkNotBoardColumnsOrFiles() async throws {
         let demo = try await Demo()
         let at = Whereabouts()
@@ -21,7 +45,12 @@ import Testing
             let heard = try await stage.heard()
             try stage.picture().keep("phone-project-\(setting.name)")
             #expect(heard.contains { $0.label == "Now" })
-            #expect(heard.contains { $0.label.contains("Semicolons, not commas") && $0.label.contains("#83") })
+            #expect(heard.contains { $0.label.contains("Semicolons, not commas") })
+            for (title, number) in [("Semicolons, not commas", 83), ("Check the file in Excel", 85)] {
+                let row = try #require(heard.first { $0.role == "AXButton" && $0.label.contains(title) })
+                let link = try #require(heard.first { $0.label == "Open card #\(number)" })
+                #expect(abs(row.frame.minX - link.frame.maxX - Space.s) < 1)
+            }
             #expect(!heard.contains { $0.label == "All 1" }, "all of the result is already shown")
             #expect(!heard.contains { $0.label.hasPrefix("In progress ") || $0.label == "About" || $0.label == "Files" })
             #expect(heard.contains { $0.role == "AXTextField" && $0.label == "Write about shop" })
@@ -40,9 +69,9 @@ import Testing
         let row = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("Check the file in Excel") })
         let number = try #require(heard.first { $0.role == "AXButton" && $0.label == "Open card #85" })
         #expect(number.frame.width >= Space.tap && number.frame.height >= Space.tap)
-        #expect(number.frame.minX - row.frame.maxX >= Space.s)
+        #expect(row.frame.minX - number.frame.maxX >= Space.s)
         number.press()
-        #expect(at.open[.projects] == [.project("shop"), .card(85)])
+        #expect(at.open[.projects] == [.project("shop"), .originalCard(85)])
         #expect(at.tab == .projects && !at.wantsQuestions)
         at.open[.projects] = [.project("shop")]
         row.press()
@@ -70,7 +99,11 @@ import Testing
         let work = PhoneProjectWork(try #require(demo.store[board: "shop"].value))
         #expect(work.next.count == next.count)
         let first = try #require(work.next.first)
-        #expect(try await whole.heard().contains { $0.label.contains(first.title) && $0.label.contains("#\(first.number)") })
+        let heard = try await whole.heard()
+        #expect(heard.contains { $0.label.contains(first.title) })
+        let number = try #require(heard.first { $0.label == "Open card #\(first.number)" })
+        number.press()
+        #expect(at.open[.projects]?.last == .originalCard(first.number))
         try await whole.scroll()
         let picture = try whole.picture()
         try picture.keep("phone-next-end-dark")

@@ -18,13 +18,6 @@ struct PhoneWorkHead: View {
             if result?.tainted == true { PhoneResultWarning() }
             if result == nil {
                 HStack(spacing: Space.m) {
-                    HStack(spacing: Space.xs) {
-                        Symbol.brief.drawn(Space.l).accessibilityHidden(true)
-                        Text(verbatim: "#\(detail.card.number)")
-                    }
-                    .padding(.horizontal, Space.s)
-                    .padding(.vertical, Space.xs)
-                    .background(Paint.panel, in: .capsule)
                     if let standing, let mark = standing.mark {
                         Symbol(mark).drawn(Space.l)
                             .foregroundStyle(Paint(markOf: standing))
@@ -38,10 +31,7 @@ struct PhoneWorkHead: View {
             Text(verbatim: flowing(result?.words ?? detail.card.title))
                 .type(result == nil ? .headline : .title2).foregroundStyle(Paint.text)
                 .accessibilityAddTraits(.isHeader)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Space.s) { links }
-                VStack(alignment: .leading, spacing: Space.s) { links }
-            }
+            Flowing { links }
             if let warning = detail.titleWarning { WarningLine(words: warning) }
         }
         .padding(.bottom, Space.s)
@@ -57,7 +47,9 @@ struct PhoneWorkHead: View {
             }
         }
         if let result {
-            Text(verbatim: ResultCaption(result, at: seen.moment).words).type(.subheadline).foregroundStyle(Paint.muted)
+            ResultCaption(result: result, moment: seen.moment).type(.subheadline)
+        } else {
+            CardNumberLink(number: detail.card.number).type(.subheadline)
         }
         if let bot = result?.bot ?? PhoneProjectWork.bot(detail.card) {
             Opening(place: .bot(bot), spoken: inALine(bot)) {

@@ -33,12 +33,16 @@ import Testing
                 of: demo.session, setting, whereAt)
             let heard = try await stage.heard()
             let tile = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("You can now refund") })
-            #expect(tile.label.contains("#80"))
+            let card = try #require(heard.first { $0.role == "AXButton" && $0.label == "Open card #80" })
+            #expect(card.frame.width >= Space.tap && card.frame.height >= Space.tap)
+            #expect(card.frame.minY - tile.frame.maxY >= Space.s)
             #expect(abs(tile.frame.width - Phone.resultWidth(in: setting.screen.width, single: false)) < 1)
             #expect(abs(tile.frame.minX - Space.l) < 1)
             #expect(tile.frame.width > setting.screen.width * 0.7)
             #expect(tile.frame.maxX + Space.m + Space.xxl < setting.screen.width)
             try stage.picture().keep("done-strip-\(setting.name)")
+            card.press()
+            #expect(whereAt.open[.projects]?.last == .originalCard(80))
             tile.press()
             #expect(whereAt.open[.projects]?.last == .card(80))
             #expect(!heard.contains { $0.label == "After, open picture" })
@@ -58,8 +62,12 @@ import Testing
             ResultsScreen(session: demo.session, store: demo.store, project: "shop", tab: .projects),
             of: demo.session, .dark, at, at: .projectResults("shop"))
         let heard = try await stage.heard()
-        let result = try #require(heard.first { $0.label.contains("You can now refund") && $0.label.contains("#80") })
+        let result = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("You can now refund") })
+        let number = try #require(heard.first { $0.role == "AXButton" && $0.label == "Open card #80" })
+        #expect(number.frame.minY - result.frame.maxY >= Space.s)
         try stage.picture().keep("phone-all-results-dark")
+        number.press()
+        #expect(at.open[.projects]?.last == .originalCard(80))
         result.press()
         #expect(at.open[.projects]?.last == .card(80))
     }
@@ -74,6 +82,9 @@ import Testing
             let stage = try await Stage(PhoneProject(session: demo.session, store: demo.store, name: "shop", tab: .projects), of: demo.session, setting, whereAt, at: .project("shop"))
             let heard = try await stage.heard()
             #expect(heard.contains { $0.label == "Done" })
+            let number = try #require(heard.first { $0.role == "AXButton" && $0.label == "Open card #75" })
+            number.press()
+            #expect(whereAt.open[.projects]?.last == .originalCard(75))
             #expect(!heard.contains { $0.label == "Files" })
             try stage.picture().keep("phone-project-results-\(setting.name)")
         }
@@ -119,7 +130,7 @@ import Testing
                 of: demo.session, setting, at: .card(80))
             let heard = try await stage.heard()
             #expect(heard.contains { $0.label.contains("You can now refund single things") })
-            #expect(heard.contains { $0.label.contains("#80") })
+            #expect(heard.contains { $0.role == "AXButton" && $0.label == "Open card #80" })
             #expect(heard.contains { $0.label == "What was tried" })
             #expect(heard.contains { $0.label == "What was asked" })
             #expect(heard.contains { $0.label == "Before, open picture" })
@@ -127,6 +138,29 @@ import Testing
             #expect(!heard.contains { $0.label == "Stop" })
             try stage.picture().keep("phone-finished-\(setting.name)")
         }
+    }
+
+    @Test func numberOnFinishedWorkOpensTheOriginalCardInTheSameTab() async throws {
+        let demo = try await Demo(link: FinishedDeskLink())
+        demo.store.show([.results, .card(80)])
+        await demo.session.settled()
+        let at = Whereabouts()
+        at.tap(.projects)
+        at.push(.card(80))
+        let result = try await Stage(
+            PushedScreen(session: demo.session, place: .card(80), tab: .projects),
+            of: demo.session, .dark, at, at: .card(80))
+        let links = try await result.heard()
+        try #require(links.first { $0.role == "AXButton" && $0.label == "Open card #80" }).press()
+        #expect(at.open[.projects] == [.card(80), .originalCard(80)])
+        let original = try await Stage(
+            PushedScreen(session: demo.session, place: .originalCard(80), tab: .projects),
+            of: demo.session, .dark, at, at: .originalCard(80))
+        let heard = try await original.heard()
+        #expect(heard.contains { $0.label.hasPrefix("Refund a part of an order") })
+        #expect(heard.contains { $0.label == "What was asked" })
+        #expect(!heard.contains { $0.label == "What was tried" || $0.label == "Open card #80" })
+        try original.picture().keep("phone-original-card-dark")
     }
 
     @Test func picturePagingAndClosingPreserveTheDraftAndQuestion() async throws {

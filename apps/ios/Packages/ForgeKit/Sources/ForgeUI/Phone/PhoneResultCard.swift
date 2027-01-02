@@ -13,7 +13,6 @@ struct PhoneResultCard: View {
 
     var body: some View {
         let words = flowing(result.words)
-        let under = ResultCaption(result, at: seen.moment, showingBot: true)
         VStack(alignment: .leading, spacing: 0) {
             // Before the pictures too: they're what you'd rely on.
             if result.tainted { PhoneResultWarning().padding([.horizontal, .top], Space.l) }
@@ -23,16 +22,18 @@ struct PhoneResultCard: View {
                     .background(Paint.raised, in: .rect(cornerRadius: Corner.bubble))
                     .padding([.horizontal, .top], Space.s)
             }
-            Opening(place: .card(result.card), spoken: "\(words), \(under.words). Opens the work") {
-                VStack(alignment: .leading, spacing: Space.xs) {
+            VStack(alignment: .leading, spacing: Space.s) {
+                Opening(place: .card(result.card), spoken: "\(words) Opens the work") {
                     Text(verbatim: words).type(.headline).foregroundStyle(Paint.text)
-                    under.link.type(.subheadline).foregroundStyle(Paint.muted)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, minHeight: Space.tap, alignment: .bottomLeading)
+                        .contentShape(.rect)
                 }
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Space.l)
-                .contentShape(.rect)
+                ResultCaption(result: result, moment: seen.moment, showingBot: true, alignment: .topLeading).type(.subheadline)
             }
+            .padding(.horizontal, Space.l)
+            .padding(.top, Space.l)
+            .padding(.bottom, Space.xs)
         }
         .modifier(ResultGround())
     }

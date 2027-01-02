@@ -10,6 +10,7 @@ struct CardHead: View {
     let looks: Looks
     /// That what's in the title may not be meant for you.
     let warning: String?
+    var showsDependencies = true
 
     @Environment(\.measures) private var measures
     @Environment(\.hasCardFacts) private var hasFacts
@@ -50,6 +51,7 @@ struct CardHead: View {
             case .other(let word): inALine(word)
             case nil: "no bot yet"
             }
+        if !showsDependencies { return [card.state?.word ?? inALine(card.shownIn.name), who] }
         let waits = (card.waitsFor ?? []).map { "#\($0)" }.joined(separator: ", ")
         let rest = waits.isEmpty ? starts : "waits for \(waits)"
         return [inALine(card.shownIn.name), who, rest].compactMap(\.self)

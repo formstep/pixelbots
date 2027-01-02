@@ -19,9 +19,11 @@ struct PhoneWorkText: View {
             WrittenBy(written: detail.written, looks: seen.looks)
             MarkdownPiece(
                 reading: reading, parts: 0..<reading.parts.count,
+                cards: store.linkedCards(in: .card(detail.card.number)),
                 style: .asked(by: detail.written.by, naming: Set(store.team.map(\.id)))
             )
             .equatable()
+            .modifier(OpensCards())
             if let count = reading.cutFrom {
                 ShowAllCharacters(count: count) { whereabouts.push(.asked(card: detail.card.number)) }
             }

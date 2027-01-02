@@ -10,28 +10,27 @@ struct PhoneWorkRow: View {
 
     var body: some View {
         let second = PhoneProjectWork.second(card)
-        if let ask = seen.store.waitingAsks.first(where: { seen.store.place(of: $0).card == card.number }) {
-            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                row(.ask(ask.id), second, fillsWidth: false)
-                CardNumberLink(number: card.number).type(.subheadline)
-                Spacer(minLength: 0)
-            }
-        } else {
-            row(.card(card.number), numbered(second))
-        }
-    }
-
-    private func numbered(_ status: SecondLine) -> SecondLine {
-        var line = status
-        line.parts.append(.card(card.number))
-        return line
-    }
-
-    private func row(_ place: Place, _ second: SecondLine, fillsWidth: Bool = true) -> some View {
         let bot = PhoneProjectWork.bot(card)
         let spoken = [bot, inALine(card.title), second.spoken].compactMap(\.self).joined(separator: ", ")
-        return Opening(place: place, spoken: spoken) {
-            PhoneWorkLine(title: inALine(card.title), second: second, look: bot.flatMap { seen.looks[$0] }, fillsWidth: fillsWidth)
+        let ask = seen.store.waitingAsks.first { seen.store.place(of: $0).card == card.number }
+        let place = ask.map { Place.ask($0.id) } ?? .card(card.number)
+        let inset = (Space.tap - Space.lead) / 2
+        HStack(alignment: .top, spacing: Phone.workGap - inset) {
+            Opening(place: place, spoken: spoken) {
+                FaceView(look: bot.flatMap { seen.looks[$0] }, pixel: Pixel.row, isSquare: false)
+                    .frame(width: Space.lead, height: Space.lead)
+                    .padding(.top, Space.s + Space.xs)
+                    .frame(width: Space.tap, height: Space.tap)
+                    .contentShape(.rect)
+            }
+            .padding(.leading, -inset)
+            .accessibilityHidden(true)
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                CardNumberLink(number: card.number, alignment: .trailing).type(.subheadline)
+                Opening(place: place, spoken: spoken) {
+                    PhoneWorkLine(title: inALine(card.title), second: second, look: nil, hasFace: false)
+                }
+            }
         }
     }
 }

@@ -29,7 +29,9 @@ struct PhoneWorkNow: View {
                 }
                 if let warning = run?.outsideWarning { WarningLine(words: warning) }
                 if let words, !words.isEmpty {
-                    MarkdownView(text: words).equatable()
+                    MarkdownView(text: words, cards: store.linkedCards(in: .card(card.number)))
+                        .equatable()
+                        .modifier(OpensCards())
                 } else {
                     SecondLineView(line: PhoneProjectWork.second(card))
                 }

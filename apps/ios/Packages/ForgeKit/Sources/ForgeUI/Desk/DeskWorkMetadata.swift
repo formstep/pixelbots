@@ -22,7 +22,7 @@ struct DeskWorkMetadata: View {
 
     var body: some View {
         HStack(spacing: Space.s) {
-            Text(verbatim: "#\(card.number)").fixedSize()
+            CardNumberLink(number: card.number)
             Text("·")
             if let project = card.project {
                 if store.projects.value?.contains(where: { $0.name == project }) == true {
@@ -35,7 +35,7 @@ struct DeskWorkMetadata: View {
                 }
                 Text("·")
             }
-            Text(verbatim: session.moment.relativeDay(result?.atMs ?? card.updatedAtMs))
+            Text(verbatim: session.moment.heading(result?.atMs ?? card.updatedAtMs))
             if let bot {
                 Text("·")
                 FaceView(look: store.looks[bot], pixel: Pixel.name)

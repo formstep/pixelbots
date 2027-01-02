@@ -20,27 +20,30 @@ struct PhoneProjectDone: View {
             PhoneStrip {
                 HStack(alignment: .top, spacing: Space.m) {
                     ForEach(results.prefix(3), id: \.card) { result in
-                        let caption = ResultCaption(result, at: seen.moment)
-                        Opening(place: .card(result.card), spoken: "\(flowing(result.words)), \(caption.words). Opens the work") {
-                            VStack(alignment: .leading, spacing: Space.s) {
-                                if result.has(.after) {
-                                    PhoneResultImage(store: store, result: result, side: .after)
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: Phone.previewHeight, alignment: .top)
-                                        .clipShape(.rect(cornerRadius: Corner.box))
+                        VStack(alignment: .leading, spacing: Space.s) {
+                            Opening(place: .card(result.card), spoken: "\(flowing(result.words)) Opens the work") {
+                                VStack(alignment: .leading, spacing: Space.s) {
+                                    if result.has(.after) {
+                                        PhoneResultImage(store: store, result: result, side: .after)
+                                            .frame(maxWidth: .infinity)
+                                            .frame(height: Phone.previewHeight, alignment: .top)
+                                            .clipShape(.rect(cornerRadius: Corner.box))
+                                    }
+                                    Text(verbatim: flowing(result.words)).type(.subheadlineSemibold).foregroundStyle(Paint.text)
                                 }
-                                Text(verbatim: flowing(result.words)).type(.subheadlineSemibold).foregroundStyle(Paint.text)
-                                caption.link.type(.footnote).foregroundStyle(Paint.muted)
+                                .padding(.horizontal, Space.m)
+                                .padding(.top, Space.m)
+                                .frame(maxWidth: .infinity, minHeight: Space.tap, alignment: .bottomLeading)
+                                .contentShape(.rect)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(Space.m)
-                            .containerRelativeFrame(.horizontal) { width, _ in
-                                Phone.resultWidth(in: width, single: results.count == 1)
-                            }
-                            .frame(maxHeight: .infinity, alignment: .top)
-                            .modifier(ResultGround())
-                            .contentShape(.rect)
+                            ResultCaption(result: result, moment: seen.moment, alignment: .topLeading)
+                                .type(.footnote).padding(.horizontal, Space.m)
                         }
+                        .containerRelativeFrame(.horizontal) { width, _ in
+                            Phone.resultWidth(in: width, single: results.count == 1)
+                        }
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .modifier(ResultGround())
                     }
                 }
                 // As high as the highest of them, and no higher.

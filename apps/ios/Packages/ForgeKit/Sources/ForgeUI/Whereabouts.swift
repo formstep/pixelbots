@@ -221,6 +221,8 @@ enum Place: Hashable {
     case conversation(Talk)
     case quiet
     case card(Int)
+    /// The original work even when its accepted result has a different title.
+    case originalCard(Int)
     /// What waits for you, whole and with its answers, by its number.
     case ask(Int)
     /// Temporary access to the existing ask pages until #328's tray arrives.

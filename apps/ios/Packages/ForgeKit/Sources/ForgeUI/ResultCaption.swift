@@ -2,18 +2,16 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// In a project the heading already names the project. The number is
-/// underlined in links, plain when already reading the card itself.
-struct ResultCaption {
-    let number: Int
-    let suffix: String
+/// The number opens the original card. Keep it outside the result button.
+struct ResultCaption: View {
+    let result: ResultInfo
+    let moment: Moment
+    var showingBot = false
 
-    init(_ result: ResultInfo, at moment: Moment, showingBot: Bool = false) {
-        number = result.card
+    var alignment: Alignment = .leading
+
+    var body: some View {
         let bot = showingBot ? "\(inALine(result.bot)) · " : ""
-        suffix = " · \(bot)\(moment.heading(result.atMs))"
+        CardNumberLink(number: result.card, caption: bot + moment.heading(result.atMs), alignment: alignment)
     }
-
-    var words: String { "#\(number)\(suffix)" }
-    var link: Text { Text("\(Text.cardNumber(number))\(Text(verbatim: suffix))") }
 }

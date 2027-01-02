@@ -23,6 +23,11 @@ struct DeskWorkPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if result?.tainted == true { DeskOutside().padding(.bottom, Space.l) }
+            if !card.isDone, let state = card.state {
+                Text(verbatim: state.word)
+                    .type(.subheadline).foregroundStyle(Paint.muted)
+                    .padding(.bottom, Space.s)
+            }
             DeskPageHead(title: result?.words ?? card.title) {
                 DeskWorkMetadata(session: session, store: store, card: card, result: result)
             }
@@ -54,8 +59,11 @@ struct DeskWorkPage: View {
                     asked
                 }
             } else {
-                asked
                 now
+                if detail.request(showingResult: false) != nil {
+                    DeskWorkLabel(name: "What was asked")
+                    asked
+                }
             }
         }
         .padding(.top, Space.l)
@@ -64,8 +72,9 @@ struct DeskWorkPage: View {
     @ContentBuilder private var asked: some View {
         if let text = detail.request(showingResult: result != nil) {
             WrittenBy(written: detail.written, looks: store.looks)
-            MarkdownView(text: text, style: .asked(by: detail.written.by, naming: Set(store.team.map(\.id))))
+            MarkdownView(text: text, cards: store.linkedCards(in: .card(card.number)), style: .asked(by: detail.written.by, naming: Set(store.team.map(\.id))))
                 .equatable()
+                .modifier(OpensCards())
                 .textSelection(.enabled)
         }
     }
@@ -77,11 +86,14 @@ struct DeskWorkPage: View {
         let bot = live?.bot ?? last?.author
         let words = live?.text ?? last?.text
         let active = store.runs(in: .card(card.number)).filter(\.isActive)
-        DeskWorkLabel(name: "Now")
+        DeskWorkLabel(name: !active.isEmpty || card.waitsForYou ? "Now" : "Latest update")
         if let words, !words.isEmpty {
             HStack(alignment: .top, spacing: Space.m) {
                 FaceView(look: bot.flatMap { store.looks[$0] }, pixel: Pixel.row, works: !active.isEmpty)
-                MarkdownView(text: words, style: .desk).equatable().textSelection(.enabled)
+                MarkdownView(text: words, cards: store.linkedCards(in: .card(card.number)), style: .desk)
+                    .equatable()
+                    .modifier(OpensCards())
+                    .textSelection(.enabled)
             }
         } else {
             let state = DeskWorkWords(card: card)

@@ -49,7 +49,7 @@ func barTitle(_ place: Place, factory: String) -> String? {
     case .project(let name), .chat(let name), .next(let name), .projectResults(let name): inALine(name)
     case .factorysChat: inALine(factory)
     case .conversation: "Chat"
-    case .card(let number), .asked(let number): "#\(number)"
+    case .card(let number), .originalCard(let number), .asked(let number): "#\(number)"
     case .ask: nil
     case .questions: "Questions"
     case .quiet: "Quiet projects"
@@ -67,7 +67,7 @@ func barTitle(_ place: Place, factory: String) -> String? {
 @MainActor func phoneBarTitle(_ place: Place, store: FactoryStore?, factory: String) -> String? {
     switch place {
     case .asked(let number): store?[card: number].value.map { inALine($0.card.title) } ?? "What was asked"
-    case .card(let number): store?[card: number].value.map { inALine($0.card.title) } ?? ""
+    case .card(let number), .originalCard(let number): store?[card: number].value.map { inALine($0.card.title) } ?? ""
     default: barTitle(place, factory: factory)
     }
 }

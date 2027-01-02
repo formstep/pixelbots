@@ -177,7 +177,7 @@ public struct DeskView: View {
             case .file(_, let name): return inALine(name)
             case .document(_, let id): return session.shown?.shelf.documents.value?.first { $0.id == id }?.title ?? "File"
             case .bot(let name), .old(let name): return inALine(name)
-            case .card(let number), .asked(let number):
+            case .card(let number), .originalCard(let number), .asked(let number):
                 return (session.shown?[card: number].value?.card.title).map(inALine) ?? "Work"
             case .factorysChat: return session.shown?.lead?.id ?? "Chat"
             default: return "Back"
@@ -203,7 +203,7 @@ public struct DeskView: View {
             switch place {
             case .conversation, .factorysChat, .ask, .questions: return nil
             // Their own prompt has it.
-            case .card, .asked, .project, .chat, .next, .bot, .old, .activity, .runs, .run, .message, .quiet: return nil
+            case .card, .originalCard, .asked, .project, .chat, .next, .bot, .old, .activity, .runs, .run, .message, .quiet: return nil
             default: return session.shown
             }
         }
@@ -220,7 +220,7 @@ public struct DeskView: View {
         case .bot(let name), .old(let name), .botDetail(let name, _): return .bot(name)
         case .project(let name), .chat(let name), .next(let name), .projectResults(let name): return .project(name)
         case .file(let project, _), .document(let project, _): return .project(project)
-        case .card(let number), .asked(let number):
+        case .card(let number), .originalCard(let number), .asked(let number):
             return (session.shown?[card: number].value?.card.project ?? chosen?.project).map(DeskPlace.project)
         case .factorysChat, .conversation(.lead): return .chat
         case .activity, .runs: return .bots

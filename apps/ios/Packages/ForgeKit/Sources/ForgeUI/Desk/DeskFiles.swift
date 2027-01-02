@@ -118,7 +118,7 @@ struct DeskFiles: View {
         DeskPageHead(title: title) {
             HStack(spacing: Space.xl) {
                 if let card = file.shown.card {
-                    Opening(place: .card(card), spoken: "Card \(card)", taller: Space.xs) {
+                    Opening(place: .originalCard(card), spoken: "Card \(card)", taller: Space.xs) {
                         let name = store.title(ofCard: card).map { " · \(inALine($0))" } ?? ""
                         Text("From \(Text.cardNumber(card))\(Text(verbatim: name))")
                             .lineLimit(1)
@@ -141,7 +141,7 @@ struct DeskFiles: View {
                         Text(verbatim: "Version \(one.version), \(session.moment.when(one.atMs))")
                     }
                     if let card = one.card {
-                        Button("Open card #\(card)") { whereabouts.push(.card(card)) }
+                        Button("Open card #\(card)") { whereabouts.push(.originalCard(card)) }
                     }
                 }
             }

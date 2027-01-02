@@ -50,7 +50,7 @@ by developer in the same talk, and everybody's results and questions come there.
 The chat is home: whatever a bot names or finishes there opens with one click, and one step back leads to where you were.
 
 - **What's finished comes into the chat** (`mac-chat-result`, `iphone-chat`) as a bubble under the face of the bot that did it: a small picture of how it is now, whole and never cut, the sentence on what
-  a person can do now, the card number and title, and the project. All of it is one link to its page, the picture too. Without a picture it's the sentence alone. It comes once the work is accepted, in the place
+  a person can do now, the card number and title, and the project. The number opens the original card. The rest opens the work, including the picture. Without a picture it's the sentence alone. It comes once the work is accepted, in the place
   of the line "You said … is done", so nothing is said twice. Several at once stand one under the other, at most three, then "4 more in shop", which opens the project's Done.
 - **Names in a message are links.** Use `@` and `#` in the text. Faces belong above the bubbles.
   A reference like `#83` keeps its number and shows the full card title. A bot's name after `@` opens its page.

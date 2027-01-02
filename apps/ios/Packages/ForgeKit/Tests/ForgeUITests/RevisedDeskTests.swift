@@ -141,16 +141,18 @@ import Testing
         }
         #expect(heard.filter { $0.role == "AXTextField" }.map(\.label) == ["Write about shop"])
         #expect(!heard.contains { $0.label.contains("LFLF") })
-        #expect(heard.contains { $0.label.contains("Tax rates for 2026") && $0.label.contains("#88") })
-        #expect(heard.contains { $0.label.contains("You can now refund") && $0.label.contains("#80") })
+        #expect(heard.contains { $0.label.contains("Tax rates for 2026") })
+        #expect(heard.contains { $0.role == "AXButton" && $0.label == "Open card #88" })
+        #expect(heard.contains { $0.label.contains("You can now refund") })
+        #expect(heard.contains { $0.role == "AXButton" && $0.label == "Open card #80" })
         try #require(heard.first { $0.label == "Done, all 3" }).press()
         try await stage.settle()
         let result = try #require(try await stage.heard().first {
-            $0.label.contains("You can now refund single things") && $0.label.contains("#80")
+            $0.role == "AXButton" && $0.label.contains("You can now refund single things")
         })
         result.press()
         try await stage.settle()
-        #expect(try await stage.heard().contains { $0.label == "#80" })
+        #expect(try await stage.heard().contains { $0.label == "Open card #80" })
     }
 
     @Test func workNamesItsProjectAndBotAndBackNamesTheOrigin() async throws {

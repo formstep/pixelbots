@@ -467,9 +467,9 @@ its card is known to be Done. Its bubble replaces the durable answer notice nami
 a session-only acknowledgment yields too. Today's forged emits no durable Done answer sentence, so
 an in-memory row occupies that time. Only a complete “You said #83 is done” notice can yield, never a
 card mentioned in another answer. Older results wait for the corresponding history page. Consecutive results
-of one project show at most three, then “4 more in shop” opening its results. The shared bubble is
-one button with the whole After picture when present, a heading with the project, card number and full title, then the sentence.
-The visible “See details” action and the rest of the bubble open the same work page. A result without After omits only the picture.
+of one project show at most three, then “4 more in shop” opening its results. The shared bubble shows
+the whole After picture when present, a heading with the linked card number, project and full title,
+then the sentence. The number opens the original card. “See details” and the rest of the bubble open the work page. A result without After omits only the picture.
 
 Existing project names, card numbers with the complete title and @bot names (hyphens included)
 are semibold underlined links in messages, including yours. Only known destinations in the current
@@ -659,17 +659,17 @@ part. A missing standing sentence is omitted, not inferred from instructions.
 `board.show` supplies the work. Now keeps every card needing the person even if its column
 acts as Done or Next, and conservatively keeps unknown columns. Next has the first three
 ready/backlog cards not waiting for the person; **All N** opens the complete existing list.
-Show the card number in Now and Next, including the full list. A tap on the number always
-opens the card details. Keep the whole row one link to the work unless it opens a question.
-In that case the underlined number is a separate inline link beside the title. The state uses PixelMark:
+In Now and Next, including the full list, put the underlined number just before the title.
+The number opens the original card. The title and state open the work or its pending question.
+The state uses PixelMark:
 moving tiles, empty field for needs you, broken block for got stuck. Cards cannot be moved here.
 
 Done has up to three accepted results from the project's `result.list` page, newest first.
 The row has 16-point side margins and 12 points between cards. One card fills the row.
 With several, each takes 85% of the available width up to 320 points, leaving the next card in view.
 Keep the whole picture, sentence, underlined card number and day together. Here, in scrolling bot rows and in prompt choices,
-fade only the edges with more content beyond them. A tap on the card opens
-the work, not the enlarged picture. **All N** uses the reply's true total (§2), and appears when
+fade only the edges with more content beyond them. Tapping the number opens the original card.
+The picture and sentence open the result. **All N** uses the reply's true total (§2), and appears when
 more than three exist. No factory-wide results page exists.
 Compact Done previews omit the outside-content warning, including in VoiceOver. The full
 results list and work details keep the warning before the result's words and pictures.
@@ -689,7 +689,13 @@ authorship remains unknown; a title written after outside content keeps its sepa
 The request is never a second conversation. Beyond 12,000 characters it ends with **Show all N
 characters**, opening the whole attributed request in this tab. No card number replaces its name.
 
-For a card without a result, show its state and number above the title. Put the latest update
+The underlined number beside the project opens the original card from any work page.
+Show the card's number, title, column, assignee, project, priority, related cards and full attributed
+request when available. Keep its warnings and the draft for that card. Back returns to the previous
+page. The number identifying the open card is a heading. Other card numbers in its request link
+only when known (§5.4).
+
+For work without a result, show its state above the title. Put the latest update
 before the original request and use **Latest update** for finished work. Under way, **Now** has the bot's last words from the existing card history, its failure reason
 when known, and **Stop** after confirmation, disabled while the Mac is away. An accepted result changes the head to its result
 sentence, with project, card number, day and bot, whole Before and After pictures and **What was tried** before

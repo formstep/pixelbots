@@ -12,6 +12,9 @@ struct DeskPushed: View {
         switch place {
         case .card(let number), .asked(let number):
             DeskCardPage(session: session, store: store, number: number)
+        case .originalCard(let number):
+            OriginalCardPage(session: session, store: store, number: number, tab: .chats)
+                .onDesk("", wide: Desk.workPage, saysName: false)
         case .file(let project, let name):
             DeskFiles(session: session, store: store, project: project, opening: name)
         case .document(_, let id):

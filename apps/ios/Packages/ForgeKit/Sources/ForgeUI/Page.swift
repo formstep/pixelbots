@@ -316,23 +316,28 @@ extension Text {
     }
 }
 
-/// A separate link when the rest of the row opens a file or a question.
+/// An independent action alongside a result, file or question.
 struct CardNumberLink: View {
     let number: Int
+    var caption: String? = nil
+    var alignment: Alignment = .center
 
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         let minimum: CGFloat? = isDesk ? nil : Space.tap
-        Button { whereabouts.push(.card(number)) } label: {
-            Text.cardNumber(number)
-                .foregroundStyle(Paint.text)
-                .fixedSize()
-                .frame(minWidth: minimum, minHeight: minimum)
+        Button { whereabouts.push(.originalCard(number)) } label: {
+            let link = Text.cardNumber(number).foregroundStyle(Paint.text)
+            let suffix = Text(verbatim: caption.map { " · \($0)" } ?? "").foregroundStyle(Paint.muted)
+            Text("\(link)\(suffix)")
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: caption == nil, vertical: true)
+                .frame(minWidth: minimum, minHeight: minimum, alignment: alignment)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: "Open card #\(number)"))
+        .accessibilityValue(Text(verbatim: caption ?? ""))
     }
 }

@@ -16,7 +16,6 @@ private func drawn(_ line: SecondLine?) -> String? {
     let parts = line.parts.map { part in
         switch part {
         case .words(let words): words
-        case .card(let number): "#\(number)"
         case .status(let standing):
             (standing.mark.map { Symbol($0).rawValue + " " } ?? "") + standing.word
         }

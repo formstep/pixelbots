@@ -12,7 +12,6 @@ struct SecondLine: Hashable {
 
     enum Part: Hashable {
         case words(String)
-        case card(Int)
         case status(Standing)
     }
 
@@ -31,7 +30,6 @@ struct SecondLine: Hashable {
         let parts = parts.map { part in
             switch part {
             case .words(let words): words
-            case .card(let number): "#\(number)"
             case .status(let standing): standing.word
             }
         }
@@ -87,7 +85,6 @@ struct SecondLineView: View {
     private func text(_ part: SecondLine.Part) -> Text {
         switch part {
         case .words(let words): Text(verbatim: held(words))
-        case .card(let number): Text.cardNumber(number).foregroundStyle(Paint.text)
         case .status(let standing): Text.status(standing, measures)
         }
     }
