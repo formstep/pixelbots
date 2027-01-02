@@ -16,7 +16,7 @@ struct DeskBot: View {
             session, store, .chats,
             needs: store.busyBoards.union([.bots, .projects, .runs, .asks, .boards]),
             writer: known.map { Writer(store, .bot($0.id)) },
-            problems: [store.bots.problem, store.runs.problem, store.projects.problem],
+            problems: [store.bots.problem, store.runs.problem, store.asks.problem, store.projects.problem],
             isRead: store.bots.isSettled && store.runs.isSettled,
             // Nobody reads what's written to a bot that isn't there.
             hasPrompt: bot == nil || known != nil
@@ -67,9 +67,11 @@ struct DeskMemory: View {
             DeskSearch(prompt: "Find a note", words: $words).padding(.bottom, Space.xl)
         }
         if list.memories.isEmpty {
-            EmptyLine("\(inALine(bot)) hasn't noted anything yet. Tell it in Chat what to remember.")
+            if store.shelf[memories: bot].problem == nil, session.reach == nil {
+                EmptyGuidance(title: "No saved notes", next: "In Chat, mention @\(inALine(bot)) and say what to remember.")
+            }
         } else if groups.isEmpty {
-            EmptyLine("No note says that.")
+            EmptyLine("No matching notes. Try another word or clear the search.")
         }
         ForEach(groups, id: \.whose) { group in
             SectionLabel(name: group.whose.heading, isFirst: group.whose == groups.first?.whose)

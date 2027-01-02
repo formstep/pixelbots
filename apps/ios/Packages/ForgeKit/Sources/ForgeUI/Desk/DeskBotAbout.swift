@@ -31,7 +31,7 @@ struct DeskBotAbout: View {
     private func sections(_ its: BotAbout) -> some View {
         SectionLabel(name: "What it\u{2019}s told", isFirst: true)
         if its.told.allSatisfy(\.isWhitespace) {
-            EmptyLine("Nothing of its own. It goes by its name and what you write.")
+            EmptyLine("No custom instructions. Include any requirements in your message to this pixelbot.")
         } else {
             MarkdownView(text: its.told, style: .desk).equatable().textSelection(.enabled)
         }

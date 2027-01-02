@@ -21,7 +21,9 @@ struct PhoneProjects: View {
         ) { _ in
         } content: { seen in
             let (pinned, others) = (projects(.pinned), projects(.others))
-            if store.projects.value?.isEmpty == true { EmptyLine("No projects yet.") }
+            if store.projects.value?.isEmpty == true, store.projects.problem == nil, session.reach == nil {
+                EmptyGuidance(title: "No projects yet", next: "Tap New project to describe your idea to the lead.")
+            }
             VStack(alignment: .leading, spacing: 0) {
                 if !pinned.isEmpty {
                     SectionLabel(name: "Pinned", isFirst: true)

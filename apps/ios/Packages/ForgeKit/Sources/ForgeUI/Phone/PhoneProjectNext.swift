@@ -21,7 +21,9 @@ struct PhoneProjectNext: View {
                 EmptyLine("\(inALine(name)) isn't there any more.")
             } else if let board = board.value {
                 let next = PhoneProjectWork(board).next
-                if next.isEmpty { EmptyLine("Nothing next here.") }
+                if next.isEmpty, store[board: name].problem == nil, store.projects.problem == nil, session.reach == nil {
+                    EmptyLine("No upcoming cards. Ask the lead to plan the next task.")
+                }
                 ForEach(next, id: \.number) { PhoneWorkRow(card: $0, seen: seen) }
             }
         }

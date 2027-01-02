@@ -23,6 +23,15 @@ import Testing
         try stage.picture().keep("desk-first")
     }
 
+    @Test func dogfoodNeverOffersToStartTheBundledService() async throws {
+        let stage = try await Stage(
+            DeskAsleep(session: none).environment(\.isDogfoodWindow, true)
+                .environment(\.startForge) { "must never start" }, of: none, Self.window)
+        let heard = try await stage.heard()
+        #expect(!heard.contains { $0.label == "Start Pixelbots" })
+        #expect(heard.contains { $0.label.contains("pixelbots dogfood") })
+    }
+
     @Test func forgeIsStartedHere() async throws {
         let stage = try await Stage(
             DeskAsleep(session: none).environment(\.startForge) { "forged didn't come up" }, of: none,

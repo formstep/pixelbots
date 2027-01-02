@@ -23,7 +23,9 @@ struct RoutinesScreen: View {
         } content: { _ in
             if let list = read.value {
                 if list.routines.isEmpty {
-                    EmptyLine("This factory has no routines. Ask the lead in Chat to set one up.")
+                    if read.problem == nil, session.reach == nil {
+                        EmptyGuidance(title: "No routines yet", next: "In Chat, tell the lead what to repeat and when.")
+                    }
                 } else {
                     schedule(list)
                 }

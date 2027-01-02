@@ -33,8 +33,9 @@ struct DeskFiles: View {
         let shown: FileInfo? = if case .file(let file) = selected { file } else { nil }
         let loaded = shown.flatMap { store.shelf[file: params($0)].value }
         DeskReading(
-            isEmpty: files.value != nil && documents.value != nil && entries.isEmpty,
-            empty: "What the bots write for this project stands here."
+            isEmpty: files.value != nil && documents.value != nil && entries.isEmpty
+                && files.problem == nil && documents.problem == nil && session.reach == nil && opening == nil,
+            empty: EmptyGuidance(title: "No files yet", next: "Ask a pixelbot to save a file from this project.")
         ) {
             DeskLoaded(files, from: Desk.halo) { session.retry([.files(project: project)]) } content: { _ in EmptyView() }
             DeskLoaded(documents, from: Desk.halo) { session.retry([.documents]) } content: { _ in EmptyView() }
@@ -53,7 +54,7 @@ struct DeskFiles: View {
                 }
             }
         } shown: {
-            if opening != nil, selected == nil, files.value != nil {
+            if opening != nil, selected == nil, files.value != nil, files.problem == nil, session.reach == nil {
                 EmptyLine("This file isn't here any more.")
             }
             if case .document(let document) = selected {

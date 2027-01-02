@@ -416,8 +416,10 @@ private struct DeskWaits: View {
             if let reach = session.reach {
                 ReachLine(reach: reach, calendar: session.clock.calendar)
                     .frame(maxWidth: Desk.page)
-            } else if session.factories.value != nil {
-                EmptyLine("No factory yet.")
+            } else if let problem = session.factories.problem {
+                FailureLine(words: flowing(problem)) { session.retry([]) }
+            } else if session.factories.value?.isEmpty == true {
+                EmptyGuidance(title: "No factories yet", next: "Create a factory on the Mac running Pixelbots.")
             }
             if let chooseForge, session.reach != nil || session.factories.value != nil {
                 Button("Choose another Mac", action: chooseForge.does).buttonStyle(AnswerStyle())
@@ -488,10 +490,12 @@ private struct DeskReach: View {
 
     @State private var starting = Starting()
     @Environment(\.startsForge) private var startForge
+    @Environment(\.isDogfoodWindow) private var isDogfood
     @Environment(\.device) private var device
 
     var body: some View {
-        let start = device == .here && reach.kind == .macAway ? startForge : nil
+        let asleep = device == .here && reach.kind == .macAway
+        let start = asleep && !isDogfood ? startForge : nil
         HStack(spacing: Space.l) {
             ReachLine(reach: reach, calendar: session.clock.calendar, canStart: start != nil)
             Spacer(minLength: 0)

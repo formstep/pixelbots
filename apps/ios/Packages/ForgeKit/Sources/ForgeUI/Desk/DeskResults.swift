@@ -21,8 +21,9 @@ struct DeskResults: View {
             LazyVStack(alignment: .leading, spacing: Space.xxxl) {
                 DeskLoaded(results) { store.retry(pages.needs(project)) } content: { _ in
                     let finished = pages.results(project, in: store)
-                    if finished.isEmpty {
-                        EmptyLine("When a bot finishes something you can see, it shows you here how it was and how it is.")
+                    if finished.isEmpty, results.value?.total == 0, results.value?.next == nil,
+                       results.problem == nil, session.reach == nil {
+                        EmptyGuidance.results
                     }
                     ForEach(finished, id: \.card) { ResultView(store: store, result: $0, moment: session.moment) }
                     ForEach(Array(pages.cursors.dropFirst().enumerated()), id: \.offset) { _, cursor in

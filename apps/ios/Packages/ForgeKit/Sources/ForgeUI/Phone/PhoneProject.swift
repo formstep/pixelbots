@@ -41,13 +41,17 @@ struct PhoneProject: View {
                 // emptiness on what can be shown, not the board's card count.
                 // Missing or failed reads must never masquerade as emptiness.
                 let results = store.shelf[results: name, before: nil]
-                if project != nil, work.now.isEmpty, work.next.isEmpty,
+                if session.reach == nil, project != nil, work.now.isEmpty, work.next.isEmpty,
                     results.value?.total == 0, results.value?.results.isEmpty == true,
                     results.value?.next == nil,
                     results.problem == nil, store[board: name].problem == nil,
                     store.projects.problem == nil, store.bots.problem == nil, store.asks.problem == nil
                 {
-                    EmptyLine("Nothing is in progress or planned. Finished work appears here when it has a result.")
+                    if board.cards.isEmpty, Hint(store.leader, bots: store.bots.value) != nil {
+                        EmptyGuidance.project
+                    } else {
+                        EmptyLine("Nothing is in progress or planned. Finished work appears here when it has a result.")
+                    }
                 }
             }
         }

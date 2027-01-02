@@ -98,6 +98,10 @@ struct DeskFactory: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var isDogfoodWindow = ProcessInfo.processInfo.environment["FORGE_DOGFOOD_WINDOW"] == "1"
+}
+
 enum Dogfood {
     private static func home(in root: String) -> URL {
         URL(filePath: root).appending(path: ".dogfood/home")
@@ -116,7 +120,7 @@ enum Dogfood {
         let home = home(in: root)
         config.createsNewApplicationInstance = true
         config.arguments = ["-socket", home.appending(path: "forged.sock").path]
-        config.environment = ["FORGE_HOME": home.path, "FORGE_NO_LAUNCHD": "1"]
+        config.environment = ["FORGE_HOME": home.path, "FORGE_NO_LAUNCHD": "1", "FORGE_DOGFOOD_WINDOW": "1"]
         return config
     }
 }

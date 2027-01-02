@@ -55,8 +55,15 @@ struct DeskTimeline: View {
                 }
             }
         }
-        if asks.isEmpty, active.isEmpty, days.allSatisfy({ $0.events.allSatisfy { $0.kind == .needsYou } }) {
-            EmptyLine("Nothing has happened yet.")
+        if store.hasCurrentActivity, !seen.isAway, asks.isEmpty, active.isEmpty,
+           days.allSatisfy({ $0.events.allSatisfy { $0.kind == .needsYou } }) {
+            if let bot, let bots = store.bots.value, !bots.contains(where: { $0.id == bot }) {
+                EmptyGuidance(title: "Pixelbot unavailable", next: "Choose another pixelbot in the sidebar.")
+            } else {
+                EmptyGuidance(
+                    title: "No activity to show",
+                    next: bot == nil ? "Describe a task in Chat to get started." : "Send a message below to start a task.")
+            }
         }
     }
 

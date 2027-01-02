@@ -111,7 +111,7 @@ import Testing
         await demo.session.settled()
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label.contains("This Mac can't supply results.") })
-        #expect(!heard.contains { $0.label.contains("When a bot finishes") })
+        #expect(!heard.contains { $0.label.contains("No results yet") })
     }
 
     @Test func unacceptedWorkNeverBecomesDone() async throws {

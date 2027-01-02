@@ -70,7 +70,7 @@ import Testing
         let stage = try await Stage(
             DeskProject(session: demo.session, store: demo.store, name: "shop").environment(\.isDesk, true),
             of: demo.session, Setting(name: "empty", screen: CGSize(width: 900, height: 680), foot: 0, head: 0))
-        let words = "No cards yet. Describe what you want to do in the prompt below."
+        let words = "No cards yet"
         #expect(try await !stage.heard().contains { $0.label == words })
         link.release(.resultList)
         await demo.session.settled()
@@ -78,6 +78,7 @@ import Testing
         let heard = try await stage.heard()
         try stage.picture().keep("desk-empty-project")
         #expect(heard.contains { $0.label == words })
+        #expect(heard.contains { $0.label == "Describe the first task for this project in the message field below." })
         #expect(heard.contains { $0.label == "Write about shop" })
         link.refuse(.resultList, "Results are unavailable.")
         demo.store.retry([.projectResults("shop", before: nil)])

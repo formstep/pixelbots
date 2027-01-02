@@ -14,6 +14,7 @@ import Testing
         #expect(config.arguments == ["-socket", "/code/Pixelbots/.dogfood/home/forged.sock"])
         #expect(config.environment["FORGE_HOME"] == "/code/Pixelbots/.dogfood/home")
         #expect(config.environment["FORGE_NO_LAUNCHD"] == "1")
+        #expect(config.environment["FORGE_DOGFOOD_WINDOW"] == "1")
         #expect(!Dogfood.isRunning(in: "/missing-pixelbots-repository"))
     }
 

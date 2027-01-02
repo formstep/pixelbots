@@ -114,6 +114,22 @@ import Testing
         #expect(says.count == 1, "\(says.map(\.label))")
     }
 
+    @Test func disconnectingDogfoodOnlySuggestsItsOwnStarter() async throws {
+        let link = Changed()
+        let session = Session(link: link, clock: .demo(), grace: .zero)
+        let stage = try await Stage(
+            DeskView(session: session, opening: "chat")
+                .environment(\.isDogfoodWindow, true)
+                .environment(\.startForge) { "must never start" }, of: session, Self.window)
+        try await until { session.shown?.bots.value != nil }
+        link.lose()
+        try await until { session.reach != nil }
+        try await stage.settle()
+        let labels = try await stage.heard().map(\.label)
+        #expect(labels.count { $0.contains("pixelbots dogfood") } == 1)
+        #expect(!labels.contains { $0 == "Start Pixelbots" || $0.contains("Run forge") })
+    }
+
     /// Where the app has a Forge to start, a button starts it, and nobody is
     /// sent to a terminal.
     @Test func aForgeThatStoppedIsStartedFromThePage() async throws {
@@ -153,19 +169,21 @@ import Testing
     }
 
     private nonisolated static let empties = [
-        "routines": ("routine.list", #"{"here":true,"routines":[]}"#, "This factory has no routines"),
+        "routines": ("routine.list", #"{"here":true,"routines":[]}"#, "tell the lead what to repeat"),
         "waiting": ("approval.list", "[]", "Shall I make it"),
-        "knowledge": ("artifact.list", "[]", "Nothing is written down yet"),
-        "files:shop": ("file.list", "[]", "What the bots write for this project"),
-        "memory:backend-developer": ("memory.list", #"{"memories": [], "gone": [], "count": 0, "max": 200}"#, "hasn't noted anything yet"),
-        "about:backend-developer": ("bot.about", #"{"told": "", "skills": [], "rules": [], "policies": []}"#, "Nothing of its own"),
-        "done:shop": ("result.list", #"{"results": [], "total": 0}"#, "When a bot finishes something you can see"),
-        "bots": ("run.list", "[]", "Nothing has happened yet"),
+        "knowledge": ("artifact.list", "[]", "Ask the lead in Chat to record a decision or define a term."),
+        "files:shop": ("file.list", "[]", "Ask a pixelbot to save a file from this project."),
+        "memory:backend-developer": ("memory.list", #"{"memories": [], "gone": [], "count": 0, "max": 200}"#, "mention @backend-developer"),
+        "about:backend-developer": ("bot.about", #"{"told": "", "skills": [], "rules": [], "policies": []}"#, "No custom instructions"),
+        "done:shop": ("result.list", #"{"results": [], "total": 0}"#, "Accepted results appear here when a pixelbot finishes a card."),
+        "bot:backend-developer": ("run.list", "[]", "Send a message below to start a task."),
+        "bots": ("run.list", "[]", "Describe a task in Chat to get started."),
+        "bot:removed": ("run.list", "[]", "Choose another pixelbot in the sidebar."),
     ]
 
     @Test(arguments: empties.keys.sorted()) func anEmptyPageSaysWhatWillStandThere(_ place: String) async throws {
         let (method, answer, words) = try #require(Self.empties[place])
-        var answers = place == "bots" ? [method: answer, "approval.list": "[]"] : [method: answer]
+        var answers = place == "bots" || place.hasPrefix("bot:") ? [method: answer, "approval.list": "[]"] : [method: answer]
         if place == "files:shop" { answers["artifact.list"] = "[]" }
         let (stage, _) = try await stage(place, Changed(answers: answers))
         try keep(stage, "empty", place)

@@ -50,7 +50,7 @@ import Testing
                 let heading = try #require(opened.first { $0.role == "AXStaticText" && $0.label == bot })
                 #expect(abs(heading.frame.minY - title.frame.minY) <= 1)
                 if name == "Memory" {
-                    #expect(opened.contains { $0.label.contains("learned on") || $0.label.contains("hasn't noted anything yet") })
+                    #expect(opened.contains { $0.label.contains("learned on") || $0.label.contains("No saved notes") })
                 }
                 #expect(opened.contains { $0.isSelected && ($0.label == bot || $0.label.hasPrefix(bot + ",")) })
                 if bot == "tester" { try stage.picture().keep(name == "Memory" ? "mac-memory" : "mac-about") }

@@ -8,7 +8,7 @@ import SwiftUI
 struct DeskReading<Items: View, Shown: View>: View {
     /// Whether there's nothing to list, and what's said then in place of both.
     var isEmpty = false
-    let empty: LocalizedStringKey
+    let empty: EmptyGuidance
     /// Only the loaded file reader writes from here, not its list.
     var writer: Writer?
     var hint: Hint?
@@ -47,7 +47,7 @@ struct DeskReading<Items: View, Shown: View>: View {
     private var reader: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if isEmpty { EmptyLine(empty) } else { shown }
+                if isEmpty { empty } else { shown }
             }
             .padding(.horizontal, Space.margin)
             .padding(.bottom, Space.xxxl)

@@ -33,7 +33,8 @@ struct DeskProject: View {
             session, store, .chats, needs: Set([Need.bots, .projects, .runs, .asks, .board(project: name)])
                 .union(store.isHere ? [.files(project: name), .documents, .projectResults(name, before: nil)] : []),
             writer: Writer(store, .about(.project(name))),
-            problems: [read.problem, store.projects.problem, store.isHere ? store.shelf[results: name, before: nil].problem : nil],
+            problems: [read.problem, store.projects.problem, store.bots.problem, store.asks.problem, store.runs.problem,
+                       store.isHere ? store.shelf[results: name, before: nil].problem : nil],
             isRead: read.value != nil, hasPrompt: store.project(name) != nil
         ) { _ in
             DeskProjectHead(store: store, name: name)
@@ -76,7 +77,11 @@ struct DeskProject: View {
                 } else if noWork, read.problem == nil, store.project(name) != nil, store.projects.problem == nil,
                           canShowEmptyProject {
                     if board.cards.isEmpty {
-                        EmptyLine("No cards yet. Describe what you want to do in the prompt below.")
+                        if Hint(store.leader, bots: store.bots.value) != nil {
+                            EmptyGuidance.project
+                        } else {
+                            EmptyGuidance(title: "No cards yet", next: "Add a pixelbot from the Bots section to start work.")
+                        }
                     } else {
                         EmptyLine("Nothing is in progress or planned. Finished work appears here when it has a result.")
                     }
@@ -93,6 +98,8 @@ struct DeskProject: View {
 
     /// A missing or failed first page must never look like an empty project.
     private var canShowEmptyProject: Bool {
+        guard session.reach == nil, store.isConnected, store.bots.value != nil,
+              store.bots.problem == nil, store.asks.problem == nil, store.runs.problem == nil else { return false }
         guard store.isHere else { return true }
         let files = store.shelf[files: name]
         let documents = store.shelf.documents

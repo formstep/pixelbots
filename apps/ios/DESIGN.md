@@ -879,8 +879,8 @@ chat or a run. The same parts in both, in this order, `space-l` apart, in one sc
    `good` with "+". Inside the box, `in` and `reason` are facts (`.facts`), and so are `conflicts`,
    the files in conflict, and `printed`, what a check printed, in Footnote monospaced.
 4. **Facts** (`.facts`): the Mac's names in muted, the values in `text`, Subheadline,
-   `space-xs` apart, two columns. One column at the accessibility sizes. `asked`, when it came, is a
-   detail after the answers. The card isn't among them: the line under the head has it. A name stands on the baseline of its
+   `space-xs` apart, two columns. One column at the accessibility sizes. The phone shows the request time
+   after the answers. The card isn't among them: the line under the head has it. A name stands on the baseline of its
    value's first line, also where the value is monospaced and smaller. After the facts come the Mac's
    notes, when there are any, each a line of its own in Subheadline `text`: "`main` has moved on by 4
    commits. They're merged with it first."
@@ -1093,8 +1093,9 @@ disabled system switches and says where to manage them. The page has no prompt.
 **Motion** is `Desk.quick` for the pointer and `Motion.fade` for what comes and goes. With Reduce Motion nothing
 moves from its place: only colors and fades stay, and faces stand still.
 
-**Words.** They're "bots". A failure is said where the page would be, with "Try again". An empty page says what will
-stand there. A time under a day's name is only the time.
+**Words.** They're "bots". A failure is said where the page would be, with "Try again". Once a read succeeds, an empty page starts where the first row would.
+Use a short Headline for what's missing and one muted sentence for the next step or when entries will appear.
+Show loading, failure and disconnection separately. A time under a day's name is only the time.
 
 **Deleting** is asked in the system's dialog: "Delete shop?", what goes in numbers, what stays. Cancel is the
 default. If it can't be, the title is "Can't delete shop", the words say why and what to do in this window, never a

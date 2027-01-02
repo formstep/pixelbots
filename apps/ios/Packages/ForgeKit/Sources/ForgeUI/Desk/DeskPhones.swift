@@ -33,8 +33,8 @@ struct DeskPhones: View {
                     }
                 }
                 SettingsRow(
-                    symbol: .add, name: "Let another one in",
-                    why: "It gets a code from here, and you compare six digits."
+                    symbol: .add, name: status?.phones.isEmpty == true ? "No paired devices" : "Pair another device",
+                    why: "Choose Pair, then compare the six digits on both devices."
                 ) {
                     Button("Pair…") { door = store.openDoor() }
                         .buttonStyle(AnswerStyle())
