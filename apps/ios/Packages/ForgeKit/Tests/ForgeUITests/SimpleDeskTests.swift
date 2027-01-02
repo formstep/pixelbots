@@ -23,13 +23,25 @@ import Testing
         let (stage, _) = try await stage("card:84")
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label == "Latest update" })
-        #expect(heard.contains { $0.label == "failed" })
+        #expect(heard.contains { $0.label == "Status: failed" })
+        #expect(heard.contains { $0.label == "Assigned to: backend-developer" && $0.role == "AXButton" })
+        #expect(heard.contains { $0.label.hasPrefix("backend-developer,") && $0.label.contains(":") })
     }
 
-    @Test func theChatTitleAndTheLeadRepliesEachIdentifyTheLead() async throws {
+    @Test func aBlockerOpensTheOriginalCardWithoutInventingAnUpdate() async throws {
+        let (stage, _) = try await stage("card:88")
+        let heard = try await stage.heard()
+        #expect(!heard.contains { $0.label == "Latest update" })
+        let link = try #require(heard.first { $0.role == "AXButton" && $0.label == "Blocked by: #83" })
+        link.press()
+        try await stage.settle()
+        #expect(try await stage.heard().contains { $0.label.contains("#83, original card") })
+    }
+
+    @Test func chatNamesThePageAndTheRepliesIdentifyTheLead() async throws {
         let (stage, _) = try await stage("chat")
         let heard = try await stage.heard()
-        #expect(heard.filter { $0.role == "AXHeading" && $0.label == "lead" }.count == 1)
+        #expect(heard.filter { $0.role == "AXHeading" && $0.label == "Chat" }.count == 1)
         #expect(heard.contains { $0.role == "AXHeading" && $0.label.hasPrefix("lead,") && $0.label.contains(":") })
     }
 
@@ -87,7 +99,7 @@ import Testing
         #expect(heard.contains { $0.label.contains("You can now refund single things") })
         let number = try #require(heard.first { $0.role == "AXButton" && $0.label == "Open card #80" })
         #expect(heard.contains { $0.label == "What was tried" })
-        #expect(heard.contains { $0.label == "What was asked" })
+        #expect(heard.contains { $0.label == "Details" })
         #expect(!heard.contains { $0.label == "Stop" })
         number.press()
         try await stage.settle()

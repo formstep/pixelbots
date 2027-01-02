@@ -8,10 +8,6 @@ struct PhoneWorkHead: View {
     var result: ResultInfo?
     var original = false
 
-    private var standing: Standing? {
-        PhoneProjectWork.standing(detail.card)
-    }
-
     var body: some View {
         let title = flowing(result?.words ?? detail.card.title)
         let number = detail.card.number
@@ -21,26 +17,49 @@ struct PhoneWorkHead: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityLabel(Text(verbatim: "\(title) #\(number), original card"), isEnabled: original)
                 .opensInlineCard()
-            Flowing {
-                if let project = detail.card.project {
-                    field("Project", inALine(project), opens: .project(project))
-                }
-                if let result {
-                    botField("Completed by", result.bot)
+            WorkMetadata(detail: detail, seen: seen, result: result, original: original)
+        }
+    }
+}
+
+/// Card facts and their destinations are shared by the phone and Mac.
+struct WorkMetadata: View {
+    let detail: CardDetail
+    let seen: Seen
+    var result: ResultInfo?
+    var original = false
+    @Environment(\.isDesk) private var isDesk
+
+    private var standing: Standing? {
+        PhoneProjectWork.standing(detail.card)
+    }
+
+    var body: some View {
+        Flowing {
+            if let project = detail.card.project {
+                let known = seen.store.projects.value?.contains { $0.name == project } == true
+                field("Project", inALine(project), opens: !isDesk || known ? .project(project) : nil)
+            }
+            if let result {
+                botField("Completed by", result.bot)
+            } else {
+                status
+                if case .bot(let bot) = detail.card.assignee {
+                    botField("Assigned to", bot)
                 } else {
-                    status
-                    if case .bot(let bot) = detail.card.assignee {
-                        botField("Assigned to", bot)
-                    } else {
-                        field("Assigned to", seen.assignee(detail.card.assignee))
-                    }
+                    field("Assigned to", seen.assignee(detail.card.assignee))
                 }
-                if original {
-                    let name = inALine(detail.card.shownIn.name)
-                    if let state = standing, state.word.lowercased() != name.lowercased() {
-                        field("Column", name)
-                    }
-                    field("Priority", inALine(detail.card.priority.text))
+            }
+            if original {
+                let name = inALine(detail.card.shownIn.name)
+                if let state = standing, state.word.lowercased() != name.lowercased() {
+                    field("Column", name)
+                }
+                field("Priority", inALine(detail.card.priority.text))
+            }
+            if result == nil {
+                ForEach(detail.card.waitsFor ?? [], id: \.self) { number in
+                    field("Blocked by", "#\(number)", opens: .originalCard(number))
                 }
             }
         }
@@ -53,8 +72,9 @@ struct PhoneWorkHead: View {
     }
 
     private func botField(_ name: String, _ bot: String) -> some View {
-        chip(name, inALine(bot), opens: .bot(bot)) {
-            PhoneBotName(bot: bot, looks: seen.looks, linked: true)
+        let linked = !isDesk || seen.store.team.contains { $0.id == bot }
+        return chip(name, inALine(bot), opens: linked ? .bot(bot) : nil) {
+            PhoneBotName(bot: bot, looks: seen.looks, linked: linked)
         }
     }
 

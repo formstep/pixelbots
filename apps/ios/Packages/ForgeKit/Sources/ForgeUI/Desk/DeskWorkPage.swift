@@ -7,11 +7,10 @@ import SwiftUI
 /// The finished result or, while work is under way, what was asked and the
 /// last thing a bot said. No duplicate facts, execution steps or card chat.
 struct DeskWorkPage: View {
-    let session: Session
+    let seen: Seen
     let store: FactoryStore
     let detail: CardDetail
 
-    @State private var problem: String?
     @Environment(\.measures) private var measures
 
     private var card: CardInfo { detail.card }
@@ -23,7 +22,8 @@ struct DeskWorkPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             DeskPageHead(title: result?.words ?? card.title, card: card.number) {
-                DeskWorkMetadata(session: session, store: store, card: card, result: result)
+                WorkMetadata(detail: detail, seen: seen, result: result)
+                    .padding(.top, Space.xs)
             }
             if let result {
                 if result.has(.after) {
@@ -46,13 +46,13 @@ struct DeskWorkPage: View {
                     }
                 }
                 if detail.request(showingResult: true) != nil {
-                    DeskWorkLabel(name: "What was asked")
+                    DeskWorkLabel(name: "Details", isFirst: !result.has(.after) && result.tried.isEmpty)
                     asked
                 }
             } else {
-                if !card.isDone || !store.chat(.card(card.number)).messages.isEmpty { now }
+                WorkNow(store: store, card: card, seen: seen)
                 if detail.request(showingResult: false) != nil {
-                    DeskWorkLabel(name: "What was asked")
+                    DeskWorkLabel(name: "Details", isFirst: true)
                     asked
                 }
             }
@@ -62,44 +62,13 @@ struct DeskWorkPage: View {
 
     @ContentBuilder private var asked: some View {
         if let text = detail.request(showingResult: result != nil) {
-            WrittenBy(written: detail.written, looks: store.looks)
+            WrittenBy(written: detail.written, looks: seen.looks, placement: .introduction)
             MarkdownView(text: text, cards: store.linkedCards(in: .card(card.number)), style: .asked(by: detail.written.by, naming: Set(store.team.map(\.id))))
                 .equatable()
                 .modifier(OpensCards())
                 .textSelection(.enabled)
+            WrittenBy(written: detail.written, looks: seen.looks, placement: .footer)
         }
     }
-
-    @ContentBuilder private var now: some View {
-        let chat = store.chat(.card(card.number))
-        let last = chat.messages.last { $0.authorKind == .known(.bot) }
-        let live = chat.replies.last
-        let bot = live?.bot ?? last?.author
-        let words = live?.text ?? last?.text
-        let active = store.runs(in: .card(card.number)).filter(\.isActive)
-        DeskWorkLabel(name: !active.isEmpty || card.waitsForYou ? "Now" : "Latest update", isFirst: true)
-        if let words, !words.isEmpty {
-            HStack(alignment: .top, spacing: Space.m) {
-                FaceView(look: bot.flatMap { store.looks[$0] }, pixel: Pixel.row, works: !active.isEmpty)
-                MarkdownView(text: words, cards: store.linkedCards(in: .card(card.number)), style: .desk)
-                    .equatable()
-                    .modifier(OpensCards())
-                    .textSelection(.enabled)
-            }
-        } else {
-            let state = DeskWorkWords(card: card)
-            HStack(spacing: Space.m) {
-                FaceView(look: state.bot.flatMap { store.looks[$0] }, pixel: Pixel.row)
-                Text(verbatim: state.under).type(.body).foregroundStyle(Paint.muted)
-            }
-        }
-        if let problem { FailureLine(words: flowing(problem)) }
-        if !active.isEmpty {
-            DeskStopWork(store: store, card: card) { problem = $0 }
-            .padding(.top, Space.m)
-            .padding(.leading, Space.lead + Space.m)
-        }
-    }
-
 }
 #endif

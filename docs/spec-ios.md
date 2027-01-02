@@ -90,10 +90,10 @@ With the Mac away Stop is off. Every page has a prompt that says what the page s
 The source stack is retained. A bot link opens the same timeline with that bot selected, within the
 current tab; it never opens a second kind of bot page. The bot strip has 48-point faces and 68 by 92 choices; other names and marks don't dim.
 
-Chat now has the one-line, 52-point prompt with the microphone and Send beside its words.
+Chat has a 52-point prompt at rest. The microphone and Send move below the draft while writing.
 Its hint is “Message lead · @ a bot”, using the actual lead's name. It grows to six lines,
 keeps the draft and recipient preview, and hides the tabs while writing. Empty or oversized
-words still cannot be sent. The Mac's prompt is unchanged.
+words still cannot be sent. The Mac uses the same layout and keeps Return to send.
 
 Done now reads #329's authorized results, shows up to three accepted results of that project
 sideways with whole pictures, and opens the work from the whole tile. All N uses the
@@ -520,15 +520,14 @@ posted and when the run ends: that's when the fold can have changed. A phone isn
 ### 5.4 The message field
 
 Chat alone has the prompt, as described in §2 and drawn in
-[iphone-chat.png](design/simple/iphone-chat.png). The microphone and Send stand beside its
-words. The resting prompt is 52 points high and grows to six lines; then its words scroll.
+[iphone-chat.png](design/simple/iphone-chat.png). The microphone and Send sit at the trailing edge and move below the words when focused. The resting prompt is 52 points high and grows to six lines; then its words scroll.
 Its hint is “Message lead · @ a bot”, with the actual lead's name. The question tray takes
 its place, restoring the exact draft on Later. Sending pictures is not built.
 
 | Part | What it does |
 |---|---|
 | `+`, from milestone I5 on | Apple's menu: **Photo Library** (`PhotosPicker`, which needs no permission) and **Take Photo** (the camera) |
-| The microphone, at the leading edge until the `+` comes | Hold to talk, below |
+| The microphone | Hold to talk, below |
 | The text | Grows to six lines, then scrolls. The placeholder says who gets it: "Write to lead · @ another bot" in the factory's chat, "Write to shop · @ a bot" in a project, "Write to developer" on a card. The keyboard's dictation works here |
 | The pictures you added, above the text, each with `×` | At most four (R§8.3). A fifth isn't taken, and a line says "A message carries up to 4 pictures." |
 | The send button | On when there's text or a picture |

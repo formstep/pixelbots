@@ -28,6 +28,13 @@ private func written(_ hex: UInt32, _ cover: Double) -> String {
     return "\(name) at \(Int((cover * 100).rounded()))%"
 }
 
+@Test func darkComposerStandsApartFromTheCanvas() {
+    let surface = Paint.panel.values.dark
+    #expect(contrast(surface, Paint.canvas.values.dark) > 1.25)
+    #expect(contrast(Paint.edge.values.dark, surface) >= 3)
+    #expect(contrast(Paint.muted.values.dark, surface) >= 4.5)
+}
+
 @Test func theColorsAreDesignMds() throws {
     var seen: [String] = []
     for row in try rows(after: "## Color", until: "**What a color means") {

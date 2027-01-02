@@ -25,8 +25,8 @@ import Testing
             } else if number == 88 {
                 #expect(heard.contains { $0.label == "Status: waits for cards" })
                 #expect(heard.contains { $0.label == "Column: Ready" })
-                #expect(heard.contains { $0.label == "Waits for" })
-                let first = try #require(heard.first { $0.role == "AXButton" && $0.label == "Open card #83" })
+                let first = try #require(heard.first { $0.role == "AXButton" && $0.label == "Blocked by: #83" })
+                #expect(first.frame.height >= Space.tap)
                 first.press()
                 #expect(at.open[.projects]?.last == .originalCard(83))
             }

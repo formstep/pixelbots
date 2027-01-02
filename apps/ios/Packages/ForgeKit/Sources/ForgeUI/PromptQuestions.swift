@@ -13,7 +13,6 @@ struct PromptQuestions<Prompt: View>: View {
     @State private var wordsAreEmpty = true
     @State private var workNoticeHeight: CGFloat = 0
     @Environment(Whereabouts.self) private var whereabouts
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.measures) private var measures
     @Environment(\.isDesk) private var isDesk
     @Environment(\.factoryWorkSession) private var workSession
@@ -47,18 +46,19 @@ struct PromptQuestions<Prompt: View>: View {
                     Button { queue.open() } label: {
                         HStack(spacing: Space.s) {
                             Symbol.waits.drawn(marking: .subheadline, measures)
-                                .foregroundStyle(Paint.attention.color(scheme == .dark ? .light : .dark))
+                                .foregroundStyle(Paint.attention)
                                 .accessibilityHidden(true)
                             Text(verbatim: "\(items.count) \(items.count == 1 ? "question waits" : "questions wait")")
                                 .type(.subheadlineSemibold)
                         }
-                        .foregroundStyle(Paint.onAccent)
+                        .foregroundStyle(Paint.text)
                         .padding(.horizontal, Space.l)
                         .frame(minHeight: Space.tap)
-                        .background(Paint.accentFill, in: .capsule)
+                        .modifier(ControlGlass(shape: Capsule()))
+                        .contentShape(.capsule)
                     }
                     .buttonStyle(.plain)
-                    .lighterWhenOver(.onAccent)
+                    .lighterWhenOver(.text)
                 }
                 prompt
             }

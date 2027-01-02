@@ -12,22 +12,13 @@ struct PhoneStopWork: View {
     @State private var stopping = false
     @State private var problem: String?
     @State private var stopped = 0
-    @Environment(\.measures) private var measures
 
     var body: some View {
         VStack(alignment: section == nil ? .leading : .trailing, spacing: Space.xs) {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                 if let section { PhoneSection(name: section) }
                 Button { asks = true } label: {
-                    HStack(spacing: Space.s) {
-                        Symbol.stopped.drawn(beside: .subheadline, measures).foregroundStyle(Paint.bad)
-                        Text("Stop").type(.subheadlineSemibold).foregroundStyle(Paint.bad)
-                    }
-                    .padding(.horizontal, Space.m)
-                    .padding(.vertical, Space.s)
-                    .background(Paint.bad.opacity(Fixed.failedChipTint), in: .capsule)
-                    .frame(minWidth: Space.tap, minHeight: Space.tap)
-                    .contentShape(.rect)
+                    WorkStopLabel()
                 }
                 .buttonStyle(.plain)
                 .disabled(!store.isConnected || stopping)
@@ -55,5 +46,21 @@ struct PhoneStopWork: View {
             stopping = false
             if problem == nil, store.isConnected { stopped += 1 }
         }
+    }
+}
+
+struct WorkStopLabel: View {
+    @Environment(\.measures) private var measures
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            Symbol.stopped.drawn(beside: .subheadline, measures).foregroundStyle(Paint.bad)
+            Text("Stop").type(.subheadlineSemibold).foregroundStyle(Paint.bad)
+        }
+        .padding(.horizontal, Space.m)
+        .padding(.vertical, Space.s)
+        .background(Paint.bad.opacity(Fixed.failedChipTint), in: .capsule)
+        .frame(minWidth: Space.tap, minHeight: Space.tap)
+        .contentShape(.rect)
     }
 }

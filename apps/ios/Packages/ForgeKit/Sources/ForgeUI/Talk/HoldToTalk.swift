@@ -10,12 +10,13 @@ struct HoldToTalk: View {
     /// It ends too when the system takes the touch away.
     @GestureState private var isHeld = false
     @Environment(\.scenePhase) private var phase
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Symbol.talk.drawn(Fixed.discSymbol)
             .foregroundStyle(talk.isOn ? Paint.onAccent : .text)
             .frame(width: Fixed.disc, height: Fixed.disc)
-            .background(talk.isOn ? Paint.accentFill : .raised, in: .circle)
+            .background(talk.isOn ? Paint.accentFill.color(scheme) : Color.clear, in: .circle)
             .lighterWhenOver(talk.isOn ? .onAccent : .text)
             .frame(width: Space.tap, height: Space.tap)
             .contentShape(.circle)

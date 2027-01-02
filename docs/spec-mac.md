@@ -96,9 +96,10 @@ precedence over earlier screen descriptions. The iPhone changes are separate fro
 - **One piece of work** is the same page from Chat, Projects, Bots or a link. The number after its title opens the
   original card. The metadata links to the project and bot. The sidebar marks the project. Back names the origin (including the lead's
   present name), and Back, ⌘[ or Escape returns to the same position and draft. Unfinished work shows its status and title,
-  then Now or Latest update with the bot's last words, followed by What was asked.
+  then Now or Latest update with the bot's name, time and last words, followed by Details.
+  The same labeled chips as on iPhone include one Blocked by link per prerequisite. The description precedes its credit.
   Active work includes Stop. Stop first confirms the named work and lists every active run on that card by its bot, not merely the bot whose last words are shown. “Keep working” is the default and Escape's safe choice. If those runs change while the confirmation is open, replace it with the new list before Stop is available again; an old callback cannot confirm the new scope. “Bots they asked for help stop too.” stands after the list: this sentence represents the question-started helpers that `run.cancel` also ends, whose identities the current app contract does not expose. It does not narrow or redefine backend cancellation, and Stop remains available without a new protocol. Finished, its result sentence is the title,
-  followed by pictures, What was tried and What was asked. The unfinished layout is `iphone-work.png` in
+  followed by pictures, What was tried and Details. The unfinished layout is `iphone-work.png` in
   the column of `mac-work-finished.png` (operator, #327). The card chat, inspector and facts are gone.
 - **Settings** keeps the existing controls and groups Knowledge, services and keys, phones and other Macs,
   what bots may do (including instructions, skills and model), memory, routines and usage. These no longer

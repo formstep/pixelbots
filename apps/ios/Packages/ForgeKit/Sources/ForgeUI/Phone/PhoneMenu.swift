@@ -40,7 +40,9 @@ struct PhoneMenu: View {
             }
         } label: {
             Image(systemName: "ellipsis")
-                .frame(minWidth: Space.tap, minHeight: Space.tap)
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(Paint.text)
+                .frame(minHeight: Space.tap)
         }
         .accessibilityLabel("More")
     }

@@ -60,8 +60,7 @@ struct WorkPauseLine: View {
                 .type(.footnote)
                 .foregroundStyle(Paint.muted)
                 // The prompt's text, not its outer glass or microphone.
-                .padding(.leading, isDesk ? (Fixed.prompt - Space.tap) / 2 + Space.s + Space.tap
-                    : (Phone.promptHeight - Space.tap) / 2 + Space.s)
+                .padding(.leading, ((isDesk ? Fixed.prompt : Phone.promptHeight) - Space.tap) / 2 + Space.s)
                 .accessibilityElement(children: .contain)
             }
             .transaction { $0.animation = nil }

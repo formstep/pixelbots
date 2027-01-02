@@ -30,12 +30,7 @@ struct PhoneProjectDone: View {
                                 }
                                 InlineCardTitle(title: flowing(result.words), number: result.card)
                                     .type(.subheadlineSemibold).foregroundStyle(Paint.text)
-                                Flowing {
-                                    PhoneBotName(bot: result.bot, looks: seen.looks).foregroundStyle(Paint.muted)
-                                        .metadataChip(onPanel: true)
-                                    ResultCaption(result: result, moment: seen.moment).type(.subheadline)
-                                        .metadataChip(onPanel: true)
-                                }
+                                ResultCaption(result: result, moment: seen.moment, looks: seen.looks, onPanel: true)
                             }
                             .padding(Space.m)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -470,7 +470,7 @@ A bot's face looks left and right while the bot works or while that one bot's ow
 |---|---|---|
 | `pageInset` | 24 | Projects, Bots, a project, a piece of work and its results |
 | `chatInset` | 16 | Outside edge of a message |
-| `dockInset` | 12 | Outside edge of the prompt, question panel and Talk |
+| `dockInset` | 16 | Outside edge of the prompt, question panel and Talk |
 | `headFace` | 48 | Lead over Chat; a face in the Bots strip |
 | `projectFace` | 32 | A bot beside a project's name |
 | `botChoice` | 68 | Width of one choice in Bots |
@@ -483,7 +483,7 @@ A bot's face looks left and right while the bot works or while that one bot's ow
 | `promptHeight` | 52 | The prompt with one line |
 | `bubbleShare` | 0.86 | The widest ordinary reply |
 | `bubbleGap` | 3 | Between bubbles of one message |
-| `pinnedTint`, `promptTint` | 0.6, 0.45 | Canvas in the glass |
+| `pinnedTint`, `promptTint` | 0.6, 0.7 | Tint in the glass |
 
 ### Work
 
@@ -811,15 +811,16 @@ The preview's height is a maximum, not a reserved letterbox: its visible bottom 
 
 Existing project, work, file and @bot names in messages are semibold and underlined, including your own. Keep a card’s number and full title. Use `Title #83` and `@bot` as text links. Keep faces outside bubbles. Link only destinations this app can open. Push in the current stack; Back restores position, focus and draft. On Mac mark the work’s project in the sidebar.
 
-The prompt is a vertical TextField on the system's glass with a `hair` edge in
-`field-edge`. At rest one line is `promptHeight` high. “Message lead · @ a bot” is Body
-`muted`. The microphone and Send are at its trailing end, 36-point discs in `tap` squares.
-Send is `muted` on `raised` until there's something to send, then `on-accent` on
-`accent-fill`. No attachment button until attaching works.
+The prompt is a vertical TextField. It uses Liquid Glass with a `panel` tint and `hair` outline in `edge`
+over black. Light mode uses a `field` tint and `field-edge` outline. Reduce Transparency
+keeps the same outline around a solid fill. At rest one line is `promptHeight` high. “Message lead · @ a bot” is Body
+`muted`. The microphone and Send sit at the trailing end and move below the draft while writing. Both have `tap` squares.
+Send is `muted` on `raised` until there's something to send, then `canvas` on
+`attention`. No attachment button until attaching works.
 
 Recipient previews and errors keep their own readable ground above the prompt. They are not sent receipts and stay in Chat.
 
-The tab stands 32 points high, flush with the prompt. Continue the prompt’s `hair` outline in `field-edge` around the tab’s top and sides, with no line across their join. On iPhone, reserve `space-m` of transparent tappable room above the tab, making its Button at least `tap` (44) each way. The prompt keeps its whole hit area.
+The tab stands 32 points high, flush with the prompt. Continue the prompt’s `hair` outline in the same color around the tab’s top and sides, with no line across their join. On iPhone, reserve `space-m` of transparent tappable room above the tab, making its Button at least `tap` (44) each way. The prompt keeps its whole hit area.
 
 The tab's ground is solid `panel`, inset `r-field` from each side of the prompt.
 Round its top corners with `r-box`; its bottom is square. Use one leading Subheadline
@@ -836,7 +837,7 @@ can be written and is shown as “Not sent yet” until it goes.
 
 One question over the prompt, in place of it. The oldest first, with the position,
 previous and next, and Later. Later restores the prompt and leaves the question-count
-button above it: the blue dot and “1 question waits” in `on-accent` on `accent-fill`.
+button above it with a blue dot and “1 question waits” on the same glass as the prompt.
 Nothing in the prompt is lost. A new question doesn't displace words being written.
 
 The question's head reserves its right edge for Later; its words end before the controls.
@@ -1028,8 +1029,9 @@ Put the file's source number just after its name, sharing one hover and selectio
 Offer each version's source card beside its version choice.
 
 **Work and pictures.** A work page links its title’s suffix to the original card and lists its project and bot underneath, with that project's sidebar row
-marked. Show Now with the bot's last words and Stop before the original request. Finished: result sentence,
-pictures, What was tried, What was asked. A comparison picture opens the shared large viewer, Before or After
+marked. Both apps use labeled chips, including a separate Blocked by link for each prerequisite.
+Show the pixelbot and timestamp above each update, Stop beside Now and the author below the request. Finished: result sentence,
+pictures, What was tried, Details. A comparison picture opens the shared large viewer, Before or After
 above it; arrows change it, Escape or a click beside it closes it without leaving the page or question.
 A click on a project's Done thumbnail opens the work instead.
 

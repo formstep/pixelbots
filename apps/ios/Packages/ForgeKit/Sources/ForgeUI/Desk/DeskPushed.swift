@@ -30,8 +30,7 @@ struct DeskPushed: View {
         case .conversation(let talk):
             ChatScreen(session: session, store: store, talk: talk).onDesk("Chat")
         case .factorysChat:
-            ChatScreen(session: session, store: store, talk: .lead).onDesk(store.lead?.id ?? "Chat")
-                .environment(\.deskHeadFace, store.lead.flatMap { store.looks[$0.id] })
+            ChatScreen(session: session, store: store, talk: .lead).onDesk("Chat")
         case .activity, .runs:
             DeskBot(session: session, store: store)
         case .run(let number):

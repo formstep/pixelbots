@@ -377,8 +377,7 @@ private struct DeskRoot: View {
     var body: some View {
         switch place {
         case .chat:
-            ChatScreen(session: session, store: store, talk: .lead).onDesk(store.lead?.id ?? "Chat")
-                .environment(\.deskHeadFace, store.lead.flatMap { store.looks[$0.id] })
+            ChatScreen(session: session, store: store, talk: .lead).onDesk("Chat")
         case .activity:
             DeskBot(session: session, store: store)
         case .bots:
@@ -513,7 +512,6 @@ private struct DeskHead<Beside: View>: View {
     @Environment(\.accessibilityReduceMotion) private var isStill
     @Environment(\.deskParentBot) private var parentBot
     @Environment(\.deskDestination) private var destination
-    @Environment(\.deskHeadFace) private var face
     @Environment(\.deskBackName) private var backName
 
     var body: some View {
@@ -544,7 +542,6 @@ private struct DeskHead<Beside: View>: View {
             } else if let parentBot {
                 DeskBackButton(name: inALine(parentBot)) { destination.does(.bot(parentBot)) }
             }
-            if let face { FaceView(look: face, pixel: Pixel.name) }
             if !title.isEmpty {
                 Text(verbatim: title)
                     .type(.headline)
@@ -576,8 +573,7 @@ struct DeskBackButton: View {
                 .font(.headline.weight(.semibold))
                 .foregroundStyle(Paint.text)
                 .frame(width: Desk.answer, height: Desk.answer)
-                .background(Paint.raised, in: .circle)
-                .glassEffect(.regular.interactive(), in: .circle)
+                .modifier(ControlGlass(shape: Circle()))
                 .lighterWhenOver(in: Circle())
                 .clickable(in: Circle())
         }

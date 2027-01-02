@@ -26,9 +26,9 @@ struct DeskCardPage: View {
             writer: Writer(store, .about(.card(number))),
             problems: [read.problem], isRead: read.value != nil, hasPrompt: read.value != nil
         ) { _ in
-        } content: { _ in
+        } content: { seen in
             if let detail = read.value {
-                DeskWorkPage(session: session, store: store, detail: detail)
+                DeskWorkPage(seen: seen, store: store, detail: detail)
             }
         }
         .onDesk("", wide: Desk.workPage, saysName: false)

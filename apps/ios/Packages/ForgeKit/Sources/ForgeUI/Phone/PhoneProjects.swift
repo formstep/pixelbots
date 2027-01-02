@@ -40,8 +40,11 @@ struct PhoneProjects: View {
             }
             let count = store.quietProjects.count { !order.isPinned($0.name, in: store.id) }
             if count > 0 {
-                Opening(place: .quiet, spoken: "\(count) quiet projects") {
-                    PhoneProjectLine(symbol: .folder, paint: .muted, name: "\(count) quiet", isQuiet: true) { EmptyView() }
+                let name = count == 1 ? "1 quiet project" : "\(count) quiet projects"
+                Opening(place: .quiet, spoken: name) {
+                    PhoneProjectLine(symbol: .folder, paint: .muted, name: name, isQuiet: true) {
+                        Symbol.opens.drawn(Space.m).foregroundStyle(Paint.muted)
+                    }
                 }
             }
             if store.projects.value != nil {

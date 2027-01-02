@@ -15,7 +15,6 @@ struct DeskStopWork: View {
     @State private var shows = false
     @State private var revision = 0
     @State private var stopping = false
-    @Environment(\.measures) private var measures
 
     private var scope: WorkStopScope {
         WorkStopScope(card: card.number, title: card.title, runs: store.runs(in: .card(card.number)))
@@ -23,12 +22,9 @@ struct DeskStopWork: View {
 
     var body: some View {
         Button { ask() } label: {
-            HStack(spacing: Space.s) {
-                Symbol.stopped.drawn(beside: .body, measures).foregroundStyle(Paint.bad)
-                Text("Stop").type(.body).foregroundStyle(Paint.text)
-            }
+            WorkStopLabel()
         }
-        .buttonStyle(AnswerStyle(isQuiet: true))
+        .buttonStyle(.plain)
         .disabled(stopping || !store.isConnected || scope.runs.isEmpty)
         .background {
             KeyListener { event, window in

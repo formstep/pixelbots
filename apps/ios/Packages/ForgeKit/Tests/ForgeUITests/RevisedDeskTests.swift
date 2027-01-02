@@ -78,7 +78,7 @@ import Testing
     }
 
     @Test func theHeaderClearsTheWindowEdgeAndLinesUpWithTheSidebar() async throws {
-        for (place, title) in [("chat", "lead"), ("settings", "Settings"), ("knowledge", "Knowledge")] {
+        for (place, title) in [("chat", "Chat"), ("settings", "Settings"), ("knowledge", "Knowledge")] {
             let (stage, _) = try await stage(place)
             let heard = try await stage.heard()
             let heading = try #require(heard.first { $0.role == "AXHeading" && $0.label == title })
@@ -159,9 +159,9 @@ import Testing
         let (stage, _) = try await stage("project:shop")
         try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label.hasPrefix("Semicolons, not commas") }).press()
         var heard = try await stage.heard()
-        #expect(heard.contains { $0.role == "AXButton" && $0.label == "shop" && $0.frame.minX >= Desk.sidebar.ideal })
+        #expect(heard.contains { $0.role == "AXButton" && $0.label == "Project: shop" && $0.frame.minX >= Desk.sidebar.ideal })
         let bot = try #require(heard.first {
-            $0.role == "AXButton" && $0.label == "backend-developer" && $0.frame.minX >= Desk.sidebar.ideal
+            $0.role == "AXButton" && $0.label == "Assigned to: backend-developer" && $0.frame.minX >= Desk.sidebar.ideal
         })
         bot.press()
         heard = try await stage.heard()

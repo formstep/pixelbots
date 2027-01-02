@@ -119,7 +119,7 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
     /// from side to side, with its ground inside them. Its fill is nearly the
     /// canvas, which says nothing, and what scrolls passes outside them.
     func promptRows(_ scheme: ColorScheme) -> ClosedRange<Int>? {
-        let grounds = [Paint.canvas, .field].map { hex(of: $0, scheme) }
+        let grounds = [Paint.canvas, .field, .panel].map { hex(of: $0, scheme) }
         let side = 68 * Self.scale
         let across = { (row: Int) in
             pixels[row * image.width + side..<(row + 1) * image.width - side]

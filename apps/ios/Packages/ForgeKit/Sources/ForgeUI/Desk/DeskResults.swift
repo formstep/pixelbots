@@ -65,10 +65,10 @@ private struct ResultView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
             Button { whereabouts.push(.card(result.card)) } label: {
-                VStack(alignment: .leading, spacing: Space.xs) {
+                VStack(alignment: .leading, spacing: Space.s) {
                     InlineCardTitle(title: inALine(result.words), number: result.card)
                         .type(.title2).foregroundStyle(Paint.text)
-                    ResultCaption(result: result, moment: moment).type(.footnote)
+                    ResultCaption(result: result, moment: moment, looks: store.looks)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(.rect)

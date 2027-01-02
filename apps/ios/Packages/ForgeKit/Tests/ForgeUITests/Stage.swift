@@ -66,7 +66,7 @@ private struct Phone<Screen: View>: View {
     var body: some View {
         screen
             .safeAreaPadding(.bottom, setting.foot)
-            .safeAreaPadding(.top, setting.head + Stage.bar - Stage.statusBar)
+            .safeAreaPadding(.top, setting.head > 0 ? setting.head + Stage.bar - Stage.statusBar : 0)
             .overlay(alignment: .top) {
                 HStack {
                     if place != nil {

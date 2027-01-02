@@ -46,7 +46,7 @@ struct PhoneWork: View {
                     if let result {
                         PhoneFinishedWork(store: store, result: result)
                     } else {
-                        PhoneWorkNow(store: store, card: detail.card, seen: seen)
+                        WorkNow(store: store, card: detail.card, seen: seen)
                     }
                     if let words = detail.request(showingResult: result != nil) {
                         PhoneSection(name: "Details")

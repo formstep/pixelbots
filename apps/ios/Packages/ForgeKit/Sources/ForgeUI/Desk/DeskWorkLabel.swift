@@ -8,7 +8,7 @@ struct DeskWorkLabel: View {
 
     var body: some View {
         Text(verbatim: name)
-            .type(.footnote)
+            .type(.subheadlineSemibold)
             .foregroundStyle(Paint.muted)
             .padding(.top, isFirst ? 0 : Space.xxl)
             .padding(.bottom, Space.s)

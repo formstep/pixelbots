@@ -25,8 +25,8 @@ struct DeskBotMenu: View {
             Image(systemName: "ellipsis")
                 .font(.headline)
                 .foregroundStyle(Paint.text)
-                .frame(width: Desk.button, height: Desk.button)
-                .background(Paint.panel, in: .circle)
+                .frame(width: Desk.answer, height: Desk.answer)
+                .modifier(ControlGlass(shape: Circle()))
                 .lighterWhenOver(in: Circle())
         }
         .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain)

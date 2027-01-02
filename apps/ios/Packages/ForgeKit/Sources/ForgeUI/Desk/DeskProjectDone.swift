@@ -17,11 +17,11 @@ struct DeskProjectDone: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.xl, alignment: .top), count: Desk.few), spacing: Space.xl) {
             ForEach(results.prefix(Desk.few), id: \.card) { result in
                 Button { whereabouts.push(.card(result.card)) } label: {
-                    VStack(alignment: .leading, spacing: Space.xs) {
+                    VStack(alignment: .leading, spacing: Space.s) {
                         if result.has(.after) { DeskResultThumbnail(store: store, result: result) }
                         InlineCardTitle(title: flowing(result.words), number: result.card)
                             .type(.body).foregroundStyle(Paint.text)
-                        ResultCaption(result: result, moment: moment).type(.footnote)
+                        ResultCaption(result: result, moment: moment, looks: store.looks)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .contentShape(.rect)
