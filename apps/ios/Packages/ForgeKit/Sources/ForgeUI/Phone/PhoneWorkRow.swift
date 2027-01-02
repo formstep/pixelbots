@@ -8,20 +8,29 @@ struct PhoneWorkRow: View {
     let card: CardInfo
     let seen: Seen
 
-    private var place: Place {
-        // The current ask pages stay intact until #328 supplies the shared tray.
-        if let ask = seen.store.waitingAsks.first(where: { seen.store.place(of: $0).card == card.number }) {
-            return .ask(ask.id)
-        }
-        return .card(card.number)
-    }
-
     var body: some View {
         let second = PhoneProjectWork.second(card)
-        Opening(place: place, spoken: [PhoneProjectWork.bot(card), inALine(card.title), second.spoken].compactMap(\.self).joined(separator: ", ")) {
-            PhoneWorkLine(
-                title: inALine(card.title), second: second,
-                look: PhoneProjectWork.bot(card).flatMap { seen.looks[$0] })
+        if let ask = seen.store.waitingAsks.first(where: { seen.store.place(of: $0).card == card.number }) {
+            HStack(spacing: Space.s) {
+                row(.ask(ask.id), second)
+                CardNumberLink(number: card.number).type(.subheadline)
+            }
+        } else {
+            row(.card(card.number), numbered(second))
+        }
+    }
+
+    private func numbered(_ status: SecondLine) -> SecondLine {
+        var line = status
+        line.parts.append(.words("#\(card.number)"))
+        return line
+    }
+
+    private func row(_ place: Place, _ second: SecondLine) -> some View {
+        let bot = PhoneProjectWork.bot(card)
+        let spoken = [bot, inALine(card.title), second.spoken].compactMap(\.self).joined(separator: ", ")
+        return Opening(place: place, spoken: spoken) {
+            PhoneWorkLine(title: inALine(card.title), second: second, look: bot.flatMap { seen.looks[$0] })
         }
     }
 }

@@ -45,11 +45,16 @@ struct DeskFiles: View {
                 }
                 let by = entry.by.map(inALine) ?? (entry.isKept ? "you" : nil)
                 let under = [by, entry.atMs.map(session.moment.when)].compactMap(\.self).joined(separator: " · ")
-                DeskReadingRow(
-                    title: title, under: under.isEmpty ? nil : under,
-                    by: entry.by.flatMap { store.looks[$0] }, isChosen: entry.id == selected?.id
-                ) {
-                    (chosen, version) = (entry.id, nil)
+                HStack(spacing: Desk.halo + Space.xs) {
+                    DeskReadingRow(
+                        title: title, under: under.isEmpty ? nil : under,
+                        by: entry.by.flatMap { store.looks[$0] }, isChosen: entry.id == selected?.id
+                    ) {
+                        (chosen, version) = (entry.id, nil)
+                    }
+                    if case .file(let file) = entry, let card = file.newest.card {
+                        CardNumberLink(number: card).type(.footnote)
+                    }
                 }
             }
         } shown: {
@@ -119,7 +124,9 @@ struct DeskFiles: View {
             HStack(spacing: Space.xl) {
                 if let card = file.shown.card {
                     Opening(place: .card(card), spoken: "Card \(card)", taller: Space.xs) {
-                        Text(verbatim: "From \(store.title(ofCard: card).map(inALine) ?? "#\(card)")")
+                        let source = ["#\(card)", store.title(ofCard: card).map(inALine)]
+                            .compactMap(\.self).joined(separator: " · ")
+                        Text(verbatim: "From \(source)")
                             .lineLimit(1)
                     }
                 }
@@ -133,10 +140,15 @@ struct DeskFiles: View {
     private func versions(_ file: FileDetail) -> some View {
         Menu {
             ForEach(file.versions, id: \.version) { one in
-                Button {
-                    version = one.version == file.versions.first?.version ? nil : one.version
-                } label: {
-                    Text(verbatim: "Version \(one.version), \(session.moment.when(one.atMs))")
+                Section {
+                    Button {
+                        version = one.version == file.versions.first?.version ? nil : one.version
+                    } label: {
+                        Text(verbatim: "Version \(one.version), \(session.moment.when(one.atMs))")
+                    }
+                    if let card = one.card {
+                        Button("Open card #\(card)") { whereabouts.push(.card(card)) }
+                    }
                 }
             }
         } label: {

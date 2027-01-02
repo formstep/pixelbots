@@ -659,13 +659,15 @@ part. A missing standing sentence is omitted, not inferred from instructions.
 `board.show` supplies the work. Now keeps every card needing the person even if its column
 acts as Done or Next, and conservatively keeps unknown columns. Next has the first three
 ready/backlog cards not waiting for the person; **All N** opens the complete existing list.
-The title, bot face and state form one link to the work page. The state uses PixelMark:
+Show the card number in Now and Next, including the full list. A tap on the number always
+opens the card details. Keep the whole row one link to the work unless it opens a question.
+In that case the number is a separate link at the trailing edge. The state uses PixelMark:
 moving tiles, empty field for needs you, broken block for got stuck. Cards cannot be moved here.
 
 Done has up to three accepted results from the project's `result.list` page, newest first.
 The row has 16-point side margins and 12 points between cards. One card fills the row.
 With several, each takes 85% of the available width up to 320 points, leaving the next card in view.
-Keep the whole picture, sentence and day together. Here, in scrolling bot rows and in prompt choices,
+Keep the whole picture, sentence, card number and day together. Here, in scrolling bot rows and in prompt choices,
 fade only the edges with more content beyond them. A tap on the card opens
 the work, not the enlarged picture. **All N** uses the reply's true total (§2), and appears when
 more than three exist. No factory-wide results page exists.
@@ -690,7 +692,7 @@ characters**, opening the whole attributed request in this tab. No card number r
 For a card without a result, show its state and number above the title. Put the latest update
 before the original request and use **Latest update** for finished work. Under way, **Now** has the bot's last words from the existing card history, its failure reason
 when known, and **Stop** after confirmation, disabled while the Mac is away. An accepted result changes the head to its result
-sentence, with project/day/bot, whole Before and After pictures and **What was tried** before
+sentence, with project, card number, day and bot, whole Before and After pictures and **What was tried** before
 the original **What was asked**. A merely finished or unaccepted card never receives this
 accepted presentation. Missing work says “This work isn't here any more.” and cannot write.
 
@@ -703,7 +705,7 @@ other run machinery aren't shown.
 ### 5.9 Results, Activity and Used
 
 Results belong to a project (§5.7). Its list pages `result.list` by that project and cursor,
-newest first, with a date alone under the sentence (“Today” for the same day, a capital for a
+newest first, with the card number and date under the sentence (“Today” for the same day, a capital for a
 standalone date) and whole Before/After pictures from `result.picture`. Show more reads the next
 page without replacing those already read. A tap on a picture enlarges it; the result opens its
 work page. Failed or unavailable reads say so, never “empty”; unaccepted work isn't shown as Done.

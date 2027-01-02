@@ -21,10 +21,34 @@ import Testing
             let heard = try await stage.heard()
             try stage.picture().keep("phone-project-\(setting.name)")
             #expect(heard.contains { $0.label == "Now" })
+            #expect(heard.contains { $0.label.contains("Semicolons, not commas") && $0.label.contains("#83") })
             #expect(!heard.contains { $0.label == "All 1" }, "all of the result is already shown")
             #expect(!heard.contains { $0.label.hasPrefix("In progress ") || $0.label == "About" || $0.label == "Files" })
             #expect(heard.contains { $0.role == "AXTextField" && $0.label == "Write about shop" })
         }
+    }
+
+    @Test func aWaitingNumberOpensTheCardAndTheRowStillOpensItsQuestion() async throws {
+        let demo = try await Demo()
+        let at = Whereabouts()
+        at.tap(.projects)
+        at.push(.project("shop"))
+        let stage = try await Stage(
+            PushedScreen(session: demo.session, place: .project("shop"), tab: .projects),
+            of: demo.session, .dark, at, at: .project("shop"))
+        let heard = try await stage.heard()
+        let row = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("Check the file in Excel") })
+        let number = try #require(heard.first { $0.role == "AXButton" && $0.label == "Open card #85" })
+        #expect(number.frame.width >= Space.tap && number.frame.height >= Space.tap)
+        #expect(!row.frame.intersects(number.frame))
+        number.press()
+        #expect(at.open[.projects] == [.project("shop"), .card(85)])
+        #expect(at.tab == .projects && !at.wantsQuestions)
+        at.open[.projects] = [.project("shop")]
+        row.press()
+        #expect(at.tab == .chats && at.wantsQuestions)
+        let ask = try #require(demo.store.waitingAsks.first { demo.store.place(of: $0).card == 85 })
+        #expect(at.ask == ask.id)
     }
 
     @Test func allNextOpensTheActualCompleteListWithinThisTab() async throws {
@@ -43,7 +67,10 @@ import Testing
         let whole = try await Stage(
             PushedScreen(session: demo.session, place: .next("shop"), tab: .projects),
             of: demo.session, .dark, at, at: .next("shop"))
-        #expect(PhoneProjectWork(try #require(demo.store[board: "shop"].value)).next.count == next.count)
+        let work = PhoneProjectWork(try #require(demo.store[board: "shop"].value))
+        #expect(work.next.count == next.count)
+        let first = try #require(work.next.first)
+        #expect(try await whole.heard().contains { $0.label.contains(first.title) && $0.label.contains("#\(first.number)") })
         try await whole.scroll()
         let picture = try whole.picture()
         try picture.keep("phone-next-end-dark")

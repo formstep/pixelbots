@@ -309,3 +309,17 @@ struct Opening<Label: View>: View {
         }
     }
 }
+
+/// A separate link when the rest of the row opens a file or a question.
+struct CardNumberLink: View {
+    let number: Int
+
+    var body: some View {
+        Opening(place: .card(number), spoken: "Open card #\(number)") {
+            Text(verbatim: "#\(number)").underline()
+                .foregroundStyle(Paint.text)
+                .frame(minWidth: Space.tap, minHeight: Space.tap)
+                .contentShape(.rect)
+        }
+    }
+}

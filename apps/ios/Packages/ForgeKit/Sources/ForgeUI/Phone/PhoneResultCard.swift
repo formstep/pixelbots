@@ -13,7 +13,7 @@ struct PhoneResultCard: View {
 
     var body: some View {
         let words = flowing(result.words)
-        let under = [inALine(result.bot), seen.moment.day(result.atMs)].joined(separator: " · ")
+        let under = result.caption(at: seen.moment, showingBot: true)
         VStack(alignment: .leading, spacing: 0) {
             // Before the pictures too: they're what you'd rely on.
             if result.tainted { PhoneResultWarning().padding([.horizontal, .top], Space.l) }

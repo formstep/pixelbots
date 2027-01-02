@@ -14,7 +14,7 @@ The factory runs by itself under its lead. A person comes to talk to the lead, t
 2. **One kind of row for work:** the bot's face, the work's name, and under it how it stands. Where the page is one bot's, no face.
 3. **Each reply identifies its author.** The bot's face, name and muted time stand together, including for
    the lead. Your own time stands below your words.
-4. **Keep a card's number** in Chat and on the iPhone work page. List rows still use the title.
+4. **Keep a card's number** in Chat, on both work pages and in project rows and results. Each number in a project opens the card details.
 5. **The marks are the ones Onur chose** (`PixelMark`, [DESIGN.md](../../../apps/ios/DESIGN.md#marks)): the moving tiles for a bot at work, the blue pixel dot
    for "needs you", the broken block for "got stuck". The same ones under a face, in the sidebar, in a row and in the white button over the prompt.
 
@@ -72,7 +72,7 @@ A project is one page with everything of it, the same on both apps (`mac-project
 
 1. Its name, the faces of its bots (each opens its bot), and one sentence on where it stands.
 2. **Now:** what's going on, what needs you, what got stuck.
-3. **Done:** the three newest results beside each other, each with its picture as it is now, its sentence and the day; one without a picture has the sentence in the picture's place. "All 23" at the end of the
+3. **Done:** the three newest results beside each other, each with its picture as it is now, its sentence, card number and day; one without a picture has the sentence in the picture's place. "All 23" at the end of the
    line opens every result of the project, the newest first, with before and after side by side (332 wide each on the Mac).
 4. **Next:** the first two or three, and "All 14" at the end of the line.
 5. **Files:** one line with "All 6". The project's documents, such as a spec or a design, are among them; what holds for the whole factory, such as the glossary, stays in Knowledge.

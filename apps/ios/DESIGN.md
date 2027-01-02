@@ -512,7 +512,9 @@ sideways. The standing sentence wraps whole. Then Now, Done, Next, omitting empt
 
 **Now** has work in progress, what needs you and what got stuck. **Next** has the first
 three things to come, with All when there's more. A row that needs you opens Chat at that
-question. The others open the work.
+question. The others open the work. Include the number with the status in both lists.
+When the row opens a question, put the underlined number in its own 44-point control at the trailing edge.
+The number always opens the work.
 
 **Done** is a horizontal ScrollView of the three newest accepted results, newest first.
 Use 16 points on each side and 12 between cards. Let the next card show at the edge.
@@ -520,7 +522,7 @@ Done, the scrolling bot rows and the prompt choices fade over the outer 24 point
 where more content lies beyond the screen. A row that fits has no fade.
 Each result is one button. Fit After whole within the card at `previewHeight` with
 `r-box` corners; never fill and cut it. After `space-s` put the result sentence in
-Subheadline `text` and its day in Footnote `muted`. Without a picture put the sentence
+Subheadline `text` and its card number and day in Footnote `muted`. Without a picture put the sentence
 in the picture's place, once. The whole button opens the work, the picture too.
 
 All opens this project's results only, newest first, with Before and After beside each
@@ -549,7 +551,7 @@ that something finished merely because there's no explanation of its failure.
 ### A piece of work
 
 The same page from every place. A Title 2 name and a Subheadline line with the project
-and bot as underlined links, the small face beside the bot. A day is `muted`.
+and bot as underlined links, the small face beside the bot. The card number and day are `muted`.
 
 Under way: what was asked, then Now with the bot's face and last words. Stop is a text
 button with the square in `bad`, only while there's work to stop. It asks first in
@@ -600,7 +602,7 @@ which begins a message to the lead, end the list in `muted`.
 ### A result, on iPhone
 
 A card: `panel`, `r-field`, a `hair` in `field-edge`, `space-l` to the next. Its pictures stand on `raised` with
-`r-bubble`, and open large. Under them what was done in Headline, and the bot and the day in Subheadline
+`r-bubble`, and open large. Under them what was done in Headline, with card number, bot and day in Subheadline
 `muted`; they open the work. A warning about something from outside comes first, over the pictures too. A
 project's Done tiles have the same ground.
 
@@ -802,7 +804,7 @@ setting above the Chat prompt. Keep other messages, file context and paired chat
 
 An accepted result is one leading Button under its bot’s name. Its ground is `panel`, corners `r-bubble`, outline `hair` in `field-edge`. Width `Fixed.resultBubble` (300) on both devices. Hover blends the fill halfway toward `raised`. Pressing uses `raised`. Neither changes the outline, picture or text. Fit After whole in `Fixed.resultPreview` (288 × 198), inset `Fixed.resultInset` (6), corners `r-picture`. A single muted heading shows the project, card number and full title, as in “shop · #97 · Gift cards”. Let it wrap. The sentence is Headline `text`, wrapping whole, followed by the filled “See details” action. Use the same action styling as “Change decision”. Inset the text group `space-l` horizontally and `space-m` vertically with `space-m` between items. Without After omit only the picture. Use the same sender spacing for consecutive results. The whole bubble opens the work; VoiceOver reads bot, project, card number, title, sentence, “See details”. Replace the acceptance line. Show at most three together, then “4 more in shop” opening that project’s Done.
 
-The preview's height is a maximum, not a reserved letterbox: its visible bottom to the result heading is `space-m` (12), with `Fixed.resultInset` only above and at its sides. Project result lists show the date alone under each title, not the project again. Use “Today” for the same day on both apps; a standalone date begins with a capital. On the phone, start the list `space-2xl` below the head. Leave `space-m` above the picture pair in addition to the text group's `space-s`, and put each Before/After label `space-xs` from its top-aligned picture (Onur, #332).
+The preview's height is a maximum, not a reserved letterbox: its visible bottom to the result heading is `space-m` (12), with `Fixed.resultInset` only above and at its sides. Project result lists include the card number and date under each title. The heading names the project. Use “Today” for the same day on both apps; a standalone date begins with a capital. On the phone, start the list `space-2xl` below the head. Leave `space-m` above the picture pair in addition to the text group's `space-s`, and put each Before/After label `space-xs` from its top-aligned picture (Onur, #332).
 
 Existing project, work, file and @bot names in messages are semibold and underlined, including your own. Keep a card’s number and full title. Use `#83 · Title` and `@bot` as text links. Keep faces outside bubbles. Link only destinations this app can open. Push in the current stack; Back restores position, focus and draft. On Mac mark the work’s project in the sidebar.
 
@@ -1008,16 +1010,18 @@ never change. The phone's Projects and Bots receipt capsules have the same fully
 ends as Talk.
 
 **One work row.** A face, its work's name in `body`, and how it stands in `footnote`. On one bot's page no face
-is repeated. Parts are small and muted (`footnote`), not bold. No card numbers, runs, steps, facts or boxed board
-cards. Needs you uses `PixelMark.dot` and got stuck uses `PixelMark.crack`. Questions are Now rows that open Chat.
+is repeated. Parts are small and muted (`footnote`), not bold. In projects, put the card number after the status.
+Omit runs, steps, facts and boxed board cards. Needs you uses `PixelMark.dot` and got stuck uses `PixelMark.crack`. Questions are Now rows that open Chat.
 A line, one screen pixel, is drawn only between rows that have controls.
 
 **Projects.** The title has linked bot faces beside it, then the first sentence of its `about`. Now, Done, Next,
 Files follow, omitting empty parts. Done has three equal columns, `space-xl` apart: the whole after image,
-sentence and day; with no image, the sentence takes its place. That item opens the work page. All n is at the
+sentence, card number and day; with no image, the sentence takes its place. That item opens the work page. All n is at the
 end of the Done, Next and Files line. Next shows `Desk.few` (three) before unfolding. Done's All opens this
 project's comparisons, two `Desk.resultPicture` images (332 each), `space-l` apart. At the existing 200-result
 factory window it says All without a number; below that All n (operator, #327; pagination is #334).
+Card numbers in project rows and results open the work. A file's source number is a separate underlined
+link at the end of the row. Offer each version's source card beside its version choice.
 
 **Work and pictures.** A work page's second line links to its project and bot, with that project's sidebar row
 marked. Under way: what was asked, then Now with the bot's last words and Stop. Finished: result sentence,
@@ -1131,8 +1135,7 @@ The spec has every sentence. These rules are how a new one is written.
 - **Words anyone understands.** Whoever holds the phone may never have written code. Where Pixelbots
   speaks, it says what a bot does and what came of it, never how: "is working", "is finished",
   "got stuck", "needs you". No "run", "step", "session", "token", "script", "tool call", "exit
-  code" or "#145" for a run. A card's number is said only where two cards could be confused, and
-  always after its title.
+  code" or "#145" for a run. Read a project row's card number after its title or result sentence.
 - **A bot's own words stay its own,** whatever they say.
 - **An ask's page is exact, not simple.** Its head, its facts and what it covers are the Mac's
   words, letter for letter, so that "qa wants to run a command" reads the same on both, and what
@@ -1190,7 +1193,7 @@ Draw and build each for every screen. A screen isn't done without them.
 
 VoiceOver reads each work row as one button: bot, work, how it stands, time when present.
 A face button says the name, standing and selected state, then “Show this bot's work”
-or “Show all bots”. A result tile says its sentence, day and “Opens the work”.
+or “Show all bots”. A result tile says its sentence, card number, day and “Opens the work”.
 A picture button says “Before, open picture” or “After, open picture”. The whole picture
 announces its side and position; moving between sides and closing have accessible actions.
 Returning restores focus to what opened it. The tabs say “Chat, 3”, “Projects”, “Bots”,

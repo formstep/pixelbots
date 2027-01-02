@@ -2,8 +2,7 @@
 import ForgeText
 import ForgeWire
 
-/// Plain words, shared wherever a piece of work is listed. No card numbers
-/// or execution machinery escape into a work row.
+/// The status shared by project rows and the work page.
 struct DeskWorkWords {
     let bot: String?
     let under: String

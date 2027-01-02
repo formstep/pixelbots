@@ -33,6 +33,7 @@ import Testing
                 of: demo.session, setting, whereAt)
             let heard = try await stage.heard()
             let tile = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("You can now refund") })
+            #expect(tile.label.contains("#80"))
             #expect(abs(tile.frame.width - Phone.resultWidth(in: setting.screen.width, single: false)) < 1)
             #expect(abs(tile.frame.minX - Space.l) < 1)
             #expect(tile.frame.width > setting.screen.width * 0.7)
@@ -45,6 +46,22 @@ import Testing
             #expect(whereAt.open[.projects]?.last == .card(80))
             #expect(PhoneResultList.project("checkout", in: demo.store).isEmpty)
         }
+    }
+
+    @Test func allResultsShowTheNumberOfTheWorkTheyOpen() async throws {
+        let demo = try await Demo(link: FinishedDeskLink())
+        demo.store.show([.projectResults("shop", before: nil)])
+        await demo.session.settled()
+        let at = Whereabouts()
+        at.tap(.projects)
+        let stage = try await Stage(
+            ResultsScreen(session: demo.session, store: demo.store, project: "shop", tab: .projects),
+            of: demo.session, .dark, at, at: .projectResults("shop"))
+        let heard = try await stage.heard()
+        let result = try #require(heard.first { $0.label.contains("You can now refund") && $0.label.contains("#80") })
+        try stage.picture().keep("phone-all-results-dark")
+        result.press()
+        #expect(at.open[.projects]?.last == .card(80))
     }
 
     @Test func projectShowsDoneWithoutFiles() async throws {
@@ -102,6 +119,7 @@ import Testing
                 of: demo.session, setting, at: .card(80))
             let heard = try await stage.heard()
             #expect(heard.contains { $0.label.contains("You can now refund single things") })
+            #expect(heard.contains { $0.label.contains("#80") })
             #expect(heard.contains { $0.label == "What was tried" })
             #expect(heard.contains { $0.label == "What was asked" })
             #expect(heard.contains { $0.label == "Before, open picture" })

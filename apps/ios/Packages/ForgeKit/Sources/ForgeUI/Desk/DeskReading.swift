@@ -107,7 +107,7 @@ struct DeskReadingRow: View {
             if let under {
                 HStack(spacing: Space.s) {
                     if by != nil { FaceView(look: by, pixel: Pixel.name) }
-                    Text(verbatim: under).lineLimit(1)
+                    Text(verbatim: under).lineLimit(2).multilineTextAlignment(.leading)
                 }
                 .type(.footnote)
                 .foregroundStyle(Paint.muted)

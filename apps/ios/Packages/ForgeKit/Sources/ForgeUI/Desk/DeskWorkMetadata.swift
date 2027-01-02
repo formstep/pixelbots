@@ -22,6 +22,8 @@ struct DeskWorkMetadata: View {
 
     var body: some View {
         HStack(spacing: Space.s) {
+            Text(verbatim: "#\(card.number)").fixedSize()
+            Text("·")
             if let project = card.project {
                 if store.projects.value?.contains(where: { $0.name == project }) == true {
                     Button { whereabouts.push(.project(project)) } label: {

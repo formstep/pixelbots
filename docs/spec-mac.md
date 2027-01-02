@@ -65,22 +65,25 @@ precedence over earlier screen descriptions. The iPhone changes are separate fro
   the broken block for work that got stuck. A sidebar mark stands alone with a tooltip and VoiceOver name.
 - **A project** is its name, linked faces of its bots and the first sentence of its `about` (operator, #327),
   then Now, Done, Next and Files. Empty parts are absent. Done shows the three newest accepted results beside
-  each other: the whole after picture, sentence and day; without a picture, the sentence takes its place. Its
+  each other: the whole after picture, sentence, card number and day. Without a picture, the sentence takes its place. Its
   All link opens that project's comparisons. Next shows three, with All n at the end of the heading to unfold
   the rest. Files is one heading with All n, counting kept files and project documents together, each once.
   It includes the main project's PRODUCT.md and DESIGN.md and newly accepted specs with recorded project
-  ownership (§10.2). The combined list uses plain title rows, author and time when known: pinned documents
-  first, then newest write/commit first, undated documents last. A document opens the existing document
-  reader in place; only kept files have versions or a prompt attachment. Factory documents (glossary,
+  ownership (§10.2). The combined list shows the title, source card number, author and time when known.
+  A file row links to its newest version's card separately from the file. The reader and version menu
+  link to each version's own source card. List pinned documents first, then the newest writes or commits,
+  with undated documents last. A document opens in place in the existing document reader.
+  Only kept files have versions or a prompt attachment. Factory documents (glossary,
   decisions, specs without a project) stay in Knowledge, never duplicated in Files. Older specs stay in
   Knowledge; a deleted project's disk documents return there without moving on disk. These are display
   groupings only: bot and phone permissions are unchanged. Part names are small and muted.
 - **A bot** is its face, name, one line on what it is for, then Now and its timeline by day. On that bot's
   page the work rows have no repeated face. Questions are rows under Now; clicking one opens that question in Chat.
-- **One work row** is the bot's face, the work's name and underneath how it stands. No card number, run or step
-  is shown. A card link by number still works.
+- **One work row** is the bot's face, the work's name and underneath how it stands. Project rows show
+  the card number beside the status in Now and Next, including expanded lists. Clicking a number on
+  a work row, result or file opens the card details. Omit runs and steps.
 - **All results of a project**, not a global page, has accepted finished work newest first: its sentence,
-  day alone under the sentence (the head already names the project), and before and after beside each other,
+  card number and day under the sentence, and before and after beside each other,
   332 points wide. The same day says “Today” in both apps; standalone dates begin with a capital. The app asks `result.list` with
   the project and a limit of 200. Done's All n uses the reply's true total, not the bounded factory window.
   Show more reads `next` as `before` in the next request, retaining earlier results and their scroll position.
@@ -88,8 +91,8 @@ precedence over earlier screen descriptions. The iPhone changes are separate fro
 - **Pictures** on a work page, in a Done question and among a project's comparisons share one large viewer:
   Before or After above it, arrows to change, Escape or a click beside it to close. The page or question stays
   behind it. Clicking a project's Done thumbnail opens the work page instead.
-- **One piece of work** is the same page from Chat, Projects, Bots or a link. Its second line links to its
-  project and bot, and its project is marked in the sidebar. Back names the origin (including the lead's
+- **One piece of work** is the same page from Chat, Projects, Bots or a link. Its second line shows the card
+  number and links to the project and bot. The sidebar marks the project. Back names the origin (including the lead's
   present name), and Back, ⌘[ or Escape returns to the same position and draft. Under way it has its name,
   what was asked, and Now with the bot's last words and Stop. Stop first confirms the named work and lists every active run on that card by its bot, not merely the bot whose last words are shown. “Keep working” is the default and Escape's safe choice. If those runs change while the confirmation is open, replace it with the new list before Stop is available again; an old callback cannot confirm the new scope. “Bots they asked for help stop too.” stands after the list: this sentence represents the question-started helpers that `run.cancel` also ends, whose identities the current app contract does not expose. It does not narrow or redefine backend cancellation, and Stop remains available without a new protocol. Finished, its result sentence is the title,
   followed by pictures, What was tried and What was asked. The unfinished layout is `iphone-work.png` in

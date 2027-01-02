@@ -68,7 +68,7 @@ private struct ResultView: View {
             Button { whereabouts.push(.card(result.card)) } label: {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(verbatim: inALine(result.words)).type(.title2).foregroundStyle(Paint.text)
-                    Text(verbatim: moment.heading(result.atMs)).type(.footnote).foregroundStyle(Paint.muted)
+                    Text(verbatim: result.caption(at: moment)).type(.footnote).foregroundStyle(Paint.muted)
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)

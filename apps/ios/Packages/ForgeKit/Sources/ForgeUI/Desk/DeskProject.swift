@@ -86,7 +86,7 @@ struct DeskProject: View {
     private func work(_ card: CardInfo, isNext: Bool) -> some View {
         let words = DeskWorkWords(card: card, isNext: isNext)
         return DeskWorkRow(
-            store: store, title: card.title, bot: words.bot, under: words.under,
+            store: store, title: card.title, bot: words.bot, under: "\(words.under) · #\(card.number)",
             mark: words.mark, works: card.state == .working
         ) { whereabouts.push(.card(card.number)) }
     }
