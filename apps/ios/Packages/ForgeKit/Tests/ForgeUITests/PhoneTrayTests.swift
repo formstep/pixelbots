@@ -25,6 +25,34 @@ import Testing
         try #require(try await stage.heard().first { $0.label == name && $0.role == "AXButton" })
     }
 
+    @Test(arguments: [Setting.dark, .largest])
+    func commandPromptKeepsTheScopeBeforeEqualAnswers(_ setting: Setting) async throws {
+        let demo = try await Demo()
+        let info = try #require(demo.store.asks.value?.first { $0.id == 41 })
+        let stage = try await Stage(
+            QuestionAsk(info: info, store: demo.store, seen: demo.seen(), room: 1_600)
+                .padding(Space.xl), of: demo.session, setting.with { $0.screen.height = 1_800 })
+        let lines = try await stage.heard()
+        try stage.picture().keep("command-prompt-\(setting.name)")
+        for name in ["tester wants to run a command, shop · Check the file in Excel #85",
+                     "cargo test --workspace --locked", "Folder, ~/code/shop", "Reason, “check the export”",
+                     "Edit the command or save a rule on your Mac.", "Asked 10:31"] {
+            #expect(lines.contains { $0.label == name }, "\(name)")
+        }
+        let scope = try #require(lines.first { $0.label == "Runs once as you on your Mac." })
+        // Compare a single layout, before or after the read notice clears.
+        let allow = try #require(lines.first { $0.role == "AXButton" && $0.label == "Allow once, asks for Face ID" }).frame
+        let deny = try #require(lines.first { $0.role == "AXButton" && $0.label == "Deny, asks for Face ID" }).frame
+        #expect(scope.frame.maxY <= min(allow.minY, deny.minY))
+        #expect(allow.width == deny.width && allow.height == deny.height)
+        #expect(allow.height >= Space.tap && !allow.intersects(deny))
+        if setting.size.isAccessibilitySize {
+            #expect(allow.maxY <= deny.minY)
+        } else {
+            #expect(allow.minY == deny.minY)
+        }
+    }
+
     @Test func anEnlargedPictureRefusesHeldAndVisibleAnswersThenRestoresThem() async throws {
         let demo = try await Demo()
         let stage = try await question(demo, id: 41)

@@ -42,7 +42,7 @@ public struct AskPage: Hashable, Sendable {
     /// The bot whose face stands at its head. None for Forge's own.
     public var bot: String?
     public var head: String
-    /// Where it belongs: `shop · #85 Check the file in Excel`.
+    /// Where it belongs: `shop · Check the file in Excel #85`.
     public var place: String?
     public var warnings: [String] = []
     public var box: [Part] = []
@@ -163,7 +163,7 @@ public struct AskPlace: Hashable, Sendable {
     /// `sayingNumber` is false under a head that has the card's number.
     func words(sayingNumber: Bool = true) -> String? {
         let number = card.flatMap { sayingNumber || title == nil ? "#\($0)" : nil }
-        let named = [number, title.map(inALine)].compactMap(\.self).joined(separator: " ")
+        let named = [title.map(inALine), number].compactMap(\.self).joined(separator: " ")
         if named.isEmpty { return chat.map { $0.prefix(1).uppercased() + $0.dropFirst() } }
         return [project.map(inALine), named].compactMap(\.self).joined(separator: " · ")
     }

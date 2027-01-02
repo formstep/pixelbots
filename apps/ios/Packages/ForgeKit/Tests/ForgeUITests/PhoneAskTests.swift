@@ -65,7 +65,7 @@ import Testing
         let session = try await Demo(link: StagedLink()).session
         let asks = [
             (41, [
-                "tester wants to run a command, shop · #85 Check the file in Excel",
+                "tester wants to run a command, shop · Check the file in Excel #85",
                 "cargo test --workspace --locked", "in, ~/code/shop", "reason, check the export",
                 "as, you, on your Mac", "covers, this one call",
                 "Allow once, asks for Face ID", "Deny, asks for Face ID", AskPage.cantYet, "asked, 10:31",
@@ -80,7 +80,7 @@ import Testing
                 "asked, 10:36",
             ]),
             (43, [
-                "designer asks which button to use, checkout · #40 Apple Pay on the web",
+                "designer asks which button to use, checkout · Apple Pay on the web #40",
                 "Which button goes on the cart page?", "holds, #40, until you answer",
                 "Black, as Apple's guide shows it", "White with an outline, as the other buttons",
                 "Answer in words", AskPage.cantYet, "asked, 10:38",
@@ -277,7 +277,7 @@ import Testing
         try stage.picture().keep("ask-41-whole")
         let labels = heard.map(\.label)
         #expect(!labels.contains(AskPage.cantYet))
-        #expect(labels.contains("Keeping a rule or changing the command is done on your Mac."))
+        #expect(labels.contains("Edit the command or save a rule on your Mac."))
         try await press("Allow once, asks for Face ID", on: stage)
         try await until { demo.store.waitingAsks.first?.id == 42 }
         try await stage.settle()

@@ -9,6 +9,7 @@ extension EnvironmentValues {
 /// Later or the queue's arrows. Every control keeps its phone tap target.
 struct QuestionControls: View {
     let queue: Questions
+    var spansRow = false
     @Environment(\.measures) private var measures
 
     var body: some View {
@@ -28,12 +29,13 @@ struct QuestionControls: View {
                 .disabled(queue.index == queue.ids.count - 1)
                 .accessibilityLabel("Next question")
             }
+            if spansRow { Spacer(minLength: 0) }
             Button { queue.later() } label: {
                 Text("Later").type(.subheadlineSemibold)
                     .frame(minWidth: Space.tap, minHeight: Space.tap).contentShape(.rect)
             }
         }
-        .fixedSize()
+        .fixedSize(horizontal: !spansRow, vertical: true)
         .buttonStyle(.plain)
         .foregroundStyle(Paint.muted)
         .hovered(wider: 0, taller: 0)

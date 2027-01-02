@@ -930,7 +930,7 @@ An ask stands whole in Chat's question panel ([§5.6](#56-what-waits)). Its data
 
 1. **The head:** the face of the bot that asks, one sentence in Pixelbots’ words, the one the Mac's card has
    ([§8.8](#88-what-the-app-works-out-as-the-mac-does)), "developer wants to run a command", and under it
-   the card it's on: "shop · #61 Export endpoint". An ask of Pixelbots’ own or a workflow's has `◆` in the
+   the card it's on: "shop · Export endpoint #61". An ask of Pixelbots’ own or a workflow's has `◆` in the
    face's place. The question a bot asks is never the head.
 2. **The box:** what isn't Pixelbots’. The command, the path, the bot's reason, the bot's question.
    Inside it, each part stands under its name (`in`, `reason`).
@@ -997,9 +997,14 @@ in the Mac's words for that kind (`forge::asks::answers`):
 | `run_start` | Start it | Start nothing |
 | `gate` | Pass it | Stop it there |
 
+The iPhone gives signed answers equal widths and heights on one row when they fit.
+With larger text or long choices they stack. A command shows its folder and quoted reason
+inside the box. When the complete scope is one call as the Mac owner, the prompt says
+“Runs once as you on your Mac.” Any additional scope keeps the full list of facts.
+
 **Either answer asks for Face ID** (Touch ID on a phone that has that), as R§6.2 has it: the
 answer is signed by the answer key, which iOS lets sign only after it. Under the answers of a
-permission stands "Keeping a rule or changing the command is done on your Mac.", or "Keeping a
+permission stands "Edit the command or save a rule on your Mac.", or "Keeping a
 rule is done on your Mac." for what isn't a command.
 
 **The answers aren't offered,** "Answer this on your Mac" stands in their place with one of

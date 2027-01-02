@@ -101,8 +101,7 @@ struct PromptQuestions<Prompt: View>: View {
         let hasControlRow = !isDesk && queue.ids.count > 1
         return VStack(alignment: .leading, spacing: Space.s) {
             if hasControlRow {
-                QuestionControls(queue: queue)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                QuestionControls(queue: queue, spansRow: true)
             }
             question(item, extraHeadRoom: hasControlRow ? Space.tap + Space.s : 0)
                 .environment(\.promptQuestionQueue, hasControlRow ? nil : queue)

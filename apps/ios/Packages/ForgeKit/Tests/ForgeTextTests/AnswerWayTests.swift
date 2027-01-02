@@ -65,7 +65,7 @@ private func drawn(_ ask: String, shown: String? = "ab") throws -> AskPage {
         #expect(asked.answers == .signed("Allow once", "Deny") && asked.onMac == nil)
         #expect(
             asked.under(.all)
-                == ["Keeping a rule or changing the command is done on your Mac."])
+                == ["Edit the command or save a rule on your Mac."])
         let read = #"{"kind": "file", "op": "read", "path": "a"}"#
         #expect(
             try drawn(Asks.permission(read)).on(.all).under(.all)
