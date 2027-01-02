@@ -155,7 +155,7 @@ import Testing
         let stage = try await stage(demo, setting, whereAt: whereAt)
         let opening = try await stage.heard()
         let start = try #require(opening.first { $0.label == "It begins here." })
-        let section = try #require(opening.first { $0.label == "What was asked" })
+        let section = try #require(opening.first { $0.label == "Details" })
         // The author can wrap under the section.
         #expect(start.frame.minY >= section.frame.maxY)
         #expect(start.frame.maxY < setting.screen.height / 2)
@@ -200,7 +200,7 @@ import Testing
         end.expectBehindBar(setting, name)
         #expect(end.has(.markLink, setting.scheme))
         #expect(!(try await stage.heard().contains { $0.label.hasPrefix(Self.before) }))
-        #expect(phoneBarTitle(place, store: demo.store) == "What was asked")
+        #expect(phoneBarTitle(place, store: demo.store) == "Details")
         #expect(heard.contains { $0.label == "Print a receipt twice" })
         let number = try #require(heard.first { $0.label == "Open card #99" && $0.role == "AXButton" })
         number.press()
@@ -225,9 +225,9 @@ import Testing
         let heard = try await stage.heard()
         let said = try #require(heard.first { $0.label == "It prints twice now." }, "\(heard.map { ($0.label, $0.frame) })")
         #expect(said.frame.minY > Stage.bar && said.frame.maxY < 760, "\(said.frame)")
-        let section = try #require(heard.first { $0.label == "What was asked" })
+        let section = try #require(heard.first { $0.label == "Details" })
         #expect(said.frame.maxY < section.frame.minY)
-        #expect(said.frame.minX == Phone.pageInset)
+        #expect(said.frame.minX == Phone.pageInset + Space.l)
     }
 
     private func under(_ frame: CGRect) -> CGRect {

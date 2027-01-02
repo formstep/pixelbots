@@ -10,6 +10,7 @@ struct OriginalCardPage: View {
     let number: Int
     let tab: Tabs
 
+    @Environment(\.isDesk) private var isDesk
     @State private var readings = Readings()
 
     var body: some View {
@@ -22,14 +23,18 @@ struct OriginalCardPage: View {
             hasPrompt: !gone && read.value != nil
         ) { seen in
             if !gone, let detail = read.value {
-                let card = detail.card
-                VStack(alignment: .leading, spacing: Space.s) {
-                    CardHead(card: card, then: [], looks: seen.looks, showsDependencies: false)
-                    let name = inALine(card.shownIn.name)
-                    let column = card.state.map { $0.word.lowercased() != name.lowercased() } == true ? "Column: \(name)" : nil
-                    let facts = [card.project.map(inALine), column, "\(inALine(card.priority.text)) priority"]
-                    Text(verbatim: facts.compactMap(\.self).joined(separator: " · "))
-                        .type(.subheadline).foregroundStyle(Paint.muted)
+                if isDesk {
+                    let card = detail.card
+                    VStack(alignment: .leading, spacing: Space.s) {
+                        CardHead(card: card, then: [], looks: seen.looks, showsDependencies: false)
+                        let name = inALine(card.shownIn.name)
+                        let column = card.state.map { $0.word.lowercased() != name.lowercased() } == true ? "Column: \(name)" : nil
+                        let facts = [card.project.map(inALine), column, "\(inALine(card.priority.text)) priority"]
+                        Text(verbatim: facts.compactMap(\.self).joined(separator: " · "))
+                            .type(.subheadline).foregroundStyle(Paint.muted)
+                    }
+                } else {
+                    PhoneWorkHead(detail: detail, seen: seen, original: true)
                 }
             }
         } content: { seen in
@@ -41,7 +46,7 @@ struct OriginalCardPage: View {
                     let reading = readings.of("original", words)
                     let cards = store.linkedCards(in: .card(number))
                     let style = MarkdownStyle.asked(by: detail.written.by, naming: Set(store.team.map(\.id)))
-                    PhoneSection(name: "What was asked")
+                    PhoneSection(name: isDesk ? "What was asked" : "Details")
                     WrittenBy(written: detail.written, looks: seen.looks)
                     ForEach(reading.pieces, id: \.self) { parts in
                         MarkdownPiece(reading: reading, parts: parts, cards: cards, style: style).equatable()

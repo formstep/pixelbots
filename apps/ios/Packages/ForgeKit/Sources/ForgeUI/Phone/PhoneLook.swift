@@ -38,9 +38,6 @@ enum Phone {
     static let bubbleShare: CGFloat = 0.86
     /// Between the bubbles of one message.
     static let bubbleGap: CGFloat = 3
-    /// The ring of a limit.
-    static let ring: CGFloat = 84
-    static let ringLine: CGFloat = 5
     /// The line that joins the faces of a day, and the one you slide between
     /// how it was and how it is.
     static let line: CGFloat = 2

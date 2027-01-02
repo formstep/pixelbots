@@ -23,6 +23,13 @@ struct PhoneProjectWork {
         return nil
     }
 
+    static func standing(_ card: CardInfo) -> Standing? {
+        if let state = card.state { return state }
+        if card.shownIn.actsAs == .known(.done) { return .done }
+        if card.standing == nil, card.run?.status == .known(.failed) { return .failed }
+        return nil
+    }
+
     static func second(_ card: CardInfo) -> SecondLine {
         if card.waitsForYou { return SecondLine(.status(.asksYou)) }
         switch card.standing {
@@ -36,7 +43,7 @@ struct PhoneProjectWork {
             working.word = who.map { "\(inALine($0)) is working" } ?? "Working"
             return SecondLine(.status(working))
         default:
-            if let state = card.state { return SecondLine(.status(state)) }
+            if let state = standing(card) { return SecondLine(.status(state)) }
             return SecondLine(.words(bot(card).map(inALine) ?? "No bot yet"))
         }
     }

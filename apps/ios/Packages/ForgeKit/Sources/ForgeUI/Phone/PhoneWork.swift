@@ -49,7 +49,7 @@ struct PhoneWork: View {
                         PhoneWorkNow(store: store, card: detail.card, seen: seen)
                     }
                     if let words = detail.request(showingResult: result != nil) {
-                        PhoneSection(name: "What was asked")
+                        PhoneSection(name: "Details")
                         PhoneWorkText(detail: detail, words: words, store: store, seen: seen)
                     }
                 }

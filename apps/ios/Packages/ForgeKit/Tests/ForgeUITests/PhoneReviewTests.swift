@@ -39,12 +39,18 @@ import Testing
         demo.store.show([.results, .card(80)])
         await demo.session.settled()
         let detail = try #require(demo.store[card: 80].value)
-        let result = demo.store.shelf.results.value?.first { $0.card == 80 }
-        let stage = try await Stage(PhoneWorkHead(detail: detail, seen: demo.seen(), result: result), of: demo.session)
-        let links = try await stage.heard().filter { $0.role == "AXButton" }
+        let result = try #require(demo.store.shelf.results.value?.first { $0.card == 80 })
+        let seen = demo.seen()
+        let stage = try await Stage(PhoneWorkHead(detail: detail, seen: seen, result: result), of: demo.session)
+        let heard = try await stage.heard()
+        let title = try #require(heard.first { $0.label == flowing(result.words) })
+        #expect(!heard.contains { $0.label == seen.moment.heading(result.atMs) })
+        let links = heard.filter { $0.role == "AXButton" }
+        #expect(links.contains { $0.label == "Open card #80" })
         let project = try #require(links.first { $0.label == "shop" })
         let bot = try #require(links.first { $0.label == "backend-developer" })
         for link in [project, bot] {
+            #expect(link.frame.minY >= title.frame.maxY)
             #expect(link.frame.width >= Space.tap && link.frame.height >= Space.tap)
         }
         #expect(!project.frame.intersects(bot.frame))
@@ -95,7 +101,7 @@ import Testing
         }
     }
 
-    @Test func workProjectWordsBeginAtThePageEdgeWithoutLosingTheirTapSquare() async throws {
+    @Test func projectChipsBeginAtThePageEdgeWithoutLosingTheirTapSquare() async throws {
         for finished in [false, true] {
             let demo = try await finished ? Demo(link: FinishedDeskLink()) : Demo()
             let number = finished ? 80 : 83
@@ -108,9 +114,10 @@ import Testing
                 let project = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label == "shop" })
                 #expect(project.frame.width >= Space.tap && project.frame.height >= Space.tap)
                 #expect(abs(project.frame.minX - Phone.pageInset) < 1)
-                // Test the word itself, not merely its wider, invisible hit area.
+                let picture = try stage.picture()
                 let leading = CGRect(x: Phone.pageInset, y: project.frame.minY, width: Space.xs, height: project.frame.height)
-                #expect(try stage.picture().has(.text, in: leading, setting.scheme))
+                #expect(picture.has(.panel, in: leading, setting.scheme))
+                #expect(picture.has(.text, in: project.frame, setting.scheme))
                 try stage.picture().keep("review-aligned-\(finished ? "finished" : "work")-\(setting.name)")
                 project.press()
                 #expect(at.open[.projects] == [.project("shop")])
@@ -139,8 +146,8 @@ import Testing
         await demo.session.settled()
         #expect(phoneBarTitle(.card(75), store: demo.store) == "Result")
         #expect(phoneBarTitle(.originalCard(75), store: demo.store) == "Card")
-        #expect(phoneBarTitle(.asked(card: 80), store: demo.store) == "What was asked")
-        #expect(phoneBarTitle(.asked(card: 999), store: demo.store) == "What was asked")
+        #expect(phoneBarTitle(.asked(card: 80), store: demo.store) == "Details")
+        #expect(phoneBarTitle(.asked(card: 999), store: demo.store) == "Details")
     }
 
     @Test func whatPassesBehindThePreviousLaneIsSeen() async throws {

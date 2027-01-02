@@ -19,10 +19,17 @@ import Testing
     nonisolated static let why = "the payment sandbox answered 503"
     nonisolated static let outside = "It has read content from outside: a web page."
 
-    @Test(arguments: [Setting.dark, .light])
-    func failedWorkKeepsItsReasonWithoutAnOutsideNotice(_ setting: Setting) async throws {
+    @Test(arguments: [Setting.dark, .light], [false, true])
+    func failedWorkKeepsItsReasonWithoutAnOutsideNotice(_ setting: Setting, _ failureOnly: Bool) async throws {
         let detail = try #require(JSONSerialization.jsonObject(with: Data(Self.answer.utf8)) as? [String: Any])
-        let runObject = try #require(detail["run"])
+        var runObject = try #require(detail["run"] as? [String: Any])
+        let reason = failureOnly
+            ? "The payment sandbox answered 503 after waiting for a connection. No payment was taken. Please try again later."
+            : Self.why
+        if failureOnly {
+            runObject["said"] = NSNull()
+            runObject["error"] = reason
+        }
         let run = String(decoding: try JSONSerialization.data(withJSONObject: runObject), as: UTF8.self)
         let card = """
             {"card": {"number": 84, "column": "in_progress", "title": "Retry a failed payment",
@@ -47,13 +54,48 @@ import Testing
         let work = try await Stage(PushedScreen(session: demo.session, place: .card(84), tab: .bots),
                                    of: demo.session, setting, whereabouts, at: .card(84))
         let workHeard = try await work.heard()
-        let failure = try #require(workHeard.first { $0.label == Self.why })
+        let failure = try #require(workHeard.first { $0.label == reason })
         #expect(!workHeard.contains { $0.label.contains("content from outside") })
-        #expect(workHeard.contains { $0.label == "The payment was not retried." })
+        let time = demo.seen().moment.when(1798106280000)
+        let bylines = workHeard.filter { $0.label.contains("developer") && $0.label.contains(time) }
+        #expect(bylines.count == (failureOnly ? 1 : 2))
+        let last = try #require(bylines.last)
+        #expect(last.frame.maxY <= failure.frame.minY)
+        #expect(!workHeard.contains { $0.label == time })
+        let failedChip = try #require(workHeard.first { $0.label == "failed" })
+        #expect(failedChip.frame.maxY <= failure.frame.minY)
+        let picture = try work.picture()
+        #expect(picture.has(.bad, in: failedChip.frame, setting.scheme))
+        func inBubble(_ frame: CGRect) -> Bool {
+            let padding = CGRect(x: Phone.pageInset + Space.s, y: frame.midY, width: Space.xs, height: 1)
+            return picture.isOnly(.panel, in: padding, setting.scheme)
+        }
+        #expect(inBubble(failure.frame))
+        for byline in bylines { #expect(inBubble(byline.frame)) }
+        let reply = workHeard.first { $0.label == "The payment was not retried." }
+        if failureOnly {
+            #expect(reply == nil)
+            #expect(failure.frame.height > Space.tap)
+            #expect(!workHeard.contains { $0.label == "got stuck" })
+        } else {
+            let words = try #require(reply)
+            #expect(inBubble(words.frame))
+            let first = try #require(bylines.first)
+            #expect(first.frame.maxY <= words.frame.minY)
+            #expect(words.frame.maxY < last.frame.minY)
+        }
         let whyMarked = failure.frame.offsetBy(dx: -Space.lead - Space.m, dy: 0).union(failure.frame)
-        #expect(try work.picture().has(.failed, in: whyMarked, setting.scheme))
-        #expect(try !work.picture().has(.bad, in: whyMarked, setting.scheme))
-        try work.picture().keep("phone-failed-work-\(setting.name)")
+        #expect(picture.has(.failed, in: whyMarked, setting.scheme))
+        #expect(!picture.has(.bad, in: whyMarked, setting.scheme))
+        try picture.keep("phone-failed-work-\(failureOnly ? "only-" : "")\(setting.name)")
+
+        let place = Place.originalCard(84)
+        whereabouts.push(place)
+        let original = try await Stage(PushedScreen(session: demo.session, place: place, tab: .bots),
+                                       of: demo.session, setting, whereabouts, at: place)
+        let labels = try await original.heard().map(\.label)
+        #expect(labels.contains("failed"))
+        #expect(labels.contains("Column: In progress"), "\(labels)")
     }
 
     /// `lead` is how far before the words their mark begins at most.

@@ -98,8 +98,8 @@ words still cannot be sent. The Mac's prompt is unchanged.
 Done now reads #329's authorized results, shows up to three accepted results of that project
 sideways with whole pictures, and opens the work from the whole tile. All N uses the
 project-scoped reply's total and opens that project's paged results in this tab.
-A finished work page uses the result sentence as its title, project/day/bot links, Before and
-After, What was tried and the original attributed What was asked. Unaccepted work never gets
+A finished work page uses the result sentence as its title, project and bot links, Before and
+After, What was tried and the original attributed request under Details. Unaccepted work never gets
 this finished presentation. Picture buttons there and in project results open a full-screen
 black stage: Before/After, horizontal paging, downward dismissal, Close and VoiceOver adjustment.
 The originating page, question and draft stay behind it. Unknown/failed picture reads never
@@ -693,11 +693,11 @@ request when available. Keep the draft for that card. Back returns to the previo
 page. The open card’s own number ends its heading. Omit the list of cards that follow it. Other card numbers in its request link
 only when known (§5.4).
 
-For work without a result, show its state in the metadata below the title. Put the latest update
-before the original request and use **Latest update** for finished work. Under way, **Now** has the bot's last words from the existing card history, its failure reason
+Below the title, group the project and bot links and any work state in evenly spaced chips
+without separators. Tint failures red. Put updates in chat bubbles before the original request, with the pixelbot’s name and time inside each bubble and use **Latest update** for finished work. Under way, **Now** has the bot's last words from the existing card history, its failure reason
 when known, and **Stop** after confirmation, disabled while the Mac is away. An accepted result changes the head to its result
-sentence, with project, card number, day and bot, whole Before and After pictures and **What was tried** before
-the original **What was asked**. A merely finished or unaccepted card never receives this
+sentence, with an inline card link, project and bot, whole Before and After pictures and **What was tried** before
+the original request under **Details**. A merely finished or unaccepted card never receives this
 accepted presentation. Missing work says “This work isn't here any more.” and cannot write.
 
 The prompt writes about this work (§5.4). “Not yet” on its question opens Chat with `#83 ` begun,

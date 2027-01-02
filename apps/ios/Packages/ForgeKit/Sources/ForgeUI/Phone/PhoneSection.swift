@@ -2,7 +2,6 @@ import SwiftUI
 
 struct PhoneSection: View {
     let name: LocalizedStringKey
-    var time: String?
     var all: Int?
     var open: (() -> Void)?
 
@@ -13,9 +12,6 @@ struct PhoneSection: View {
                 .padding(.top, Space.l)
                 .padding(.bottom, Space.s)
             Spacer(minLength: 0)
-            if let time {
-                Text(verbatim: time).type(.footnote).foregroundStyle(Paint.muted)
-            }
             if let all, let open {
                 Button(action: open) {
                     HStack(spacing: Space.xs) {

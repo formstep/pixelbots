@@ -132,7 +132,7 @@ import Testing
             #expect(heard.contains { $0.label.contains("You can now refund single things") })
             #expect(heard.contains { $0.role == "AXButton" && $0.label == "Open card #80" })
             #expect(heard.contains { $0.label == "What was tried" })
-            #expect(heard.contains { $0.label == "What was asked" })
+            #expect(heard.contains { $0.label == "Details" })
             #expect(heard.contains { $0.label == "Before, open picture" })
             #expect(heard.contains { $0.label == "After, open picture" })
             #expect(!heard.contains { $0.label == "Stop" })
@@ -158,7 +158,7 @@ import Testing
             of: demo.session, .dark, at, at: .originalCard(80))
         let heard = try await original.heard()
         #expect(heard.contains { $0.label.hasPrefix("Refund a part of an order") })
-        #expect(heard.contains { $0.label == "What was asked" })
+        #expect(heard.contains { $0.label == "Details" })
         #expect(!heard.contains { $0.label == "What was tried" || $0.label == "Open card #80" })
         try original.picture().keep("phone-original-card-dark")
     }

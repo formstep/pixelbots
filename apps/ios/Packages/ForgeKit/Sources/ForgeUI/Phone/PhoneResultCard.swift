@@ -16,7 +16,7 @@ struct PhoneResultCard: View {
         VStack(alignment: .leading, spacing: 0) {
             if PictureSide.allCases.contains(where: result.has) {
                 PhoneResultPair(store: store, result: result)
-                    .padding(Space.l)
+                    .padding(Space.s)
                     .padding([.horizontal, .top], Space.s)
                     .background {
                         // Tapping the gutter also opens the work. The two
@@ -34,7 +34,12 @@ struct PhoneResultCard: View {
                 VStack(alignment: .leading, spacing: Space.s) {
                     InlineCardTitle(title: words, number: result.card)
                         .type(.headline).foregroundStyle(Paint.text)
-                    ResultCaption(result: result, moment: seen.moment, showingBot: true).type(.subheadline)
+                    Flowing {
+                        Text(verbatim: inALine(result.bot)).type(.subheadline).foregroundStyle(Paint.muted)
+                            .metadataChip(onPanel: true)
+                        ResultCaption(result: result, moment: seen.moment).type(.subheadline)
+                            .metadataChip(onPanel: true)
+                    }
                 }
                 .padding(Space.l)
                 .frame(maxWidth: .infinity, alignment: .leading)

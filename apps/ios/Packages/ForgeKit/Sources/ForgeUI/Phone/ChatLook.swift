@@ -151,6 +151,8 @@ struct BotBubbles<Foot: View>: View {
     let reading: Reading
     let parts: Range<Int>
     let cards: Set<Int>
+    /// Card updates identify the pixelbot inside each bubble. Chat groups its messages.
+    var author: Who?
     /// What stands in the last bubble, under its words.
     @ViewBuilder let foot: Foot
 
@@ -159,7 +161,7 @@ struct BotBubbles<Foot: View>: View {
         VStack(alignment: .leading, spacing: Phone.bubbleGap) {
             ForEach(bubbles, id: \.lowerBound) { some in
                 let isWide = reading.needsRoom(in: some)
-                Narrowed(share: isWide ? 1 : Phone.bubbleShare) {
+                BotBubble(author: author, isWide: isWide) {
                     VStack(alignment: .leading, spacing: 0) {
                         MarkdownPiece(
                             reading: reading, parts: some, cards: cards, style: .inBubble,
@@ -168,14 +170,29 @@ struct BotBubbles<Foot: View>: View {
                         .equatable()
                         if some == bubbles.last { foot }
                     }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, Fixed.bubbleWords)
-                    .padding(.horizontal, Space.l)
-                    .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct BotBubble<Content: View>: View {
+    let author: Who?
+    var isWide = false
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Narrowed(share: isWide ? 1 : Phone.bubbleShare) {
+            VStack(alignment: .leading, spacing: Space.s) {
+                if let author { author }
+                content
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, Fixed.bubbleWords)
+            .padding(.horizontal, Space.l)
+            .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))
+        }
     }
 }
 

@@ -17,6 +17,7 @@ import Testing
         let says = try #require(heard.first { $0.label == Self.there })
         #expect(says.frame.minY > head.frame.maxY)
         #expect(heard.contains { $0.label.contains("Semicolons, not commas") })
+        #expect(heard.contains { $0.role == "AXButton" && $0.label == "Open card #83" })
         let stop = try #require(heard.first { $0.label == "Stop backend-developer" })
         #expect(stop.isOn)
         #expect(!heard.contains { ["Go on", "Give it up…", "See what it did"].contains($0.label) })

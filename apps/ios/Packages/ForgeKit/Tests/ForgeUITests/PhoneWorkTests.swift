@@ -38,6 +38,23 @@ import Testing
         #expect(InlineCardTitle.name("Work in Chat", number: nil) == "Work in Chat")
     }
 
+    @Test func aPastRunGroupsItsTimeWithItsStatusAndKeepsTheOutcomeBelow() async throws {
+        let demo = try await Demo()
+        let stage = try await Stage(
+            PhoneWorkLine(
+                title: "Retry payment", second: SecondLine(.status(.failed), .words("The bank was offline.")),
+                look: nil, hasFace: false, time: "09:58"),
+            of: demo.session)
+        let heard = try await stage.heard()
+        let title = try #require(heard.first { $0.label == "Retry payment" })
+        let status = try #require(heard.first { $0.label == "failed" })
+        let time = try #require(heard.first { $0.label == "09:58" })
+        let outcome = try #require(heard.first { $0.label == "The bank was offline." })
+        #expect(status.frame.minY >= title.frame.maxY)
+        #expect(abs(time.frame.midY - status.frame.midY) < Space.xs)
+        #expect(outcome.frame.minY >= max(status.frame.maxY, time.frame.maxY))
+    }
+
     @Test func workingRowsShowGreenTilesEvenWithReducedMotion() async throws {
         let demo = try await Demo()
         for reduced in [true, false] {
@@ -163,8 +180,13 @@ import Testing
         let stage = try await Stage(
             PushedScreen(session: demo.session, place: .card(83), tab: .projects),
             of: demo.session, .dark, at: .card(83))
-        let stop = try #require(try await stage.heard().first { $0.label == "Stop backend-developer" })
+        let heard = try await stage.heard()
+        let now = try #require(heard.first { $0.label == "Now" })
+        let stop = try #require(heard.first { $0.label == "Stop backend-developer" })
         #expect(stop.isOn)
+        #expect(stop.role == "AXButton" && stop.frame.height >= Space.tap)
+        #expect(stop.frame.minX > now.frame.maxX)
+        #expect(stop.frame.minY <= now.frame.midY && now.frame.midY <= stop.frame.maxY)
         stop.press()
         try await stage.settle()
         #expect(!link.calls.contains(.runCancel))

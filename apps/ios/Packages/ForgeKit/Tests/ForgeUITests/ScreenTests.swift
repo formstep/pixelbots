@@ -270,7 +270,7 @@ private func drawn(_ lead: Lead) -> String {
             (.project("a\u{202E}b"), "Project"), (.projectResults("shop"), "Done"),
             (.next("shop"), "Next"), (.factorysChat, "Chat"), (.conversation(.lead), "Chat"),
             (.ask(41), "Chat"), (.questions, "Chat"), (.message(.lead, "1"), "Message"),
-            (.card(83), "Card"), (.originalCard(83), "Card"), (.asked(card: 83), "What was asked"),
+            (.card(83), "Card"), (.originalCard(83), "Card"), (.asked(card: 83), "Details"),
             (.quiet, "Quiet projects"), (.activity, "Bots"), (.used, "Usage & limits"),
             (.routines, "Routines"), (.routine("daily"), "Routines"), (.runs, "Bots"),
             (.bot("tester"), "Bots"), (.old("tester"), "Bots"), (.run(152), "Bots"),

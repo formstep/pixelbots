@@ -51,7 +51,7 @@ struct Narrowed: Layout {
     case .factorysChat, .conversation, .ask, .questions: "Chat"
     case .card(let number): store?.phoneResult(for: number) == nil ? "Card" : "Result"
     case .originalCard: "Card"
-    case .asked: "What was asked"
+    case .asked: "Details"
     case .quiet: "Quiet projects"
     case .activity, .runs, .bot, .old: "Bots"
     case .used: "Usage & limits"

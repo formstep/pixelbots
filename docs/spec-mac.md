@@ -103,6 +103,9 @@ precedence over earlier screen descriptions. The iPhone changes are separate fro
   what bots may do (including instructions, skills and model), memory, routines and usage. These no longer
   have sidebar destinations. Activity is the bots' timeline, not a separate page; routines have switches,
   not a history page.
+  Usage shares the iPhone's linear indicators. Show the selected provider first when known.
+  Each window shows its name, reported percentage, a bar and any status and reset information.
+  Stack the percentage under the name if the two won't fit side by side.
 - **Only what a phone may see** is there for a factory on another Mac: no results, knowledge, files,
   memories, secrets or routine switches. A local Mac view never grants another Mac an extra call.
 

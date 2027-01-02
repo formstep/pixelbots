@@ -165,6 +165,8 @@ enum Fixed {
     private static let capitals: CGFloat = 0.7
     /// A chip's sides, and from a mark to its words.
     static let chipSides: CGFloat = 14
+    static let usageBar: CGFloat = 5
+    static let failedChipTint: Double = 0.13
     static let markRoom: CGFloat = 6
     /// How faint the arrow is on what opens something.
     static let opens: Double = 0.6
@@ -260,11 +262,8 @@ enum Desk {
     static let few = 3
     /// A card beside its board.
     static let beside: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (320, 400, 620)
-    /// How much of a limit is used, as a ring, and a day's bar.
-    static let ring: CGFloat = 96
-    static let ringLine: CGFloat = 5
+    /// Thickness of a day's usage bar.
     static let bar: CGFloat = 4
-    static let fills = Animation.smooth(duration: 0.6)
     /// The room of a timeline's rail, its marks (at the day, at a thing of
     /// it, and where you are), and how high each stands.
     static let rail: CGFloat = 60

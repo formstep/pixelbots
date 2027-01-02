@@ -116,7 +116,7 @@ import Testing
         try await stage.scroll()
         let heard = try await stage.heard()
         let request = description == "Description of the original request" ? description : title
-        #expect(heard.contains { $0.label == "What was asked" } == (description != "absent"))
+        #expect(heard.contains { $0.label == (desk ? "What was asked" : "Details") } == (description != "absent"))
         if description != "absent" { #expect(heard.contains { $0.label.contains(request) }) }
         #expect(demo.store[card: 80].value?.card.title == title)
     }

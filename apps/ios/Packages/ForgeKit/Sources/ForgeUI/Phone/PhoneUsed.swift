@@ -35,7 +35,7 @@ struct PhoneDays: View {
         let paint: Paint = day.tokens > used.most ?? .max ? .failed : isToday ? .accentFill : .edge
         return Capsule().fill(Paint.raised)
             .overlay { Capsule().scale(x: share, anchor: .leading).fill(paint) }
-            .clipShape(.capsule).frame(height: Phone.ringLine)
+            .clipShape(.capsule).frame(height: Fixed.usageBar)
     }
 }
 

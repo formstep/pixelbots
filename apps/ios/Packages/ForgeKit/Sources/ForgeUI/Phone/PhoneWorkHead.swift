@@ -6,37 +6,76 @@ struct PhoneWorkHead: View {
     let detail: CardDetail
     let seen: Seen
     var result: ResultInfo?
+    var original = false
 
     private var standing: Standing? {
-        let card = detail.card
-        if let state = card.state { return state }
-        return card.shownIn.actsAs == .known(.done) ? .done : nil
+        PhoneProjectWork.standing(detail.card)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            InlineCardTitle(title: flowing(result?.words ?? detail.card.title), number: detail.card.number)
+        let title = flowing(result?.words ?? detail.card.title)
+        let number = detail.card.number
+        VStack(alignment: .leading, spacing: 0) {
+            InlineCardTitle(title: title, number: number, current: original)
                 .type(.title2).foregroundStyle(Paint.text)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityLabel(Text(verbatim: "\(title) #\(number), original card"), isEnabled: original)
                 .opensInlineCard()
-            Flowing {
-                projectLink
-                if result == nil {
-                    HStack(spacing: Space.xs) {
-                        if let standing, let mark = standing.mark, mark != .failed || !hasFailureReason {
-                            Symbol(mark).drawn(Space.l)
-                                .foregroundStyle(Paint(markOf: standing))
-                                .livingMarks(standing == .working)
-                                .accessibilityHidden(true)
-                        }
-                        Text(verbatim: standing?.word ?? inALine(detail.card.shownIn.name))
-                    }
-                    .type(.subheadline).foregroundStyle(Paint.muted)
-                    .frame(minHeight: Space.tap)
+            Flowing(verticalSpacing: 0) {
+                if let project = detail.card.project {
+                    label(inALine(project), opens: .project(project))
                 }
-                links
+                if result == nil { status }
+                if let bot {
+                    label(inALine(bot), opens: .bot(bot), bot: bot)
+                } else if original {
+                    label(seen.assignee(detail.card.assignee))
+                }
+                if original {
+                    let name = inALine(detail.card.shownIn.name)
+                    if let state = standing, state.word.lowercased() != name.lowercased() {
+                        label("Column: \(name)")
+                    }
+                    label("\(inALine(detail.card.priority.text)) priority")
+                }
             }
+            .padding(.top, Space.xs)
         }
+    }
+
+    private var bot: String? {
+        if original {
+            if case .bot(let bot) = detail.card.assignee { return bot }
+            return nil
+        }
+        return result?.bot ?? PhoneProjectWork.bot(detail.card)
+    }
+
+    private func label(_ words: String, opens place: Place? = nil, bot: String? = nil) -> some View {
+        Opening(place: place, spoken: words) {
+            HStack(spacing: Space.xs) {
+                if let bot { InlineFace(look: seen.looks[bot], face: .subheadline) }
+                Text(verbatim: words).underline(place != nil)
+            }
+            .type(.subheadline).foregroundStyle(place == nil ? Paint.muted : Paint.text)
+            .metadataChip(interactive: true)
+            .contentShape(.rect)
+        }
+    }
+
+    private var status: some View {
+        let failed = standing?.mark == .failed
+        return HStack(spacing: Space.xs) {
+            if let standing, let mark = standing.mark, !failed || original || !hasFailureReason {
+                Symbol(mark).drawn(Space.l)
+                    .foregroundStyle(Paint(markOf: standing))
+                    .livingMarks(standing == .working)
+                    .accessibilityHidden(true)
+            }
+            Text(verbatim: standing?.word ?? inALine(detail.card.shownIn.name))
+        }
+        .type(.subheadline).foregroundStyle(failed ? Paint.bad : Paint.muted)
+        .metadataChip(failed: failed, interactive: true)
     }
 
     private var hasFailureReason: Bool {
@@ -44,34 +83,5 @@ struct PhoneWorkHead: View {
         return seen.store.runs.value?.contains {
             $0.number == number && $0.status == .known(.failed) && $0.error?.isEmpty == false
         } == true
-    }
-
-    @ViewBuilder private var projectLink: some View {
-        if let project = detail.card.project {
-            Opening(place: .project(project), spoken: inALine(project)) {
-                Text(verbatim: inALine(project)).underline()
-                    .type(.subheadline).foregroundStyle(Paint.text)
-                    .frame(minWidth: Space.tap, minHeight: Space.tap, alignment: .leading)
-                    .contentShape(.rect)
-            }
-        }
-    }
-
-    @ViewBuilder private var links: some View {
-        if let result {
-            ResultCaption(result: result, moment: seen.moment).type(.subheadline)
-                .frame(minHeight: Space.tap)
-        }
-        if let bot = result?.bot ?? PhoneProjectWork.bot(detail.card) {
-            Opening(place: .bot(bot), spoken: inALine(bot)) {
-                HStack(spacing: Space.xs) {
-                    InlineFace(look: seen.looks[bot], face: .subheadline)
-                    Text(verbatim: inALine(bot)).underline()
-                }
-                .type(.subheadline).foregroundStyle(Paint.text)
-                .frame(minWidth: Space.tap, minHeight: Space.tap)
-                .contentShape(.rect)
-            }
-        }
     }
 }

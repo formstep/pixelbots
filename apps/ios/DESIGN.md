@@ -553,19 +553,22 @@ that something finished merely because there's no explanation of its failure.
 
 ### A piece of work
 
-The same page from every place. A Title 2 name and a Subheadline line with the project
-and bot as underlined links, the small face beside the bot. The underlined number opens the original card. The day is `muted`.
+The same page from every place. End the Title 2 heading with the underlined number that
+opens the original card. Below it, use Subheadline chips for project, state and bot.
+Underline links, include the bot’s small face and tint failures soft red. Leave 8 points
+between chips in both directions, without separators. Keep link targets at least 44 points.
+Show result dates in lists and omit them from the result heading.
 
-Show the update before the request. Use the same leading inset for both. If the author
-matches the bot in the heading, show the timestamp beside the section title and omit
-the duplicate byline unless the bot is writing. Stop is a text
-button with the square in `bad`, only while there's work to stop. It asks first in
+Show updates in chat bubbles before Details. Align the bubble edge with the request. Inside each update bubble,
+use Chat’s author row with the pixelbot’s face, name and timestamp, even when the
+same pixelbot appears in the heading. Use the message time or the run’s update time when known. During active work, put the tinted Stop button at the trailing edge
+of the Now heading, with its label and square in `bad`, only while there's work to stop. It asks first in
 the system's confirmation dialog.
 
 Finished: the result sentence is the title. Then Before and After, What was tried and
-What was asked. A thing tried has `checkmark` in `good` if it worked, `crack` in
+Details. A thing tried has `checkmark` in `good` if it worked, `crack` in
 `bad-soft` and words if not. Keep the author visible.
-What was asked uses the original description, or the card's original title when the
+The Details section uses the original description, or the card's original title when the
 description is empty, never the result sentence. If both are empty, omit the section.
 Without a result don't invent a sentence, a test or a picture.
 
@@ -753,15 +756,15 @@ anchored at the bottom.
 **Markdown blocks** (`.chat-md`) use space-m between parts. Lists (`.md-list`, `.md-tasks`, `.md-item`) preserve hanging markers, including static task boxes. Code on the bullet's line begins beside its marker and belongs to that item. A quote (`.quote-block`) has a muted one-point rule per level, at most three, and space-m inside; code and tables remain within it. A table (`.md-table-scroll`, `.md-table`) scrolls sideways alone and has real column headers. A Markdown image is picture, its supplied words and its address; nothing loads. Chat/card hard line breaks stay.
 
 - **A bare address** (`.md-link`) is `mark-link`, underlined, whole, and wraps with the words around it. A text that holds one is at least `tap` high, and the address can be hit in all of that room, never where another line stands. Every link, a card's number too, can be hit over its line's whole height, also where the line under it is right below; a long press that begins on a link selects nothing, one beside it does. A tap asks first, with the whole address. The parentheses round a picture's address are muted.
-- **Your message over 12,000 characters** is cut inside its bubble. "Show all 17,400 characters" stands under the words, on their left edge: Subheadline, muted, `tap` high. It opens a page without a prompt, "Message" in the bar; a full request keeps “What was asked” in the bar and shows the work’s title with its card link above the author when available. There your words stay yours: a message is Body on `panel`, `r-bubble`, from `margin` to `margin`, and a card's text is Body without a bubble. A bot's are Reading on the canvas. The reach line and the fades are a list's. In a bot's words and in a card's text another card's number is a link; the number of the card you're on is plain text.
+- **Your message over 12,000 characters** is cut inside its bubble. "Show all 17,400 characters" stands under the words, on their left edge: Subheadline, muted, `tap` high. It opens a page without a prompt, "Message" in the bar; a full request keeps “Details” in the bar and shows the work’s title with its card link above the author when available. There your words stay yours: a message is Body on `panel`, `r-bubble`, from `margin` to `margin`, and a card's text is Body without a bubble. A bot's are Reading on the canvas. The reach line and the fades are a list's. In a bot's words and in a card's text another card's number is a link; the number of the card you're on is plain text.
 - **What a bot is for** is drawn as Markdown on its page, all of it in Subheadline, muted, code and bold words too. Code keeps its chip of `panel`, and a link is `mark-link` and asks first. In the list of bots it has no marks.
 - **A table is as wide as its columns,** not as the page. Columns are `space-l` apart, and a cell has half of `space-xs` over and under it. The line under the head is `hair`, muted, as wide as the columns, with `space-xs` over and under it. A cell is one line until it's wider than the text around the table, then it wraps at that width. A wider table scrolls: a bot's runs to the screen's edge, but in a quote, a list or your bubble it stays inside that.
 
-### What was asked
+### Details
 
 The card's text belongs to the work, not to a separate conversation. Show it whole,
 with the person or bot who wrote it. The rules
-below distinguish their words even without color. Without a description, the original title stands under What was asked only when a loaded result sentence replaced it at the top. Its author is not known from the description's author: VoiceOver says “What the card asks for”, without crediting it to anyone.
+below distinguish their words even without color. Without a description, the original title stands under Details only when a loaded result sentence replaced it at the top. Its author is not known from the description's author: VoiceOver says “What the card asks for”, without crediting it to anyone.
 
 - **Yours stands bare,** in Body with 24 a line. Its Markdown is as on the canvas: code on `panel` in its
   language's colors, a wide table to the screen's edge. The bots you name are semibold, as in a bubble.

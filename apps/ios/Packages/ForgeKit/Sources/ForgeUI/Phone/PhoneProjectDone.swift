@@ -30,7 +30,10 @@ struct PhoneProjectDone: View {
                                 }
                                 InlineCardTitle(title: flowing(result.words), number: result.card)
                                     .type(.subheadlineSemibold).foregroundStyle(Paint.text)
-                                ResultCaption(result: result, moment: seen.moment).type(.footnote)
+                                Flowing {
+                                    ResultCaption(result: result, moment: seen.moment).type(.footnote)
+                                        .metadataChip(onPanel: true)
+                                }
                             }
                             .padding(Space.m)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
