@@ -66,9 +66,8 @@ private struct ResultView: View {
                     ResultCaption(result: result, moment: moment, looks: store.looks)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(.rect)
             }
-            .buttonStyle(.plain).hovered(taller: 0)
+            .buttonStyle(DeskRowStyle.result)
             .opensInlineCard()
             if result.has(.after) { DeskResultPictures(store: store, result: result) }
         }

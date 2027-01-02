@@ -47,6 +47,45 @@ import Testing
         #expect(column.allSatisfy { $0 == Paint.panel.values.dark || $0 == Paint.canvas.values.dark })
     }
 
+    @Test(arguments: [ColorScheme.dark, .light])
+    func doneKeepsRoomInsideItsHoverAndSeparateCardLinks(_ scheme: ColorScheme) async throws {
+        let demo = try await Demo()
+        demo.store.show([.results])
+        await demo.store.settled()
+        var result = try #require(demo.store.shelf.results.value?.first)
+        result.pictures = []
+        result.words = "Built a playful page with a private preview. Browser checks remain pending."
+        result.bot = "backend-developer"
+        var short = result
+        short.card += 1
+        short.words = "Ready to preview."
+        let setting = Setting(name: "done", scheme: scheme, screen: CGSize(width: 680, height: 300), foot: 0, head: 0)
+        let location = Whereabouts()
+        let stage = try await Stage(
+            DeskProjectDone(store: demo.store, results: [result, short], moment: demo.session.moment)
+                .padding(Space.l)
+                .environment(\.isDesk, true)
+                .environment(\.isAllPointedAt, true),
+            of: demo.session, setting, location)
+        let buttons = try await stage.heard().filter { $0.role == "AXButton" }
+        let picture = try stage.picture()
+        try picture.keep("done-padding-\(scheme)")
+        let main = try #require(buttons.first { $0.label.contains(result.words) })
+        let number = try #require(buttons.first { $0.label == "Open card #\(result.card)" })
+        let frame = main.frame
+        // Sample the straight edges, clear of the continuous rounded corners.
+        let inside = frame.insetBy(dx: 2 * Desk.rowCorner, dy: 0)
+        for y in [frame.minY, frame.maxY - Space.s] {
+            let strip = CGRect(x: inside.minX, y: y, width: inside.width, height: Space.s)
+            #expect(Set(picture.pixels(strip)).count == 1)
+            #expect(!picture.isOnly(.canvas, in: strip, scheme))
+        }
+        main.press()
+        #expect(location.open[location.tab]?.last == .card(result.card))
+        number.press()
+        #expect(location.open[location.tab]?.last == .originalCard(result.card))
+    }
+
     private struct ProjectLink: DeskLink {
         let base: StagedLink
         var states: AsyncStream<LinkState> { base.states }

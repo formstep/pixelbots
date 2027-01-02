@@ -24,9 +24,8 @@ struct DeskProjectDone: View {
                         ResultCaption(result: result, moment: moment, looks: store.looks)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .contentShape(.rect)
                 }
-                .buttonStyle(.plain).hovered(taller: 0)
+                .buttonStyle(DeskRowStyle.result)
                 .opensInlineCard()
             }
         }

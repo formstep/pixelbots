@@ -111,13 +111,18 @@ extension View {
 /// is a little lighter. It's drawn here since the system's own ground of a
 /// chosen row is as blue as its icon.
 struct DeskRowStyle: ButtonStyle {
+    /// Leave room above the title and below the last chip, even when it wraps.
+    static let result = DeskRowStyle(hangs: true, verticalInset: Space.s)
+
     var isChosen = false
     /// Whether its ground hangs out at both sides, so that on a page its words
     /// stand at the same edge as all others.
     var hangs = false
 
+    var verticalInset = Space.xs
+
     func makeBody(configuration: Configuration) -> some View {
-        DeskRowGround(isChosen: isChosen, hangs: hangs, isPressed: configuration.isPressed) {
+        DeskRowGround(isChosen: isChosen, hangs: hangs, isPressed: configuration.isPressed, verticalInset: verticalInset) {
             configuration.label
         }
     }
@@ -128,6 +133,7 @@ struct DeskRowGround<Label: View>: View {
     let isChosen: Bool
     var hangs = false
     var isPressed = false
+    var verticalInset = Space.xs
     @ViewBuilder let label: Label
 
     @Environment(\.isEnabled) private var isEnabled
@@ -142,7 +148,7 @@ struct DeskRowGround<Label: View>: View {
         label
             .environment(\.isDeskChosen, isChosen)
             .padding(.horizontal, Desk.halo)
-            .padding(.vertical, Space.xs)
+            .padding(.vertical, verticalInset)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background { shape.fill(Paint.text).opacity(ground) }
             .clickable(in: shape)
