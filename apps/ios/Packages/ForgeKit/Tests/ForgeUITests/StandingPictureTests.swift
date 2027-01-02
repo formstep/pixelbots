@@ -51,7 +51,10 @@ extension Pictures {
             (.goes, .good, (.good, .muted)), (.stopped, .bad, (.bad, .text)),
             (.failed, .bad, (.badSoft, .text)),
         ] {
+            // ImageRenderer cannot capture the live platform layer. Draw its
+            // first frame for alignment, as in the full-page mark tests.
             let words = SecondLineView(line: SecondLine(.status(Standing(mark, "zzz", tone))))
+                .environment(\.heldStep, 0)
                 .fixedSize().padding(Space.s).background(Paint.canvas)
                 .environment(\.dynamicTypeSize, .large).environment(\.colorScheme, .dark)
             let renderer = ImageRenderer(content: words)
