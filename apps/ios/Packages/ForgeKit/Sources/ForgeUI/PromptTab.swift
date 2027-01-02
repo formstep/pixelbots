@@ -12,7 +12,8 @@ struct PromptTab: ViewModifier {
             bottomTrailingRadius: joined ? 0 : corner, topTrailingRadius: corner)
         content
             .padding(.horizontal, Space.m)
-            .frame(height: joined ? Space.xxxl : Space.tap)
+            .padding(.vertical, Space.xs)
+            .frame(minHeight: joined ? Space.xxxl : Space.tap)
             .background(Paint.panel, in: shape)
             .overlay {
                 shape.strokeBorder(scheme == .dark ? Paint.edge : Paint.fieldEdge, lineWidth: Space.hair)

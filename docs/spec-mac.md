@@ -50,7 +50,6 @@ The chosen design is [the simpler apps](design/simple/README.md), with its `mac-
 precedence over earlier screen descriptions. The iPhone changes are separate from this Mac implementation.
 
 - **The translucent sidebar** has Bots above Projects, with the lead first, always large and fixed while the rest scrolls.
-  In dark mode the sidebar has a subtle blue gradient beside a pure black canvas.
   The lead’s present name and face open the one Chat (also ⌘1); its white waiting count stands alone, never beside a
   second needs-you mark. There is no Chat or Results row and no duplicate lead. `+` beside Projects and Bots
   begins the corresponding sentence in Chat. Quiet projects unfold in place. Bots itself opens everyone's timeline.

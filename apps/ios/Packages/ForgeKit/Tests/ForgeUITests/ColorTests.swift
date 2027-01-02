@@ -30,7 +30,7 @@ private func written(_ hex: UInt32, _ cover: Double) -> String {
 
 @Test func darkComposerStandsApartFromTheCanvas() {
     let surface = Paint.panel.values.dark
-    #expect(contrast(surface, Paint.canvas.values.dark) > 1.25)
+    #expect(contrast(Paint.edge.values.dark, Paint.canvas.values.dark) >= 3)
     #expect(contrast(Paint.edge.values.dark, surface) >= 3)
     #expect(contrast(Paint.muted.values.dark, surface) >= 4.5)
 }
@@ -70,8 +70,9 @@ private func written(_ hex: UInt32, _ cover: Double) -> String {
         $0.appearances?.contains(["appearance": "luminosity", "value": "dark"]) == true
     })
     let components = night.color.components
-    for channel in ["red", "green", "blue"] {
-        #expect(components[channel].flatMap(Double.init) == 0)
+    for (channel, shift) in [("red", 16), ("green", 8), ("blue", 0)] {
+        let value = try #require(components[channel].flatMap(Double.init))
+        #expect(UInt32((value * 255).rounded()) == (Paint.canvas.values.dark >> shift) & 0xff)
     }
     #expect(components["alpha"].flatMap(Double.init) == 1)
 }
@@ -129,12 +130,10 @@ func contrast(_ a: UInt32, _ b: UInt32) -> Double {
         environment.colorScheme = scheme
         return paint.resolve(in: environment).resolve(in: environment)
     }
-    let black = drawn(.canvas, .dark)
-    #expect(black.red == 0 && black.green == 0 && black.blue == 0 && black.opacity == 1)
-    let tint = drawn(.shade, .dark)
-    #expect(tint.blue > tint.green && tint.green > tint.red)
-    let grey = drawn(.shade, .light)
-    #expect(abs(grey.red - grey.green) < 0.002 && abs(grey.green - grey.blue) < 0.002)
+    for scheme in [ColorScheme.dark, .light] {
+        let grey = drawn(.shade, scheme)
+        #expect(abs(grey.red - grey.green) < 0.002 && abs(grey.green - grey.blue) < 0.002)
+    }
     let dark = drawn(.botSky, .dark)
     #expect(abs(dark.red - 0x7F / 255) < 0.002 && abs(dark.blue - 0xE0 / 255) < 0.002)
     let light = drawn(.botSky, .light)

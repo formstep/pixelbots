@@ -254,7 +254,7 @@ struct Over: View {
             } else if isDesk, text.hasPrefix("/") {
                 CommandLine(text: text)
             } else if let starts = Starts.writing(text, writer.place, preview, store.leader) {
-                StartsLine(starts: starts, looks: looks)
+                StartsLine(starts: starts, looks: looks, wraps: true)
                     .modifier(PromptTab())
                     .padding(.horizontal, Corner.field)
                     .onChange(of: starts, initial: true) { _, starts in
@@ -381,6 +381,7 @@ struct StartsLine: View {
     let looks: Looks
     var opens = false
     var mark: Standing?
+    var wraps = false
 
     @Environment(\.measures) private var measures
 
@@ -396,7 +397,8 @@ struct StartsLine: View {
             words
                 .type(.subheadline)
                 .foregroundStyle(starts.isBad ? Paint.text : .muted)
-                .lineLimit(1)
+                .lineLimit(wraps ? Fixed.recipientLines : 1)
+                .fixedSize(horizontal: false, vertical: true)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let mark, let symbol = mark.mark {

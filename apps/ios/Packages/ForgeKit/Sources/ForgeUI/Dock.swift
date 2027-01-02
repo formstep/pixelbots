@@ -417,7 +417,7 @@ struct Prompt: View {
         let isLarge = size.isAccessibilitySize
         let isEmpty = text.isEmpty
         // Keep the same field mounted while the controls move below it.
-        let isStacked = isRaised || isLarge || text.contains(where: \.isNewline)
+        let isStacked = isRaised || isLarge || !isEmpty
         let isResting = isLarge && !isEmpty && !isRaised
         let grownLines = Self.lines(in: room, measures, isStacked: isStacked)
         let lines = isResting ? min(Self.restingLines, grownLines) : grownLines
@@ -439,7 +439,6 @@ struct Prompt: View {
                 DraftField(
                     text: $text, hint: hint, lines: isAtRest ? lines : grownLines,
                     isWriting: isWriting)
-                    .tint(Paint.attention)
                     .modifier(AtMost(height: CGFloat(lines) * (measures.line + 1)))
                     .animation(Motion.keyboard, value: lines)
                     .overlay {
@@ -497,7 +496,7 @@ struct Prompt: View {
     }
 }
 
-/// The native material needs a light tint over the black canvas. Keep
+/// The native material needs a light tint over the charcoal canvas. Keep
 /// the same outline when the user turns transparency off.
 struct ControlGlass<Surface: InsettableShape>: ViewModifier {
     let shape: Surface
@@ -612,7 +611,7 @@ struct Disc: View {
     let spoken: LocalizedStringKey
     var act: (() -> Void)?
 
-    private var ink: Paint { act == nil ? .muted : .canvas }
+    private var ink: Paint { act == nil ? .muted : .onAccent }
 
     var body: some View {
         Button {
@@ -621,7 +620,7 @@ struct Disc: View {
             symbol.drawn(Fixed.discSymbol)
                 .foregroundStyle(ink)
                 .frame(width: Fixed.disc, height: Fixed.disc)
-                .background(act == nil ? Paint.raised : .attention, in: .circle)
+                .background(act == nil ? Paint.raised : .accentFill, in: .circle)
                 .lighterWhenOver(ink)
                 .frame(width: Space.tap, height: Space.tap)
         }

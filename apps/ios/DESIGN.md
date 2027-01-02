@@ -54,15 +54,16 @@ has no Files part. The pictures of the built app in dark and light are what we c
 
 ## Color
 
-A color is a role. Code and mockups use the role’s name. In dark mode the canvas and
-iPhone launch screen are pure black. Raised controls and bubbles stay charcoal. The Mac
-sidebar lets the desktop show through a faint blue wash. Light mode keeps its white canvas
-and neutral sidebar. Both apps use the same pixelbot colors.
+A color is a role. Code and mockups use the role's name, never a hex value. The ground, the greys,
+the text and the accent are the iPhone and the Mac app's own, as Onur asked on 2027-01-01, in both apps: soft charcoals like Claude's own app, not black; glass
+for the prompt, and a neutral accent, as bright as the ground is dark, in place of amber. The Mac app's sidebar alone has a neutral grey shade (`shade`). The bots' hues and what each other color means are the
+terminal's. The light values keep each role's hue and pass
+the contrast below.
 
 | Role | Dark | Light | What it's for |
 |---|---|---|---|
-| `canvas` | `#000000` | `#FFFFFF` | The ground of every screen. The box inside an ask |
-| `panel` | `#242424` | `#F0F2F5` | A light-mode sheet, your bubble, an ask's notice, a code block, the chip behind code in a line |
+| `canvas` | `#191919` | `#FFFFFF` | The ground of every screen. The box inside an ask |
+| `panel` | `#242424` | `#F0F2F5` | A sheet, your bubble, an ask's notice, a code block, the chip behind code in a line |
 | `raised` | `#2F2F2F` | `#E2E5EA` | The capsule of the chosen tab, the prompt's discs, a button or a choice, a picture's ground, a skeleton |
 | `field` | `#1D1D1D` | `#FFFFFF` | The prompt |
 | `field-edge` | white at 24% | black at 18% | The prompt's outline |
@@ -71,7 +72,7 @@ and neutral sidebar. Both apps use the same pixelbot colors.
 | `muted` | `#A6A6A6` | `#555A63` | Second lines, labels, times, fact names, Pixelbots’ lines, the prompt's hint, the other tabs |
 | `accent-fill` | `#FFFFFF` | `#1F2126` | The accent, the brightest thing on the screen: the count on Chat, the send button when it's ready, a first-run button |
 | `on-accent` | `#000000` | `#FFFFFF` | Text and symbols on `accent-fill` |
-| `shade` | `#518AD3` | `#A6A6A6` | A translucent blue tint in dark mode and grey in light mode |
+| `shade` | `#8C8C8C` | `#A6A6A6` | The neutral grey over the Mac app's sidebar, never more than a sixth of it |
 | `attention` | `#58ABFF` | `#0064CC` | The blue pixel dot for work that needs you |
 | `good` | `#86C79A` | `#1B6E3F` | The mark of "working", an added line |
 | `bad` | `#E39187` | `#AD3527` | The mark of "stopped", a warning's mark, Stop's square, a removed line, "Forget this Mac" |
@@ -113,31 +114,31 @@ must be seen needs 3 to 1.
 
 | Role | Dark on canvas | Dark on panel | Light on canvas | Light on panel |
 |---|---|---|---|---|
-| `text` | 18.43 | 13.62 | 19.57 | 17.45 |
-| `muted` | 8.63 | 6.38 | 6.93 | 6.18 |
-| `attention` | 8.68 | 6.42 | 5.68 | 5.07 |
-| `good` | 10.65 | 7.87 | 6.27 | 5.59 |
-| `bad` | 8.67 | 6.41 | 6.33 | 5.65 |
-| `bad-soft` | 8.48 | 6.27 | 6.54 | 5.83 |
-| `bot-sky` | 9.51 | 7.03 | 6.16 | 5.49 |
-| `bot-violet` | 8.87 | 6.55 | 6.63 | 5.91 |
-| `bot-teal` | 10.62 | 7.85 | 5.83 | 5.20 |
-| `bot-rose` | 9.78 | 7.23 | 6.12 | 5.46 |
-| `bot-lime` | 11.43 | 8.45 | 6.21 | 5.53 |
-| `bot-orchid` | 7.99 | 5.90 | 6.63 | 5.91 |
-| `bot-indigo` | 6.76 | 5.00 | 13.28 | 11.84 |
-| `bot-ice` | 16.01 | 11.84 | 9.89 | 8.82 |
-| `bot-straw` | 17.46 | 12.91 | 9.95 | 8.88 |
-| `bot-plum` | 6.41 | 4.74 | 13.60 | 12.12 |
-| `bot-moss` | 6.50 | 4.80 | 13.48 | 12.02 |
-| `bot-lilac` | 13.07 | 9.66 | 9.78 | 8.72 |
-| `mark-link` | 13.84 | 10.23 | 10.12 | 9.02 |
-| `code-keyword` | 9.16 | 6.77 | 6.56 | 5.85 |
-| `code-name` | 10.28 | 7.60 | 6.57 | 5.86 |
-| `code-string` | 12.74 | 9.42 | 6.45 | 5.75 |
-| `code-number` | 10.61 | 7.84 | 6.07 | 5.41 |
-| `edge` (needs 3) | 5.03 | 3.72 | 4.38 | 3.90 |
-| `accent-fill` as a mark (needs 3) | 21.00 | 15.52 | 16.11 | 14.36 |
+| `text` | 15.43 | 13.62 | 19.57 | 17.45 |
+| `muted` | 7.22 | 6.38 | 6.93 | 6.18 |
+| `attention` | 7.27 | 6.42 | 5.68 | 5.07 |
+| `good` | 8.92 | 7.87 | 6.27 | 5.59 |
+| `bad` | 7.26 | 6.41 | 6.33 | 5.65 |
+| `bad-soft` | 7.10 | 6.27 | 6.54 | 5.83 |
+| `bot-sky` | 7.96 | 7.03 | 6.16 | 5.49 |
+| `bot-violet` | 7.42 | 6.55 | 6.63 | 5.91 |
+| `bot-teal` | 8.89 | 7.85 | 5.83 | 5.20 |
+| `bot-rose` | 8.19 | 7.23 | 6.12 | 5.46 |
+| `bot-lime` | 9.57 | 8.45 | 6.21 | 5.53 |
+| `bot-orchid` | 6.69 | 5.90 | 6.63 | 5.91 |
+| `bot-indigo` | 5.66 | 5.00 | 13.28 | 11.84 |
+| `bot-ice` | 13.41 | 11.84 | 9.89 | 8.82 |
+| `bot-straw` | 14.62 | 12.91 | 9.95 | 8.88 |
+| `bot-plum` | 5.37 | 4.74 | 13.60 | 12.12 |
+| `bot-moss` | 5.44 | 4.80 | 13.48 | 12.02 |
+| `bot-lilac` | 10.95 | 9.66 | 9.78 | 8.72 |
+| `mark-link` | 11.58 | 10.23 | 10.12 | 9.02 |
+| `code-keyword` | 7.67 | 6.77 | 6.56 | 5.85 |
+| `code-name` | 8.61 | 7.60 | 6.57 | 5.86 |
+| `code-string` | 10.67 | 9.42 | 6.45 | 5.75 |
+| `code-number` | 8.88 | 7.84 | 6.07 | 5.41 |
+| `edge` (needs 3) | 4.21 | 3.72 | 4.38 | 3.90 |
+| `accent-fill` as a mark (needs 3) | 17.58 | 15.52 | 16.11 | 14.36 |
 
 | On another ground | Dark | Light |
 |---|---|---|
@@ -441,14 +442,14 @@ except beside a name.
 
 | Where | The room |
 |---|---|
-| Beside a name: over a message, over a card's text, in a card's head, in the line over the prompt, on a chip. Its middle is the middle of the name's capitals | 16 by 14 |
+| Beside a name: over a message, below a card’s description, in a card's head, in the line over the prompt, on a chip. Its middle is the middle of the name's capitals | 16 by 14 |
 | Beside a run's title | 24 by 21 |
 | A row's lead. An ask's head | 32 by 28 |
 | The list of bots | 40 by 35 |
 | A bot's own page, and the factory's chat before anything is said | 64 by 56 |
 
 A bot's face looks left and right while the bot works or while that one bot's own things load, never in the sidebar. While loading, “loading…” stands beside it, with no other spinner. With Reduce Motion the face stays still.
-- **Every other face is still:** over a finished message, over a card's text, in a card's head, in an ask, in the line
+- **Every other face is still:** over a finished message, below a card’s description, in a card's head, in an ask, in the line
   over the prompt, on a chip, and in a row whose bot is queued, needs you or waits. So is every face with Reduce
   Motion and while the Mac isn't reached. The word beside it says what goes on, so a still face loses nothing.
 - **In a row it begins `space-xs` under the row's top line** and ends with the second line, so it
@@ -812,15 +813,15 @@ The preview's height is a maximum, not a reserved letterbox: its visible bottom 
 Existing project, work, file and @bot names in messages are semibold and underlined, including your own. Keep a card’s number and full title. Use `Title #83` and `@bot` as text links. Keep faces outside bubbles. Link only destinations this app can open. Push in the current stack; Back restores position, focus and draft. On Mac mark the work’s project in the sidebar.
 
 The prompt is a vertical TextField. It uses Liquid Glass with a `panel` tint and `hair` outline in `edge`
-over black. Light mode uses a `field` tint and `field-edge` outline. Reduce Transparency
+over charcoal. Light mode uses a `field` tint and `field-edge` outline. Reduce Transparency
 keeps the same outline around a solid fill. At rest one line is `promptHeight` high. “Message lead · @ a bot” is Body
-`muted`. The microphone and Send sit at the trailing end and move below the draft while writing. Both have `tap` squares.
-Send is `muted` on `raised` until there's something to send, then `canvas` on
-`attention`. No attachment button until attaching works.
+`muted`. The microphone and Send sit at the trailing end and move below the draft during editing and while it has text. Both have `tap` squares.
+Send is `muted` on `raised` until there's something to send, then `on-accent` on
+`accent-fill`. No attachment button until attaching works.
 
 Recipient previews and errors keep their own readable ground above the prompt. They are not sent receipts and stay in Chat.
 
-The tab stands 32 points high, flush with the prompt. Continue the prompt’s `hair` outline in the same color around the tab’s top and sides, with no line across their join. On iPhone, reserve `space-m` of transparent tappable room above the tab, making its Button at least `tap` (44) each way. The prompt keeps its whole hit area.
+The tab stands at least 32 points high, flush with the prompt. The recipient preview wraps to a second line when needed. Continue the prompt’s `hair` outline in the same color around the tab’s top and sides, with no line across their join. On iPhone, reserve `space-m` of transparent tappable room above the tab, making its Button at least `tap` (44) each way. The prompt keeps its whole hit area.
 
 The tab's ground is solid `panel`, inset `r-field` from each side of the prompt.
 Round its top corners with `r-box`; its bottom is square. Use one leading Subheadline
@@ -1054,7 +1055,7 @@ on, so that it's told from one that's off at a glance. Fields stand on the promp
 yet asks one thing in a column of 420, in `title2`.
 
 **The sidebar** uses the Mac’s sidebar material behind the window, with a 32% canvas tint and a
-blue tint fading from 13% to 5% in dark mode and a neutral tint in light mode. Use solid `panel` for Reduce Transparency or Increase Contrast.
+neutral shade fading from 13% to 5%. Use solid `panel` for Reduce Transparency or Increase Contrast.
 The ideal `Desk.sidebar` width is 240. Chat (⌘1) stays above the scrolling Projects and Bots lists. It opens the factory’s chat
 and carries the waiting count. Each project shows its board icon in the iPhone hue, a blue dot when it needs you and its last-used time.
 Each pixelbot gets one named row, the lead first. The tooltip gives the current work or purpose.

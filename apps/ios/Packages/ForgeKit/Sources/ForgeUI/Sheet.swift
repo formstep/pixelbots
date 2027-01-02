@@ -11,7 +11,6 @@ struct Sheet<Content: View>: View {
     @ViewBuilder let content: Content
 
     /// The bar's height over the content, and the content's own.
-    @Environment(\.colorScheme) private var scheme
     @State private var bar: CGFloat = 0
     @State private var needs: CGFloat = 0
     /// The two, once they stand still.
@@ -56,7 +55,7 @@ struct Sheet<Content: View>: View {
             try? await Task.sleep(for: Motion.layout)
             if !Task.isCancelled { settled = requestedHeight }
         }
-        .presentationBackground(scheme == .dark ? Paint.canvas : .panel)
+        .presentationBackground(Paint.panel)
         .onPreferenceChange(SheetPageHeight.self) { pageHeight = $0 }
         .presentationDetents([detent])
         .presentationDragIndicator(.visible)

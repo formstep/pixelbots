@@ -190,6 +190,8 @@ enum Fixed {
     // Accessibility text on a project row always gets as many lines as it needs.
     static let projectNameLines = 1
     static let projectDetailLines = 2
+    /// Leave the editor reachable even for a very long unknown mention.
+    static let recipientLines = 2
     /// The square the camera looks through, the mark in each of its corners,
     /// how thick that is, and how far in it stands.
     static let finder: CGFloat = 264

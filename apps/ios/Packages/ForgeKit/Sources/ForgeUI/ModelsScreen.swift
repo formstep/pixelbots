@@ -10,7 +10,6 @@ struct ModelsScreen: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.measures) private var measures
-    @Environment(\.colorScheme) private var scheme
     @State private var late = false
     @State private var contentHeight: CGFloat = 0
     @State private var barHeight: CGFloat = 0
@@ -102,7 +101,7 @@ struct ModelsScreen: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { barHeight = $0 }
-        .background(scheme == .dark ? Paint.canvas : .panel)
+        .background(Paint.panel)
         .navigationTitle("Models")
         .toolbarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .principal) { BarTitleView(title: "Models") } }

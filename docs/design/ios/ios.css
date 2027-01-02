@@ -24,10 +24,10 @@
 
 :root {
   /* color, dark */
-  --canvas: #000000;
+  --canvas: #191919;
   --panel: #242424;
   --raised: #2F2F2F;
-  --field: #1D1D1D;           /* the message field: raised above the page in dark, white in light */
+  --field: #1D1D1D;           /* the message field: darker than the page in dark, white in light */
   --field-edge: rgba(255, 255, 255, 0.24);
   --rule: #2F2F2F;
   --edge: #7C7C7C;
@@ -36,7 +36,7 @@
   --accent: #FFFFFF;
   --accent-fill: #FFFFFF;
   --on-accent: #000000;
-  --shade: #518AD3;
+  --shade: #8C8C8C;
   --attention: #58ABFF;
   --good: #86C79A;
   --bad: #E39187;

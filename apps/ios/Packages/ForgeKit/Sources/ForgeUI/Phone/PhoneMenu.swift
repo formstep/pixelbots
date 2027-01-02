@@ -39,10 +39,8 @@ struct PhoneMenu: View {
                 Section { Button("Pair again", systemImage: "qrcode", action: again.act) }
             }
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.headline.weight(.semibold))
-                .foregroundStyle(Paint.text)
-                .frame(minHeight: Space.tap)
+            Label("More", systemImage: "ellipsis")
+                .labelStyle(.iconOnly)
         }
         .accessibilityLabel("More")
     }
