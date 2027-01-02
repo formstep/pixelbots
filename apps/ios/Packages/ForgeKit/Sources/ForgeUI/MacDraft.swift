@@ -5,7 +5,7 @@ import SwiftUI
 /// An explicitly measured stand-in for Mac picture tests, never shipped on
 /// iPhone. SwiftUI's AppKit field adapter can retain an earlier font's height
 /// even with a correctly sized parent and a correct native sizeThatFits.
-/// These tests check the surrounding layout; ForgeLayoutTests checks the
+/// These tests check the surrounding layout; PixelbotsLayoutTests checks the
 /// actual SwiftUI field on iOS, including its identity, focus and selection.
 struct MacDraft: NSViewRepresentable {
     @Binding var text: String

@@ -1235,9 +1235,9 @@ other than a file's trust.
 apps/ios/
   DESIGN.md             how it looks (the designer's)
   project.yml           the Xcode project, as text (§8.11)
-  Config/               Forge.xcconfig; Local.xcconfig for your team and bundle id, not committed
-  App/                  ForgeApp.swift (the entry), Assets.xcassets, Localizable.xcstrings,
-                        Forge.entitlements, PrivacyInfo.xcprivacy
+  Config/               Pixelbots.xcconfig; Local.xcconfig for your team and bundle id, not committed
+  App/                  PixelbotsApp.swift (the entry), Assets.xcassets, Localizable.xcstrings,
+                        Pixelbots.entitlements, PrivacyInfo.xcprivacy
   Packages/
     ForgeKit/           everything that needs no iPhone: pure Swift, built and tested on a Mac
     ForgePhone/         the Rust package for Swift, the connection through the relay, the keys
@@ -1489,7 +1489,7 @@ as it does any text, and nobody merges an `.xcodeproj`.
 
 - Deployment target 27.0; device family iPhone; upright only; Swift 6.
 - The bundle id and the team come from `Config/Local.xcconfig` (`FORGE_BUNDLE_ID`,
-  `DEVELOPMENT_TEAM`), which isn't committed; `Config/Forge.xcconfig` has a placeholder that
+  `DEVELOPMENT_TEAM`), which isn't committed; `Config/Pixelbots.xcconfig` has a placeholder that
   builds for the simulator without signing.
 - Info.plist: `NSCameraUsageDescription` ([§5.1](#51-first-run)); `NSFaceIDUsageDescription`,
   "Pixelbots asks for Face ID before it sends your answer to a bot, and to open the app.";

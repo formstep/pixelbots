@@ -10,8 +10,8 @@ options:
     iOS: "27.0"
 
 configFiles:
-  Debug: Config/Forge.xcconfig
-  Release: Config/Forge.xcconfig
+  Debug: Config/Pixelbots.xcconfig
+  Release: Config/Pixelbots.xcconfig
 
 settings:
   base:
@@ -29,7 +29,7 @@ schemes:
   Pixelbots:
     build:
       targets:
-        Forge: all
+        Pixelbots: all
     run:
       config: Debug
     test:
@@ -38,10 +38,10 @@ schemes:
       commandLineArguments:
         "-demo": true
       targets:
-        - ForgeLayoutTests
+        - PixelbotsLayoutTests
 
 targets:
-  Forge:
+  Pixelbots:
     type: application
     productName: Pixelbots
     platform: iOS
@@ -58,7 +58,7 @@ targets:
         SUPPORTS_MACCATALYST: NO
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
         CODE_SIGN_STYLE: Automatic
-        CODE_SIGN_ENTITLEMENTS: App/Forge.entitlements
+        CODE_SIGN_ENTITLEMENTS: App/Pixelbots.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Pixelbots
@@ -71,14 +71,15 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
 
-  ForgeLayoutTests:
+  PixelbotsLayoutTests:
     type: bundle.unit-test
     platform: iOS
     sources:
       - LayoutTests
-      - Packages/ForgeKit/Tests/ForgeUITests/StagedLink.swift
+      - path: Packages/ForgeKit/Tests/ForgeUITests/StagedLink.swift
+        group: LayoutTests
     dependencies:
-      - target: Forge
+      - target: Pixelbots
       - package: ForgeKit
     settings:
       base:

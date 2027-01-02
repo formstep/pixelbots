@@ -14,6 +14,7 @@ final class PhoneStage {
     private let previous: UIWindow?
 
     init(_ session: Session, tab: Tabs, draft: String, scheme: ColorScheme) throws {
+        whereabouts.show(try XCTUnwrap(session.shown?.id))
         whereabouts.tap(tab)
         whereabouts.draft = draft
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
