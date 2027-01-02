@@ -54,8 +54,11 @@ struct MacDraft: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: MacDraftField, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite else { return nil }
+        // SwiftUI proposes an alignment rect. AppKit wraps at the full
+        // field width, including the space outside that rect on both sides.
+        let frame = nsView.frame(forAlignmentRect: CGRect(x: 0, y: 0, width: width, height: 0))
         let height = nsView.sizeThatFits(
-            CGSize(width: width, height: .greatestFiniteMagnitude)).height
+            CGSize(width: frame.width, height: .greatestFiniteMagnitude)).height
         return CGSize(width: width, height: height)
     }
 
