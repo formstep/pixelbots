@@ -58,7 +58,7 @@ struct PhoneProjectLine<End: View>: View {
             VStack(alignment: .leading, spacing: Space.xs) {
                 line {
                     Text(verbatim: name).type(.body).foregroundStyle(isQuiet ? Paint.muted : .text)
-                        .lineLimit(size.isAccessibilitySize ? nil : 1)
+                        .lineLimit(size.isAccessibilitySize ? nil : Fixed.projectNameLines)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     HStack(spacing: Space.m) { end }
                         .fixedSize(horizontal: !size.isAccessibilitySize, vertical: true)
@@ -67,7 +67,7 @@ struct PhoneProjectLine<End: View>: View {
                     HStack(spacing: Space.s) {
                         if let detail {
                             Text(verbatim: held(detail)).type(.subheadline).foregroundStyle(Paint.muted)
-                                .lineLimit(size.isAccessibilitySize ? nil : 2)
+                                .lineLimit(size.isAccessibilitySize ? nil : Fixed.projectDetailLines)
                         }
                         Spacer(minLength: 0)
                         if isNew { Unread() }
