@@ -39,7 +39,7 @@ private func written(_ hex: UInt32, _ cover: Double) -> String {
 
 @Test func theColorsAreDesignMds() throws {
     var seen: [String] = []
-    for row in try rows(after: "## Color", until: "**What a color means") {
+    for row in try rows(after: "## Colors", until: "**What a color means") {
         let roles = names(row[0])
         // `stage`, `on-stage` are one row and the same in both.
         let cells = { (cell: String) in names(cell).isEmpty ? [cell] : names(cell) }

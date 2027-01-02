@@ -1,8 +1,21 @@
 # Product: Pixelbots for iPhone
 
-Who the iPhone app is for and what it must do, for whoever designs or builds its screens. It adds
-to [PRODUCT.md](../../PRODUCT.md) at the repository's root, which holds for all of Pixelbots: its
-positioning, personality, anti-references and design principles apply here and aren't said again.
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+ios
+
+## Product Purpose
+
+Check work running on the Mac, answer a waiting question and talk to the team from a paired iPhone.
+
+## Positioning
+
+The iPhone connects to the same factory that runs on the Mac. A person can answer a
+question while away and find the decision in the same Chat when they return.
+The [shared product principles](../../PRODUCT.md#product-principles) apply here.
+
 What each screen does is in [docs/spec-ios.md](../../docs/spec-ios.md), and what a phone may see
 and do is in [docs/spec-relay.md](../../docs/spec-relay.md) and
 [ADR 42](../../forge/knowledge/adr/0042-a-phone-reaches-forge-through-a-relay-that-cant-read-it.md).
@@ -11,16 +24,26 @@ Where this file and they differ, they decide. How the app looks is in [DESIGN.md
 Everything here was decided by Onur or follows from those files. What isn't decided is under
 [Open](#open).
 
-## Who it's for
+## Users
 
 Anyone who runs Pixelbots on a Mac and has an iPhone. They're away from the Mac, or it's in another
 room, and the bots go on working. The phone is in one hand, often for less than a minute, often
 because a notification said a bot needs them.
 
-They paired the phone once, by scanning a code their Mac showed. They have no account, and
-they installed nothing but the app.
+## Operating Context
 
-## The jobs, in order of care
+The person pairs the phone with a code from their Mac. The iPhone app needs no separate
+Pixelbots account.
+
+## Evidence on Hand
+
+Use the [demo screens](DESIGN.md#the-places) for visual review and the
+[SwiftUI tests](Packages/ForgeKit/Tests/ForgeUITests) for interaction and layout checks.
+The guide distinguishes current app captures from older mockups.
+
+## Product Principles
+
+### The jobs, in order of care
 
 1. **Answer.** A bot waits. The person reads what it asks, whole, and answers with one tap, or
    with one tap and a look at the phone.
@@ -32,7 +55,9 @@ they installed nothing but the app.
 Job to be done: "When a bot needs me and I'm not at my Mac, show me exactly what it asks, let me
 answer in a moment, and let me put the phone away."
 
-## What the app must do
+## Capabilities and Constraints
+
+### What the app must do
 
 - **Be simple enough that anyone understands it** (Onur, 2026-12-31). Whoever holds the phone may
   never have written code. A bot "is working", "is finished", "got stuck" or "needs you". How it

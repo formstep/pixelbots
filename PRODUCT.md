@@ -1,9 +1,20 @@
 # Pixelbots
 
-## Who it’s for
+<!-- impeccable:product-schema 1 -->
 
-Technical people who use Git, including people who rarely open a terminal. One person
-directs a team of AI bots from a Mac and can check in from a paired iPhone.
+## Platform
+
+adaptive
+
+## Product Purpose
+
+One person directs a team of pixelbots from a Mac and checks in from a paired iPhone.
+They ask for an outcome in Chat, review the result and decide when a bot needs permission.
+
+## Users
+
+Pixelbots serves technical people who use Git, including those who rarely open a terminal.
+They need to see what changed and how the bot checked it.
 
 | Someone asks | A useful result shows |
 | --- | --- |
@@ -11,19 +22,25 @@ directs a team of AI bots from a Mac and can check in from a paired iPhone.
 | Find out why two reports disagree. | The figures, their sources and the definition that changed the total. |
 | Support partial refunds. | The receipt before and after, and what the tests covered. |
 
-## Why Git?
+## Positioning
+
+A factory keeps its team’s roles, skills, rules and routines in files that people can
+review and share through Git. Each Mac keeps its own chats, runs and board.
+
+### Why Git?
 
 The instructions behind a result deserve the same review as the result itself.
 If two reports count active customers differently, the team can agree on a definition
 and commit it to the shared glossary. A teammate can inspect the diff, reuse the
 definition or revert it later.
 
-Pixelbots calls the team, its projects and its rules a **factory**. The
-[factory folder](docs/guide/bots.md) holds the team’s roles, skills, rules and
-routines. People can share those files through Git. Each Mac keeps its own chats,
-runs and board.
+## Operating Context
 
-## How it should feel
+Pixelbots calls the team, its projects and its rules a **factory**. The Mac runs the
+factory and holds its [factory folder](docs/guide/bots.md). The iPhone lets its owner
+read updates, answer questions and direct the work while away from the Mac.
+
+## Product Principles
 
 Ask the lead for an outcome, get on with your day, then see what changed and what
 needs a decision. Use calm, specific language. Show the result and how the bot checked
@@ -42,7 +59,7 @@ raw markup and generic approval prompts.
   Pair status symbols with words. Keyboard and pointer actions authorize the same thing.
   Reserve animation for movement.
 
-## Where it’s going
+## Capabilities and Constraints
 
 Let bots handle more routine work within explicit limits. Before adding a control,
 check whether the person can ask for the change in Chat.
@@ -52,7 +69,14 @@ settings and confirms project or bot deletion. Bots cannot perform those deletio
 [ADR 72](forge/knowledge/adr/0072-a-factory-runs-under-its-lead-with-an-enforced-edge.md)
 remains inactive until separately authorized.
 
-## Design references
+## Evidence on Hand
+
+The [demo factory screen list](apps/ios/DESIGN.md#the-places) names the screens
+that can be opened with sample data. Use those screens and the
+[app tests](apps/ios/Packages/ForgeKit/Tests/ForgeUITests) to check layout and behavior.
+The examples above describe tasks and expected evidence.
+
+### Design references
 
 The specification decides behavior.
 

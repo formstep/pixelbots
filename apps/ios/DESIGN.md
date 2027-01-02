@@ -52,7 +52,7 @@ has no Files part. The pictures of the built app in dark and light are what we c
 | … | How much have I used? What can I change here? | Usage & limits, Settings, and the factory and pairing choices when needed |
 | First run | How do I reach my Mac? | Scanning, pasting a code, the six digits |
 
-## Color
+## Colors
 
 A color is a role. Code and mockups use the role's name, never a hex value. The ground, the greys,
 the text and the accent are the iPhone and the Mac app's own, as Onur asked on 2027-01-01, in both apps: soft charcoals like Claude's own app, not black; glass
@@ -161,7 +161,7 @@ must be seen needs 3 to 1.
 **Increase Contrast:** not designed yet. Until it is, the app takes the system's behavior for its
 own controls and keeps these values. It's listed under [Not settled](#not-settled).
 
-## Type
+## Typography
 
 Two faces, by the system's text styles, so every size follows Dynamic Type. No size is written
 as a number in a view.
@@ -1231,7 +1231,7 @@ selection or picture use a fade rather than movement.
   box, facts, answers; a command is read as it's written, with the marks for hidden characters; a
   signed answer reads "Allow once, asks for Face ID". After an answer VoiceOver goes to the next ask's
   head. A limit reads "session, 93 percent, nearly used, resets 14:05". A picture reads who sent it and when.
-- **Contrast:** the table under [Color](#color). No text is set at less than 4.5 to 1 but a
+- **Contrast:** the table under [Colors](#colors). No text is set at less than 4.5 to 1 but a
   control that's off.
 - **Color is never alone:** a state has a mark and a word, or for "working" on the Mac a mark that no other state has, a change has "+" and "−", a link is
   underlined, a refusal has `crack` and words.
