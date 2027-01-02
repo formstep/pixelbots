@@ -47,9 +47,12 @@ struct OriginalCardPage: View {
                     let cards = store.linkedCards(in: .card(number))
                     let style = MarkdownStyle.asked(by: detail.written.by, naming: Set(store.team.map(\.id)))
                     PhoneSection(name: isDesk ? "What was asked" : "Details")
-                    WrittenBy(written: detail.written, looks: seen.looks)
+                    WrittenBy(written: detail.written, looks: seen.looks, placement: isDesk ? .above : .introduction)
                     ForEach(reading.pieces, id: \.self) { parts in
                         MarkdownPiece(reading: reading, parts: parts, cards: cards, style: style).equatable()
+                    }
+                    if !isDesk {
+                        WrittenBy(written: detail.written, looks: seen.looks, placement: .footer)
                     }
                 }
             }

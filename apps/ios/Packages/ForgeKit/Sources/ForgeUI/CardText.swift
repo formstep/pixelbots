@@ -59,24 +59,30 @@ extension MarkdownStyle {
 struct WrittenBy: View {
     let written: Written
     let looks: Looks
+    /// On a detail page, keep the spoken attribution ahead of Markdown
+    /// headings while placing the visible credit after the description.
+    enum Placement { case above, introduction, footer }
+    var placement: Placement = .above
 
     @Environment(\.measures) private var measures
 
     var body: some View {
-        if !written.hasKnownAuthor {
+        if placement == .footer {
+            if written.hasKnownAuthor, written.by != .you {
+                attribution.padding(.top, Space.s).accessibilityHidden(true)
+            }
+        } else if placement == .introduction || !written.hasKnownAuthor || written.by == .you {
             heard(Color.clear.frame(height: measures.line))
                 .padding(.bottom, -measures.line)
         } else {
-            attribution
+            heard(attribution).padding(.bottom, Space.m)
         }
     }
 
     @ViewBuilder private var attribution: some View {
         switch written.by {
         case .you:
-            // On the text's first line, so that it takes no room.
-            heard(Color.clear.frame(height: measures.line))
-                .padding(.bottom, -measures.line)
+            EmptyView()
         case .bot(let bot):
             let look = looks[bot]
             let name = Text(verbatim: inALine(bot))
@@ -90,14 +96,11 @@ struct WrittenBy: View {
     }
 
     private func drawn(_ who: Text, @ViewBuilder mark: () -> some View) -> some View {
-        heard(
-            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                mark()
-                who.foregroundStyle(Paint.muted)
-            }
-            .type(.subheadline)
-        )
-        .padding(.bottom, Space.m)
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            mark()
+            who.foregroundStyle(Paint.muted)
+        }
+        .type(.subheadline)
     }
 
     private func heard(_ content: some View) -> some View {

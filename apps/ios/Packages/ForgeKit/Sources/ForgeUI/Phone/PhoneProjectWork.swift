@@ -25,8 +25,11 @@ struct PhoneProjectWork {
 
     static func standing(_ card: CardInfo) -> Standing? {
         if let state = card.state { return state }
+        // Compact rows omit waits-for-cards and needs-a-bot. A labeled
+        // status must not claim that a blocked card is ready.
+        if let explicit = card.standing { return .of(explicit) }
         if card.shownIn.actsAs == .known(.done) { return .done }
-        if card.standing == nil, card.run?.status == .known(.failed) { return .failed }
+        if card.run?.status == .known(.failed) { return .failed }
         return nil
     }
 

@@ -27,20 +27,21 @@ struct PhoneWorkNow: View {
             } else {
                 PhoneSection(name: card.waitsForYou ? "Now" : "Latest update")
             }
-            VStack(alignment: .leading, spacing: Phone.bubbleGap) {
+            VStack(alignment: .leading, spacing: Space.l) {
                 if let words, !words.isEmpty {
                     let reading = readings.of("update", words, isWriting: writing)
                     let stamp = reply == nil ? message?.tsMs ?? run?.updatedAtMs : run?.updatedAtMs
-                    BotBubbles(
-                        reading: reading, parts: reading.parts.indices,
-                        cards: store.linkedCards(in: .card(card.number)),
-                        author: author(bot, at: stamp, writing: writing)
-                    ) { EmptyView() }
-                    .modifier(OpensCards())
+                    update(bot, at: stamp, writing: writing) {
+                        MarkdownPiece(
+                            reading: reading, parts: reading.parts.indices,
+                            cards: store.linkedCards(in: .card(card.number)), startsTight: true
+                        )
+                        .equatable()
+                        .modifier(OpensCards())
+                    }
                 }
-                let statusAuthor = author(run?.bot ?? bot, at: run?.updatedAtMs)
                 if let failure, !failure.isEmpty {
-                    BotBubble(author: statusAuthor) {
+                    update(run?.bot ?? bot, at: run?.updatedAtMs) {
                         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                             Symbol.failed.drawn(Space.l).foregroundStyle(Paint.failed)
                                 .accessibilityLabel("Failed")
@@ -48,7 +49,7 @@ struct PhoneWorkNow: View {
                         }
                     }
                 } else if words?.isEmpty != false {
-                    BotBubble(author: statusAuthor) {
+                    update(bot, at: run?.updatedAtMs) {
                         SecondLineView(line: PhoneProjectWork.second(card))
                     }
                 }
@@ -63,9 +64,15 @@ struct PhoneWorkNow: View {
         }
     }
 
-    private func author(_ bot: String?, at stamp: Int?, writing: Bool = false) -> Who? {
-        guard let bot else { return nil }
-        return Who(name: inALine(bot), look: seen.looks[bot],
-                   time: stamp.map { seen.moment.when($0) }, isWriting: writing)
+    private func update(
+        _ bot: String?, at stamp: Int?, writing: Bool = false, @ViewBuilder content: () -> some View
+    ) -> some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            if let bot {
+                Who(name: inALine(bot), look: seen.looks[bot],
+                    time: stamp.map { seen.moment.when($0) }, isWriting: writing)
+            }
+            content()
+        }
     }
 }

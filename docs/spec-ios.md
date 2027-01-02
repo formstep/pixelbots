@@ -693,11 +693,15 @@ request when available. Keep the draft for that card. Back returns to the previo
 page. The open card’s own number ends its heading. Omit the list of cards that follow it. Other card numbers in its request link
 only when known (§5.4).
 
-Below the title, group the project and bot links and any work state in evenly spaced chips
-without separators. Tint failures red. Put updates in chat bubbles before the original request, with the pixelbot’s name and time inside each bubble and use **Latest update** for finished work. Under way, **Now** has the bot's last words from the existing card history, its failure reason
+Below the title, put a label above each chip’s value. Cards show Project, Status with its
+mark and Assigned to. Results show Project and Completed by. Use the pixelbot’s own face
+alongside its name, space chips evenly without separators and tint failures red.
+Show each update directly on the page before the original request, with the pixelbot’s name
+and time above its words. Use **Latest update** for finished work. Under way, **Now** has the bot's last words from the existing card history, its failure reason
 when known, and **Stop** after confirmation, disabled while the Mac is away. An accepted result changes the head to its result
 sentence, with an inline card link, project and bot, whole Before and After pictures and **What was tried** before
-the original request under **Details**. A merely finished or unaccepted card never receives this
+the original request under **Details**. Place the visible author credit below the description.
+VoiceOver announces the author before the text. A merely finished or unaccepted card never receives this
 accepted presentation. Missing work says “This work isn't here any more.” and cannot write.
 
 The prompt writes about this work (§5.4). “Not yet” on its question opens Chat with `#83 ` begun,

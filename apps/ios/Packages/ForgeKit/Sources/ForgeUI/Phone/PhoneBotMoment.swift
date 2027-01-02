@@ -21,16 +21,17 @@ struct PhoneBotMoment: View {
             if case .card(let number) = moment.place,
                 let project = store.boards.value?.first(where: { $0.numbers.contains(number) })?.project
             {
-                if run?.state == .working {
-                    var working = Standing.working
-                    working.word = inALine(project)
-                    return SecondLine(.status(working))
+                if var state = run?.state {
+                    state.word = inALine(project)
+                    return SecondLine(.status(state))
                 }
                 return SecondLine(.words(inALine(project)))
             }
             return SecondLine(run.map { .status($0.state) })
         }
-        return SecondLine(.words("finished"))
+        var finished = Standing.done
+        finished.word = "finished"
+        return SecondLine(.status(finished))
     }
 
     var body: some View {

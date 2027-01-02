@@ -35,7 +35,7 @@ struct PhoneResultCard: View {
                     InlineCardTitle(title: words, number: result.card)
                         .type(.headline).foregroundStyle(Paint.text)
                     Flowing {
-                        Text(verbatim: inALine(result.bot)).type(.subheadline).foregroundStyle(Paint.muted)
+                        PhoneBotName(bot: result.bot, looks: seen.looks).foregroundStyle(Paint.muted)
                             .metadataChip(onPanel: true)
                         ResultCaption(result: result, moment: seen.moment).type(.subheadline)
                             .metadataChip(onPanel: true)

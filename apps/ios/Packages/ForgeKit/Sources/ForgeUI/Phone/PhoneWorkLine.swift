@@ -21,6 +21,18 @@ struct PhoneWorkLine: View {
         return (second, true, nil)
     }
 
+    /// SecondLine draws known status marks itself. Keep a neutral icon
+    /// beside an unassigned card, a project or a state sent by a newer Mac.
+    private var fallbackMark: Symbol? {
+        switch second.parts.first {
+        case .status(let state):
+            if state.mark != nil { return nil }
+            return state == .of(.known(.needsABot)) ? .noBot : .tooMany
+        case .words: return look == nil ? .noBot : nil
+        case nil: return nil
+        }
+    }
+
     var body: some View {
         let metadata = byline
         HStack(alignment: .top, spacing: Phone.workGap) {
@@ -33,8 +45,13 @@ struct PhoneWorkLine: View {
                 InlineCardTitle(title: title, number: number).type(.body).foregroundStyle(Paint.text)
                 Flowing {
                     if !metadata.line.parts.isEmpty {
-                        SecondLineView(line: metadata.line)
-                            .metadataChip(failed: metadata.failed)
+                        HStack(spacing: Space.xs) {
+                            if let mark = fallbackMark {
+                                mark.drawn(Space.l).foregroundStyle(Paint.muted).accessibilityHidden(true)
+                            }
+                            SecondLineView(line: metadata.line)
+                        }
+                        .metadataChip(failed: metadata.failed)
                     }
                     if let time {
                         Text(verbatim: time).type(.subheadline).foregroundStyle(Paint.muted)

@@ -20,7 +20,7 @@ struct PhoneProjectDone: View {
             PhoneStrip {
                 HStack(alignment: .top, spacing: Space.m) {
                     ForEach(results.prefix(3), id: \.card) { result in
-                        Opening(place: .card(result.card), spoken: "\(flowing(result.words)), \(seen.moment.heading(result.atMs)). Opens the work") {
+                        Opening(place: .card(result.card), spoken: "\(flowing(result.words)), \(inALine(result.bot)), \(seen.moment.heading(result.atMs)). Opens the work") {
                             VStack(alignment: .leading, spacing: Space.s) {
                                 if result.has(.after) {
                                     PhoneResultImage(store: store, result: result, side: .after, retries: false)
@@ -31,7 +31,9 @@ struct PhoneProjectDone: View {
                                 InlineCardTitle(title: flowing(result.words), number: result.card)
                                     .type(.subheadlineSemibold).foregroundStyle(Paint.text)
                                 Flowing {
-                                    ResultCaption(result: result, moment: seen.moment).type(.footnote)
+                                    PhoneBotName(bot: result.bot, looks: seen.looks).foregroundStyle(Paint.muted)
+                                        .metadataChip(onPanel: true)
+                                    ResultCaption(result: result, moment: seen.moment).type(.subheadline)
                                         .metadataChip(onPanel: true)
                                 }
                             }

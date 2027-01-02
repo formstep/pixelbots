@@ -9,7 +9,7 @@ import Testing
 @MainActor
 @Suite(.serialized) struct FailedRun {
     nonisolated static let answer = """
-        {"run": {"number": 145, "id": "01JFW6ZK3T0000000000000145", "bot": "developer", "channel": "#84",
+        {"run": {"number": 145, "id": "01JFW6ZK3T0000000000000145", "bot": "backend-developer", "channel": "#84",
          "status": "failed", "wait_reason": null, "standing": "failed", "authorization": "you_confirmed",
          "mode": "autonomous", "created_at_ms": 1798105800000, "updated_at_ms": 1798106280000,
          "error": "\(why)", "tokens_in": 52000, "tokens_out": 4000,
@@ -33,8 +33,8 @@ import Testing
         let run = String(decoding: try JSONSerialization.data(withJSONObject: runObject), as: UTF8.self)
         let card = """
             {"card": {"number": 84, "column": "in_progress", "title": "Retry a failed payment",
-             "project": "shop", "priority": "normal", "assignee": {"bot": "developer"},
-             "run": {"number": 145, "bot": "developer", "status": "failed"},
+             "project": "shop", "priority": "normal", "assignee": {"bot": "backend-developer"},
+             "run": {"number": 145, "bot": "backend-developer", "status": "failed"},
              "description": "Keep the payment safe.", "created_at_ms": 1798100000000,
              "updated_at_ms": 1798106280000}, "tainted": false, "description_by": "you"}
             """
@@ -57,21 +57,26 @@ import Testing
         let failure = try #require(workHeard.first { $0.label == reason })
         #expect(!workHeard.contains { $0.label.contains("content from outside") })
         let time = demo.seen().moment.when(1798106280000)
-        let bylines = workHeard.filter { $0.label.contains("developer") && $0.label.contains(time) }
+        let bylines = workHeard.filter { $0.label.contains("backend-developer") && $0.label.contains(time) }
         #expect(bylines.count == (failureOnly ? 1 : 2))
         let last = try #require(bylines.last)
         #expect(last.frame.maxY <= failure.frame.minY)
         #expect(!workHeard.contains { $0.label == time })
-        let failedChip = try #require(workHeard.first { $0.label == "failed" })
+        let failedChip = try #require(workHeard.first { $0.label == "Status: failed" })
         #expect(failedChip.frame.maxY <= failure.frame.minY)
         let picture = try work.picture()
         #expect(picture.has(.bad, in: failedChip.frame, setting.scheme))
-        func inBubble(_ frame: CGRect) -> Bool {
-            let padding = CGRect(x: Phone.pageInset + Space.s, y: frame.midY, width: Space.xs, height: 1)
-            return picture.isOnly(.panel, in: padding, setting.scheme)
+        let icon = try #require(workHeard.first { $0.label == "Failed" })
+        #expect(icon.frame.minX == Phone.pageInset)
+        #expect(abs(failure.frame.minX - icon.frame.maxX - Space.s) < 1)
+        let assignee = try #require(workHeard.first { $0.label == "Assigned to: backend-developer" })
+        let look = try #require(demo.store.looks["backend-developer"])
+        #expect(picture.hasFace(look.hue, in: assignee.frame))
+        for byline in bylines {
+            #expect(byline.frame.minX == Phone.pageInset)
+            #expect(picture.hasFace(look.hue, in: byline.frame))
         }
-        #expect(inBubble(failure.frame))
-        for byline in bylines { #expect(inBubble(byline.frame)) }
+        #expect(picture.has(.failed, in: failedChip.frame, setting.scheme))
         let reply = workHeard.first { $0.label == "The payment was not retried." }
         if failureOnly {
             #expect(reply == nil)
@@ -79,7 +84,7 @@ import Testing
             #expect(!workHeard.contains { $0.label == "got stuck" })
         } else {
             let words = try #require(reply)
-            #expect(inBubble(words.frame))
+            #expect(words.frame.minX == Phone.pageInset)
             let first = try #require(bylines.first)
             #expect(first.frame.maxY <= words.frame.minY)
             #expect(words.frame.maxY < last.frame.minY)
@@ -94,7 +99,7 @@ import Testing
         let original = try await Stage(PushedScreen(session: demo.session, place: place, tab: .bots),
                                        of: demo.session, setting, whereabouts, at: place)
         let labels = try await original.heard().map(\.label)
-        #expect(labels.contains("failed"))
+        #expect(labels.contains("Status: failed"))
         #expect(labels.contains("Column: In progress"), "\(labels)")
     }
 

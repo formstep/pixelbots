@@ -38,10 +38,10 @@ import Testing
         #expect(who.label == "\(Self.before)lead")
         #expect(who.role == "AXHeading")
         let text = try #require(heard.first { $0.label == Self.asks })
-        #expect(abs(text.frame.minY - who.frame.maxY - Space.m) < 1)
+        #expect(who.frame.minY == text.frame.minY)
         let drawn = try stage.picture()
-        #expect(drawn.has(.botSky, in: who.frame, setting.scheme))
-        #expect(!drawn.has(.bad, in: who.frame, setting.scheme))
+        #expect(drawn.has(.botSky, in: creditBelow(text.frame), setting.scheme))
+        #expect(!drawn.has(.bad, in: creditBelow(text.frame), setting.scheme))
         #expect(!drawn.has(.bad, setting.scheme))
         #expect(!heard.contains { $0.label.hasPrefix("lead, ") }, "it's no message")
     }
@@ -77,10 +77,10 @@ import Testing
             let who = try #require(heard.first { $0.label.hasPrefix(Self.before) })
             #expect(who.label == "\(Self.before)\(name)")
             let text = try #require(heard.first { $0.label == Self.asks })
-            #expect(abs(text.frame.minY - who.frame.maxY - Space.m) < 1)
+            #expect(who.frame.minY == text.frame.minY)
             let drawn = try stage.picture()
-            #expect(drawn.has(.muted, in: who.frame))
-            #expect(!drawn.has(.bad, in: who.frame))
+            #expect(drawn.has(.muted, in: creditBelow(text.frame)))
+            #expect(!drawn.has(.bad, in: creditBelow(text.frame)))
         }
     }
 
@@ -108,9 +108,10 @@ import Testing
         let heads = heard.filter { $0.role == "AXHeading" && $0.label.hasPrefix(Self.before) }
         #expect(heads.map(\.level) == (first.hasPrefix("# ") ? [1, 2] : [1]))
         let drawn = try stage.picture()
-        #expect(drawn.has(.botSky, in: who.frame) && !drawn.has(.bad, in: who.frame))
         let text = try #require(heard.first { $0.label == Self.asks })
-        #expect(text.frame.minY >= who.frame.maxY + Space.m)
+        #expect(drawn.has(.botSky, in: creditBelow(text.frame)))
+        #expect(!drawn.has(.bad, in: creditBelow(text.frame)))
+        #expect(text.frame.minY >= who.frame.minY)
     }
 
     @Test(arguments: [nil, "", " \n\n "])
@@ -156,7 +157,6 @@ import Testing
         let opening = try await stage.heard()
         let start = try #require(opening.first { $0.label == "It begins here." })
         let section = try #require(opening.first { $0.label == "Details" })
-        // The author can wrap under the section.
         #expect(start.frame.minY >= section.frame.maxY)
         #expect(start.frame.maxY < setting.screen.height / 2)
         try await stage.scroll()
@@ -192,13 +192,14 @@ import Testing
         try top.keep("\(name)-\(setting.name)")
         #expect(top.isOnly(.canvas, in: under(text.frame), setting.scheme))
         #expect(!top.has(.bad, setting.scheme))
-        #expect(top.has(.botSky, setting.scheme) == !isYours)
-        if !isYours { #expect(abs(text.frame.minY - who.frame.maxY - Space.m) < 1) }
+        #expect(!top.has(.botSky, setting.scheme))
+        #expect(text.frame.minY == who.frame.minY)
         try await stage.scroll()
         let end = try stage.picture()
         try end.keep("\(name)-end-\(setting.name)")
         end.expectBehindBar(setting, name)
         #expect(end.has(.markLink, setting.scheme))
+        #expect(end.has(.botSky, setting.scheme) == !isYours)
         #expect(!(try await stage.heard().contains { $0.label.hasPrefix(Self.before) }))
         #expect(phoneBarTitle(place, store: demo.store) == "Details")
         #expect(heard.contains { $0.label == "Print a receipt twice" })
@@ -227,7 +228,11 @@ import Testing
         #expect(said.frame.minY > Stage.bar && said.frame.maxY < 760, "\(said.frame)")
         let section = try #require(heard.first { $0.label == "Details" })
         #expect(said.frame.maxY < section.frame.minY)
-        #expect(said.frame.minX == Phone.pageInset + Space.l)
+        #expect(said.frame.minX == Phone.pageInset)
+    }
+
+    private func creditBelow(_ frame: CGRect) -> CGRect {
+        CGRect(x: Phone.pageInset, y: frame.maxY + Space.s, width: 200, height: Space.xxl)
     }
 
     private func under(_ frame: CGRect) -> CGRect {

@@ -63,6 +63,11 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
         return pixels.contains { Self.isNear($0, body) }
     }
 
+    func hasFace(_ hue: Hue, in area: CGRect) -> Bool {
+        let body = CreatureTones(hue).body
+        return pixels(area).contains { Self.isNear($0, body) }
+    }
+
     /// Whether a mark is filled with it: 6 points wide and 3 high of nothing
     /// else. The accent is a near black or white, which the edges of letters
     /// go through too.

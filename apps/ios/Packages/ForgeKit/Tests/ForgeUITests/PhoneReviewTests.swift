@@ -47,8 +47,8 @@ import Testing
         #expect(!heard.contains { $0.label == seen.moment.heading(result.atMs) })
         let links = heard.filter { $0.role == "AXButton" }
         #expect(links.contains { $0.label == "Open card #80" })
-        let project = try #require(links.first { $0.label == "shop" })
-        let bot = try #require(links.first { $0.label == "backend-developer" })
+        let project = try #require(links.first { $0.label == "Project: shop" })
+        let bot = try #require(links.first { $0.label == "Completed by: backend-developer" })
         for link in [project, bot] {
             #expect(link.frame.minY >= title.frame.maxY)
             #expect(link.frame.width >= Space.tap && link.frame.height >= Space.tap)
@@ -111,7 +111,7 @@ import Testing
                 let at = Whereabouts()
                 at.tap(.projects)
                 let stage = try await Stage(PhoneWork(session: demo.session, store: demo.store, number: number, tab: .projects), of: demo.session, setting, at, at: .card(number))
-                let project = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label == "shop" })
+                let project = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label == "Project: shop" })
                 #expect(project.frame.width >= Space.tap && project.frame.height >= Space.tap)
                 #expect(abs(project.frame.minX - Phone.pageInset) < 1)
                 let picture = try stage.picture()

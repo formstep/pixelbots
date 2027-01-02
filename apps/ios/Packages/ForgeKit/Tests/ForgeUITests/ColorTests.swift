@@ -48,6 +48,27 @@ private func written(_ hex: UInt32, _ cover: Double) -> String {
     #expect(seen.count == Paint.allCases.count)
 }
 
+@Test func launchMatchesTheDarkCanvas() throws {
+    struct Catalog: Decodable {
+        struct Swatch: Decodable {
+            struct Color: Decodable { let components: [String: String] }
+            let color: Color
+            let appearances: [[String: String]]?
+        }
+        let colors: [Swatch]
+    }
+    let catalog = try Repository.json(
+        Catalog.self, "apps/ios/App/Assets.xcassets/LaunchGround.colorset/Contents.json")
+    let night = try #require(catalog.colors.first {
+        $0.appearances?.contains(["appearance": "luminosity", "value": "dark"]) == true
+    })
+    let components = night.color.components
+    for channel in ["red", "green", "blue"] {
+        #expect(components[channel].flatMap(Double.init) == 0)
+    }
+    #expect(components["alpha"].flatMap(Double.init) == 1)
+}
+
 /// WCAG's contrast of what the code has.
 func contrast(_ a: UInt32, _ b: UInt32) -> Double {
     let light = { (hex: UInt32) -> Double in
@@ -101,10 +122,12 @@ func contrast(_ a: UInt32, _ b: UInt32) -> Double {
         environment.colorScheme = scheme
         return paint.resolve(in: environment).resolve(in: environment)
     }
-    for scheme in [ColorScheme.dark, .light] {
-        let grey = drawn(.shade, scheme)
-        #expect(abs(grey.red - grey.green) < 0.002 && abs(grey.green - grey.blue) < 0.002)
-    }
+    let black = drawn(.canvas, .dark)
+    #expect(black.red == 0 && black.green == 0 && black.blue == 0 && black.opacity == 1)
+    let tint = drawn(.shade, .dark)
+    #expect(tint.blue > tint.green && tint.green > tint.red)
+    let grey = drawn(.shade, .light)
+    #expect(abs(grey.red - grey.green) < 0.002 && abs(grey.green - grey.blue) < 0.002)
     let dark = drawn(.botSky, .dark)
     #expect(abs(dark.red - 0x7F / 255) < 0.002 && abs(dark.blue - 0xE0 / 255) < 0.002)
     let light = drawn(.botSky, .light)

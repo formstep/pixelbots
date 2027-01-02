@@ -54,16 +54,15 @@ has no Files part. The pictures of the built app in dark and light are what we c
 
 ## Color
 
-A color is a role. Code and mockups use the role's name, never a hex value. The ground, the greys,
-the text and the accent are the iPhone and the Mac app's own, as Onur asked on 2027-01-01, in both apps: soft charcoals like Claude's own app, not black; glass
-for the prompt, and a neutral accent, as bright as the ground is dark, in place of amber. The Mac app's sidebar alone has a neutral grey shade (`shade`). The bots' hues and what each other color means are the
-terminal's. The light values keep each role's hue and pass
-the contrast below.
+A color is a role. Code and mockups use the role’s name. In dark mode the canvas and
+iPhone launch screen are pure black. Raised controls and bubbles stay charcoal. The Mac
+sidebar lets the desktop show through a faint blue wash. Light mode keeps its white canvas
+and neutral sidebar. Both apps use the same pixelbot colors.
 
 | Role | Dark | Light | What it's for |
 |---|---|---|---|
-| `canvas` | `#191919` | `#FFFFFF` | The ground of every screen. The box inside an ask |
-| `panel` | `#242424` | `#F0F2F5` | A sheet, your bubble, an ask's notice, a code block, the chip behind code in a line |
+| `canvas` | `#000000` | `#FFFFFF` | The ground of every screen. The box inside an ask |
+| `panel` | `#242424` | `#F0F2F5` | A light-mode sheet, your bubble, an ask's notice, a code block, the chip behind code in a line |
 | `raised` | `#2F2F2F` | `#E2E5EA` | The capsule of the chosen tab, the prompt's discs, a button or a choice, a picture's ground, a skeleton |
 | `field` | `#1D1D1D` | `#FFFFFF` | The prompt |
 | `field-edge` | white at 24% | black at 18% | The prompt's outline |
@@ -72,7 +71,7 @@ the contrast below.
 | `muted` | `#A6A6A6` | `#555A63` | Second lines, labels, times, fact names, Pixelbots’ lines, the prompt's hint, the other tabs |
 | `accent-fill` | `#FFFFFF` | `#1F2126` | The accent, the brightest thing on the screen: the count on Chat, the send button when it's ready, a first-run button |
 | `on-accent` | `#000000` | `#FFFFFF` | Text and symbols on `accent-fill` |
-| `shade` | `#8C8C8C` | `#A6A6A6` | The neutral grey over the Mac app's sidebar, never more than a sixth of it |
+| `shade` | `#518AD3` | `#A6A6A6` | A translucent blue tint in dark mode and grey in light mode |
 | `attention` | `#58ABFF` | `#0064CC` | The blue pixel dot for work that needs you |
 | `good` | `#86C79A` | `#1B6E3F` | The mark of "working", an added line |
 | `bad` | `#E39187` | `#AD3527` | The mark of "stopped", a warning's mark, Stop's square, a removed line, "Forget this Mac" |
@@ -102,7 +101,7 @@ the contrast below.
 - **Green is "working", "comes in" and "added". Red is "stopped", a warning and "removed".** What failed or
   was refused has the softer red, and says so in words. Each
   always stands beside a word, but for the tiles of "working" on the Mac ([Marks](#marks)). In a status only the mark has the color.
-- **A bot's hue belongs to its face and to its name over a message or over a card's text.** Never to its
+- **A bot's hue belongs to its face and to its name over a message or below a card’s description.** Never to its
   words, a row's background or a button. No hue is near the accent, which has none.
   On `stage` it has its dark value, in light too.
 - **The link and code colors belong to Markdown content, never to Pixelbots’ status words.** They never appear in an ask: an ask's text is drawn as it is. In your bubble code stands on raised, so only text and muted are used there; the syntax roles remain for code on panel.
@@ -114,31 +113,31 @@ must be seen needs 3 to 1.
 
 | Role | Dark on canvas | Dark on panel | Light on canvas | Light on panel |
 |---|---|---|---|---|
-| `text` | 15.43 | 13.62 | 19.57 | 17.45 |
-| `muted` | 7.22 | 6.38 | 6.93 | 6.18 |
-| `attention` | 7.27 | 6.42 | 5.68 | 5.07 |
-| `good` | 8.92 | 7.87 | 6.27 | 5.59 |
-| `bad` | 7.26 | 6.41 | 6.33 | 5.65 |
-| `bad-soft` | 7.10 | 6.27 | 6.54 | 5.83 |
-| `bot-sky` | 7.96 | 7.03 | 6.16 | 5.49 |
-| `bot-violet` | 7.42 | 6.55 | 6.63 | 5.91 |
-| `bot-teal` | 8.89 | 7.85 | 5.83 | 5.20 |
-| `bot-rose` | 8.19 | 7.23 | 6.12 | 5.46 |
-| `bot-lime` | 9.57 | 8.45 | 6.21 | 5.53 |
-| `bot-orchid` | 6.69 | 5.90 | 6.63 | 5.91 |
-| `bot-indigo` | 5.66 | 5.00 | 13.28 | 11.84 |
-| `bot-ice` | 13.41 | 11.84 | 9.89 | 8.82 |
-| `bot-straw` | 14.62 | 12.91 | 9.95 | 8.88 |
-| `bot-plum` | 5.37 | 4.74 | 13.60 | 12.12 |
-| `bot-moss` | 5.44 | 4.80 | 13.48 | 12.02 |
-| `bot-lilac` | 10.95 | 9.66 | 9.78 | 8.72 |
-| `mark-link` | 11.58 | 10.23 | 10.12 | 9.02 |
-| `code-keyword` | 7.67 | 6.77 | 6.56 | 5.85 |
-| `code-name` | 8.61 | 7.60 | 6.57 | 5.86 |
-| `code-string` | 10.67 | 9.42 | 6.45 | 5.75 |
-| `code-number` | 8.88 | 7.84 | 6.07 | 5.41 |
-| `edge` (needs 3) | 4.21 | 3.72 | 4.38 | 3.90 |
-| `accent-fill` as a mark (needs 3) | 17.58 | 15.52 | 16.11 | 14.36 |
+| `text` | 18.43 | 13.62 | 19.57 | 17.45 |
+| `muted` | 8.63 | 6.38 | 6.93 | 6.18 |
+| `attention` | 8.68 | 6.42 | 5.68 | 5.07 |
+| `good` | 10.65 | 7.87 | 6.27 | 5.59 |
+| `bad` | 8.67 | 6.41 | 6.33 | 5.65 |
+| `bad-soft` | 8.48 | 6.27 | 6.54 | 5.83 |
+| `bot-sky` | 9.51 | 7.03 | 6.16 | 5.49 |
+| `bot-violet` | 8.87 | 6.55 | 6.63 | 5.91 |
+| `bot-teal` | 10.62 | 7.85 | 5.83 | 5.20 |
+| `bot-rose` | 9.78 | 7.23 | 6.12 | 5.46 |
+| `bot-lime` | 11.43 | 8.45 | 6.21 | 5.53 |
+| `bot-orchid` | 7.99 | 5.90 | 6.63 | 5.91 |
+| `bot-indigo` | 6.76 | 5.00 | 13.28 | 11.84 |
+| `bot-ice` | 16.01 | 11.84 | 9.89 | 8.82 |
+| `bot-straw` | 17.46 | 12.91 | 9.95 | 8.88 |
+| `bot-plum` | 6.41 | 4.74 | 13.60 | 12.12 |
+| `bot-moss` | 6.50 | 4.80 | 13.48 | 12.02 |
+| `bot-lilac` | 13.07 | 9.66 | 9.78 | 8.72 |
+| `mark-link` | 13.84 | 10.23 | 10.12 | 9.02 |
+| `code-keyword` | 9.16 | 6.77 | 6.56 | 5.85 |
+| `code-name` | 10.28 | 7.60 | 6.57 | 5.86 |
+| `code-string` | 12.74 | 9.42 | 6.45 | 5.75 |
+| `code-number` | 10.61 | 7.84 | 6.07 | 5.41 |
+| `edge` (needs 3) | 5.03 | 3.72 | 4.38 | 3.90 |
+| `accent-fill` as a mark (needs 3) | 21.00 | 15.52 | 16.11 | 14.36 |
 
 | On another ground | Dark | Light |
 |---|---|---|
@@ -554,14 +553,17 @@ that something finished merely because there's no explanation of its failure.
 ### A piece of work
 
 The same page from every place. End the Title 2 heading with the underlined number that
-opens the original card. Below it, use Subheadline chips for project, state and bot.
-Underline links, include the bot’s small face and tint failures soft red. Leave 8 points
+opens the original card. Inside each chip put a Caption above its Subheadline value.
+Use Project, Status and Assigned to on a card, and Project and Completed by on a result.
+Show a mark alongside every status, including failed when the reason follows below.
+Underline links, include the pixelbot’s face beside its name and tint failures soft red. Leave 8 points
 between chips in both directions, without separators. Keep link targets at least 44 points.
 Show result dates in lists and omit them from the result heading.
 
-Show updates in chat bubbles before Details. Align the bubble edge with the request. Inside each update bubble,
+Show each update directly on the page before Details, aligned with the request. Above each update,
 use Chat’s author row with the pixelbot’s face, name and timestamp, even when the
-same pixelbot appears in the heading. Use the message time or the run’s update time when known. During active work, put the tinted Stop button at the trailing edge
+same pixelbot appears in the heading. Use the message time or the run’s update time when known.
+During active work, put the tinted Stop button at the trailing edge
 of the Now heading, with its label and square in `bad`, only while there's work to stop. It asks first in
 the system's confirmation dialog.
 
@@ -756,7 +758,7 @@ anchored at the bottom.
 **Markdown blocks** (`.chat-md`) use space-m between parts. Lists (`.md-list`, `.md-tasks`, `.md-item`) preserve hanging markers, including static task boxes. Code on the bullet's line begins beside its marker and belongs to that item. A quote (`.quote-block`) has a muted one-point rule per level, at most three, and space-m inside; code and tables remain within it. A table (`.md-table-scroll`, `.md-table`) scrolls sideways alone and has real column headers. A Markdown image is picture, its supplied words and its address; nothing loads. Chat/card hard line breaks stay.
 
 - **A bare address** (`.md-link`) is `mark-link`, underlined, whole, and wraps with the words around it. A text that holds one is at least `tap` high, and the address can be hit in all of that room, never where another line stands. Every link, a card's number too, can be hit over its line's whole height, also where the line under it is right below; a long press that begins on a link selects nothing, one beside it does. A tap asks first, with the whole address. The parentheses round a picture's address are muted.
-- **Your message over 12,000 characters** is cut inside its bubble. "Show all 17,400 characters" stands under the words, on their left edge: Subheadline, muted, `tap` high. It opens a page without a prompt, "Message" in the bar; a full request keeps “Details” in the bar and shows the work’s title with its card link above the author when available. There your words stay yours: a message is Body on `panel`, `r-bubble`, from `margin` to `margin`, and a card's text is Body without a bubble. A bot's are Reading on the canvas. The reach line and the fades are a list's. In a bot's words and in a card's text another card's number is a link; the number of the card you're on is plain text.
+- **Your message over 12,000 characters** is cut inside its bubble. "Show all 17,400 characters" stands under the words, on their left edge: Subheadline, muted, `tap` high. It opens a page without a prompt, "Message" in the bar; a full request keeps “Details” in the bar and shows the work’s title with its card link above the description and the author below. There your words stay yours: a message is Body on `panel`, `r-bubble`, from `margin` to `margin`, and a card's text is Body without a bubble. A bot's are Reading on the canvas. The reach line and the fades are a list's. In a bot's words and in a card's text another card's number is a link; the number of the card you're on is plain text.
 - **What a bot is for** is drawn as Markdown on its page, all of it in Subheadline, muted, code and bold words too. Code keeps its chip of `panel`, and a link is `mark-link` and asks first. In the list of bots it has no marks.
 - **A table is as wide as its columns,** not as the page. Columns are `space-l` apart, and a cell has half of `space-xs` over and under it. The line under the head is `hair`, muted, as wide as the columns, with `space-xs` over and under it. A cell is one line until it's wider than the text around the table, then it wraps at that width. A wider table scrolls: a bot's runs to the screen's edge, but in a quote, a list or your bubble it stays inside that.
 
@@ -769,7 +771,7 @@ below distinguish their words even without color. Without a description, the ori
 - **Yours stands bare,** in Body with 24 a line. Its Markdown is as on the canvas: code on `panel` in its
   language's colors, a wide table to the screen's edge. The bots you name are semibold, as in a bubble.
   A card's number is a link, as in a bot's words.
-- **A bot's** (`.theirs`) is Reading, and over it, `space-m` above the first line, stands who wrote it
+- **A bot's** (`.theirs`) is Reading, and below it, `space-s` after the last line, stands who wrote it
   (`.written`): its face, `space-s`, "Written by " in `muted` and its name in its hue, all Subheadline, regular.
   A message's name is semibold and has a time; this has neither.
 - **When it isn't known who wrote it** a bot may have, so it's drawn as a bot's: `circle-dashed` in `muted`,
@@ -781,9 +783,9 @@ below distinguish their words even without color. Without a description, the ori
   once the table is scrolled, but it's in `muted` and has the head right over it. The card's line is there once
   anything is under it (a day, a message, one that isn't sent, an ask's notice, a run's line), and not before.
 - **Without a text** there's no gap, no "Written by" and no line.
-- **A long one** is laid out in pieces with no seam: who wrote it appears above the first piece only,
+- **A long one** is laid out in pieces with no seam: the visible credit follows the last piece,
   "Show all 14,210 characters" is under the last, and the line after that. The page it opens has the same
-  author line over the whole text, and yours has no bubble there either.
+  author line below the whole text. VoiceOver announces the author once before reading the text.
 - **The page opens** at its newest line, or at the top of this text while no run has started.
 - **Previous message** still ends at this text when it's yours: it's the first thing you wrote there.
 
@@ -1050,7 +1052,7 @@ on, so that it's told from one that's off at a glance. Fields stand on the promp
 yet asks one thing in a column of 420, in `title2`.
 
 **The sidebar** uses the Mac’s sidebar material behind the window, with a 32% canvas tint and a
-neutral shade fading from 13% to 5%. Use solid `panel` for Reduce Transparency or Increase Contrast.
+blue tint fading from 13% to 5% in dark mode and a neutral tint in light mode. Use solid `panel` for Reduce Transparency or Increase Contrast.
 The ideal `Desk.sidebar` width is 240. Chat (⌘1) stays above the scrolling Projects and Bots lists. It opens the factory’s chat
 and carries the waiting count. Each project shows its board icon in the iPhone hue, a blue dot when it needs you and its last-used time.
 Each pixelbot gets one named row, the lead first. The tooltip gives the current work or purpose.

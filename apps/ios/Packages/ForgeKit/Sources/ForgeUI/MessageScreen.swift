@@ -5,6 +5,7 @@ import SwiftUI
 
 /// One text whole, that's too long for its chat.
 struct MessageScreen: View {
+    @Environment(\.isDesk) private var isDesk
     let session: Session
     let store: FactoryStore
     let tab: Tabs
@@ -57,11 +58,14 @@ struct MessageScreen: View {
                                 .opensInlineCard()
                                 .padding(.bottom, Space.l)
                         }
-                        WrittenBy(written: written, looks: store.looks)
+                        WrittenBy(written: written, looks: store.looks, placement: isDesk ? .above : .introduction)
                     }
                     ForEach(reading.pieces, id: \.self) { parts in
                         MarkdownPiece(reading: reading, parts: parts, cards: cards, style: style)
                             .equatable()
+                    }
+                    if !isDesk, let written = text.written {
+                        WrittenBy(written: written, looks: store.looks, placement: .footer)
                     }
                 }
                 .padding(.vertical, text.isInBubble ? Fixed.bubbleWords : 0)

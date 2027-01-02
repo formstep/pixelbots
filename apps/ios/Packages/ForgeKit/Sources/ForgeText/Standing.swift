@@ -55,7 +55,7 @@ public struct Standing: Hashable, Sendable {
     }
 
     /// The mark, the word and the color of how forged says something stands.
-    static func of(_ word: Word<Stands>) -> Standing {
+    package static func of(_ word: Word<Stands>) -> Standing {
         switch word {
         case .known(.queued): Standing(.goes, "queued", .muted)
         case .known(.working): working

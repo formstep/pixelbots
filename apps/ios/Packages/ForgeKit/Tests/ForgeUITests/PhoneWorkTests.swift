@@ -23,6 +23,8 @@ import Testing
             if number == 84 {
                 #expect(heard.contains { $0.label.contains("failed") })
             } else if number == 88 {
+                #expect(heard.contains { $0.label == "Status: waits for cards" })
+                #expect(heard.contains { $0.label == "Column: Ready" })
                 #expect(heard.contains { $0.label == "Waits for" })
                 let first = try #require(heard.first { $0.role == "AXButton" && $0.label == "Open card #83" })
                 first.press()

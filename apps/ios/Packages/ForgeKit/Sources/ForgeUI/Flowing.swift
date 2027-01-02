@@ -2,8 +2,6 @@ import SwiftUI
 
 /// Buttons beside each other, and in the next line what has no room.
 struct Flowing: Layout {
-    var verticalSpacing = Space.s
-
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let places = places(in: proposal.width ?? .infinity, subviews)
         return CGSize(
@@ -25,7 +23,7 @@ struct Flowing: Layout {
         return subviews.map { view in
             let natural = view.sizeThatFits(.unspecified)
             let size = view.sizeThatFits(ProposedViewSize(width: min(width, natural.width), height: nil))
-            if x > 0, x + size.width > width { (x, y, high) = (0, y + high + verticalSpacing, 0) }
+            if x > 0, x + size.width > width { (x, y, high) = (0, y + high + Space.s, 0) }
             defer { (x, high) = (x + size.width + Space.s, max(high, size.height)) }
             return CGRect(origin: CGPoint(x: x, y: y), size: size)
         }
