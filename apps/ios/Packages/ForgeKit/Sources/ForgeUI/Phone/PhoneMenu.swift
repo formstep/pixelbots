@@ -10,6 +10,8 @@ struct PhoneMenu: View {
     let settings: () -> Void
     @Environment(Whereabouts.self) private var whereabouts
 
+    @State private var showsRepositories = false
+
     var body: some View {
         Menu {
             if let work = session.shownWork {
@@ -20,9 +22,9 @@ struct PhoneMenu: View {
             Button("Usage & limits", systemImage: "chart.pie", action: usage)
                 .disabled(session.shown == nil)
             Button("Settings", systemImage: "gearshape", action: settings)
-            if (session.factories.value?.count ?? 0) > 1 {
+            if let factories = session.factories.value {
                 Section("Factories") {
-                    ForEach(session.factories.value ?? [], id: \.id) { factory in
+                    ForEach(factories, id: \.id) { factory in
                         Button { session.choose(factory.id) } label: {
                             Text(verbatim: inALine(factory.name))
                             if let under = FactoryMenu.under(
@@ -32,6 +34,9 @@ struct PhoneMenu: View {
                             }
                             if factory.id == session.shown?.id { Image(systemName: "checkmark") }
                         }
+                    }
+                    Button("How to add a repository", systemImage: "folder.badge.plus") {
+                        showsRepositories = true
                     }
                 }
             }
@@ -43,5 +48,10 @@ struct PhoneMenu: View {
                 .labelStyle(.iconOnly)
         }
         .accessibilityLabel("More")
+        .alert("Add a repository", isPresented: $showsRepositories) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("On your paired Mac, open the factory menu and choose New factory… Select your repository under Your code.\n\nTo start a project in this factory, go to Projects and tap New project.")
+        }
     }
 }

@@ -20,6 +20,7 @@ struct DeskBotMenu: View {
                 Button(detail.rawValue, systemImage: detail.icon) {
                     whereabouts.push(.botDetail(bot, detail))
                 }
+                .labelStyle(.titleAndIcon)
             }
         } label: {
             Image(systemName: "ellipsis")

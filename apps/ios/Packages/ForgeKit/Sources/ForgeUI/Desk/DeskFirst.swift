@@ -56,6 +56,8 @@ final class Starting {
 /// the factory goes, and one button.
 struct DeskFirst: View {
     let session: Session
+    var adding = false
+    @Environment(\.dismiss) private var dismiss
 
     @State private var factory = NewFactory()
     @State private var choosing: Folder?
@@ -79,15 +81,25 @@ struct DeskFirst: View {
                 }
                 if let problem = factory.problem { FailureLine(words: flowing(problem)) }
                 HStack(spacing: Space.s) {
-                    if let chooseForge {
+                    if adding {
+                        Button("Cancel") { dismiss() }
+                            .buttonStyle(AnswerStyle(isQuiet: true))
+                            .keyboardShortcut(.cancelAction)
+                            .disabled(factory.isMaking)
+                    } else if let chooseForge {
                         Button("Another Mac", action: chooseForge.does).buttonStyle(AnswerStyle(isQuiet: true))
                     }
                     DeskGo("Make it", isOn: !factory.isMaking) {
-                        Task { await factory.make(in: session) }
+                        Task {
+                            guard await factory.make(in: session), adding else { return }
+                            if let id = factory.place.lastPathComponent.asId { session.choose(id) }
+                            dismiss()
+                        }
                     }
                 }
             }
         }
+        .interactiveDismissDisabled(factory.isMaking)
         .fileImporter(isPresented: isChoosing, allowedContentTypes: [.folder]) { result in
             // One importer does both: the last asked for says whose it is.
             guard case .success(let folder) = result, let choosing else { return }

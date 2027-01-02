@@ -53,7 +53,10 @@ public struct DeskStart: View {
     public var body: some View {
         Group {
             switch open {
-            case .here(let session), .demo(let session): DeskView(session: session, opening: opening)
+            case .here(let session):
+                DeskView(session: session, opening: opening)
+                    .environment(\.managesFactories, true)
+            case .demo(let session): DeskView(session: session, opening: opening)
             case .away: DeskAway(entry: forges.away, opening: opening)
             case nil: DeskWhere(choose: choose) { open = .demo(forges.demo()) }
             }
@@ -84,6 +87,8 @@ public struct DeskStart: View {
 }
 
 extension EnvironmentValues {
+    /// Only a local window opened from the connection chooser can add other factories.
+    @Entry var managesFactories = false
     /// Leaves this Forge for another. None where the app was started with one.
     @Entry var chooseForge: Handed<() -> Void>?
     /// Starts the forged on this Mac. Gives what to say if it didn't start.
