@@ -222,6 +222,10 @@ public struct DeskView: View {
         case .file(let project, _), .document(let project, _): return .project(project)
         case .card(let number), .originalCard(let number), .asked(let number):
             return (session.shown?[card: number].value?.card.project ?? chosen?.project).map(DeskPlace.project)
+        case .run(let number):
+            guard let run = session.shown?.runs.value?.first(where: { $0.number == number }),
+                  let card = run.card else { return .bots }
+            return (session.shown?[card: card].value?.card.project ?? chosen?.project).map(DeskPlace.project)
         case .factorysChat, .conversation(.lead): return .chat
         case .activity, .runs: return .bots
         default: return nil
@@ -440,9 +444,9 @@ extension View {
     @ViewBuilder
     func onDesk(
         _ title: String, wide: CGFloat = Desk.page, saysName: Bool = true,
-        @ViewBuilder beside: () -> some View = { EmptyView() }
+        back: DeskBackButton? = nil, @ViewBuilder beside: () -> some View = { EmptyView() }
     ) -> some View {
-        deskColumn(wide).underDeskHead(title, saysName: saysName, beside: beside)
+        deskColumn(wide).underDeskHead(title, saysName: saysName, back: back, beside: beside)
     }
 
     /// Whatever it would need: the window asks for its least size at no width
@@ -463,10 +467,10 @@ extension View {
     /// cuts the sidebar off, and in full screen it's grey.
     /// A page that says its name itself doesn't have it here too.
     func underDeskHead(
-        _ title: String, saysName: Bool = true, @ViewBuilder beside: () -> some View
+        _ title: String, saysName: Bool = true, back: DeskBackButton? = nil, @ViewBuilder beside: () -> some View
     ) -> some View {
         let beside = beside()
-        return safeAreaInset(edge: .top, spacing: 0) { DeskHead(title: saysName ? title : "") { beside } }
+        return safeAreaInset(edge: .top, spacing: 0) { DeskHead(title: saysName ? title : "", back: back) { beside } }
             .background(Paint.canvas)
             .navigationTitle(Text(verbatim: title))
             .navigationBarBackButtonHidden()
@@ -504,6 +508,7 @@ private struct DeskReach: View {
 /// Where you are, the way back, and what the page has beside its name.
 private struct DeskHead<Beside: View>: View {
     let title: String
+    let back: DeskBackButton?
     @ViewBuilder let beside: Beside
 
     @Environment(Whereabouts.self) private var whereabouts
@@ -539,6 +544,8 @@ private struct DeskHead<Beside: View>: View {
                 DeskBackButton(name: backName) {
                     whereabouts.open[whereabouts.tab]?.removeLast()
                 }
+            } else if let back {
+                back
             } else if let parentBot {
                 DeskBackButton(name: inALine(parentBot)) { destination.does(.bot(parentBot)) }
             }

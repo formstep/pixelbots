@@ -294,9 +294,9 @@ Card and Result keep the longer project name, work title or result in the scroll
 Bots stays Bots when a face is selected. A specific conversation opened from a receipt keeps its participants.
 
 The menu has Pause all work with `pause.fill` (Resume work with `play.fill` while paused),
-Usage & limits and Settings. Pause appears when the Mac supports it. Show the factories when
-there's a choice, the present one checked. Pair again appears when needed. Usage & limits and
-Settings open as system sheets.
+Routines, Usage & limits and Settings. Pause appears when the Mac supports it. List every factory
+on the paired service, even when there's only one. Check the current factory and offer repository
+setup directions under the list. Pair again appears when needed. Usage & limits and Settings open as system sheets.
 
 **Factory pause, both apps (operator, #339).** Directly over the prompt, after all its other notices,
 stands “Paused since 14:05”, or “Paused since 31 December, 14:05” if not today. Use the 24-hour clock,
@@ -886,7 +886,9 @@ chat or a run. The same parts in both, in this order, `space-l` apart, in one sc
    commits. They're merged with it first."
 5. **Scope**, in Subheadline `text`, before every answer in both apps, never in an optional detail or an answer footer. The complete question, change and tool definitions come first; a notice that they are missing cannot enable acceptance. On this Mac say why approval is unavailable instead of saying another Mac shows the content. Both apps share one scroll through the complete question and scope to its answers.
 6. **Answers** (`.answers`): see below.
-7. **Details**, including `asked`, after the answers.
+7. **Details** after the answers. Only the phone shows the request time. On Mac the arrows and
+   Later each have a separate hover background. The count has none. Show the requesting pixelbot’s
+   face when present and align a factory request without a pixelbot to the left edge of its content.
 8. **Under the answers** (`.under-answers`): Footnote, muted. A refusal is Subheadline in `text`
    after `crack` in `bad-soft` (`.refused`).
 
@@ -1000,6 +1002,7 @@ along. Above Chat's prompt, in muted Subheadline, “With export.md · Version 3
 × leaves it out of this message alone. No selected lines or context from Knowledge, and no file from another factory.
 
 **The page.** The header and the sidebar toggle share a `Desk.head` row (34) with `space-l` above and `space-s` below.
+Keep the page type (Card, Result, Done, Files or Document) beside Back, and its full title in the content.
 Inset the page header `space-2xl` from both sides so Back clears the divider.
 The toggle, Back and page actions share a horizontal stack even with the sidebar hidden. Large project, team,
 pixelbot and work headings start `space-l` below the header. Back uses the system backward chevron in a
@@ -1068,6 +1071,8 @@ Chat, projects, pixelbots and disclosures share a `Desk.tile` icon column, `spac
 `space-xs` above and below and `Desk.divide` between rows. The section headings have `space-m` above
 and a separate `Desk.button` add control. The factory menu uses native system images for Pause all work
 (Resume work while paused), Routines, Used today, Knowledge on this Mac, Settings and other factories.
+Always show both icons and labels on the menu. The local window offers New factory and Dogfood.
+Dogfood opens a separate window on the checkout’s own service. Change connection returns to the Mac chooser.
 The pause item is absent on an older Mac without factory-pause support. It has no confirmation.
 
 **Bots and Settings.** Bots opens everyone's Now and timeline by day. A pixelbot's page shows its

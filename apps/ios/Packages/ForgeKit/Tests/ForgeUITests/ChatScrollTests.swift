@@ -396,6 +396,7 @@ struct ChatScrollTests {
         // grows or the keyboard comes, and the last line goes.
         for (now, what) in [
             (geometry(at: 600, high: 1_260), "a reply"), (geometry(at: 500, high: 1_100), "a guess"),
+            (geometry(at: 404, high: 1_220), "a preview finishing layout"),
             (geometry(at: 500, view: 300), "the keyboard"), (geometry(at: 560, high: 1_160), "a line"),
         ] {
             let scroll = ChatScroll()

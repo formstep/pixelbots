@@ -14,11 +14,11 @@ struct DeskPushed: View {
             DeskCardPage(session: session, store: store, number: number)
         case .originalCard(let number):
             OriginalCardPage(session: session, store: store, number: number, tab: .chats)
-                .onDesk("", wide: Desk.workPage, saysName: false)
+                .onDesk("Card", wide: Desk.workPage)
         case .file(let project, let name):
             DeskFiles(session: session, store: store, project: project, opening: name)
         case .document(_, let id):
-            DeskDocument(session: session, store: store, id: id, words: "").onDesk("", saysName: false)
+            DeskDocument(session: session, store: store, id: id, words: "").onDesk("Document")
         case .projectResults(let name):
             DeskResults(session: session, store: store, project: name)
         case .project(let name), .chat(let name), .next(let name):

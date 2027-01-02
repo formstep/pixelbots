@@ -12,7 +12,6 @@ struct DeskResults: View {
     let project: String
 
     @Environment(\.deskDestination) private var destination
-    @Environment(Whereabouts.self) private var whereabouts
 
     @State private var pages = ProjectResultPages()
 
@@ -42,14 +41,9 @@ struct DeskResults: View {
             .padding(.top, Space.l)
             .padding(.bottom, Space.xxl)
         }
-        .onDesk("", wide: Desk.results, saysName: false) {
-            if whereabouts.open[whereabouts.tab]?.isEmpty ?? true {
-                HStack {
-                    DeskBackButton(name: inALine(project)) { destination.does(.project(project)) }
-                    Spacer()
-                }
-            }
-        }
+        .onDesk("Done", wide: Desk.results, back: DeskBackButton(name: inALine(project)) {
+            destination.does(.project(project))
+        })
         .modifier(KeptUp(store: store, needs: pages.needs(project)))
     }
 }

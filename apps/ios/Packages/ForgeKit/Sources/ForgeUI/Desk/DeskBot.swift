@@ -85,8 +85,13 @@ struct DeskMemory: View {
     @ViewBuilder
     private func went(_ gone: [GoneMemory]) -> some View {
         if !showsGone {
-            Button { showsGone = true } label: { ShowMore(words: "Show \(gone.count) gone lately", hasLead: false) }
-                .buttonStyle(DeskRowStyle(hangs: true))
+            Button { showsGone = true } label: {
+                HStack(spacing: Space.s) {
+                    Symbol.opens.drawn(Desk.icon).foregroundStyle(Paint.muted).accessibilityHidden(true)
+                    ShowMore(words: "Show \(gone.count) gone lately", hasLead: false)
+                }
+            }
+            .buttonStyle(DeskRowStyle(hangs: true))
             .padding(.top, Space.m)
         } else {
             SectionLabel(name: "Gone lately")

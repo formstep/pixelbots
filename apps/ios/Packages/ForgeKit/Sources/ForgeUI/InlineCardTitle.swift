@@ -8,6 +8,7 @@ struct InlineCardTitle: View {
     var current = false
 
     @Environment(\.measures) private var measures
+    @Environment(\.isDeskChosen) private var isChosen
 
     static func name(_ title: String, number: Int?) -> String {
         guard let number, title.isEmpty || title == "#\(number)" else { return title }
@@ -20,7 +21,7 @@ struct InlineCardTitle: View {
         if let number {
             let suffix = Text(verbatim: "#\(number)")
                 .font(measures.font(.subheadline))
-                .foregroundStyle(Paint.muted)
+                .foregroundStyle(isChosen ? Paint.text : .muted)
                 .underline(!current)
                 .customAttribute(NumberMark())
             Text("\(words)\u{00a0}\(suffix)")

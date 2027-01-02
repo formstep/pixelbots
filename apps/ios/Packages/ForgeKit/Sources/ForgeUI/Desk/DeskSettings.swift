@@ -107,6 +107,7 @@ struct SettingsRow<Control: View>: View {
     var look: Look?
     let name: LocalizedStringKey
     let why: LocalizedStringKey
+    var failure: LocalizedStringKey?
     /// The page that says more of it.
     var opens: Place?
     @ViewBuilder let control: Control
@@ -138,6 +139,12 @@ struct SettingsRow<Control: View>: View {
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(name).type(.body).foregroundStyle(Paint.text)
                 Text(why).type(.footnote).foregroundStyle(Paint.muted)
+                if let failure {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                        Symbol.failed.drawn(Desk.icon).foregroundStyle(Paint.failed).accessibilityHidden(true)
+                        Text(failure).type(.footnote).foregroundStyle(Paint.text)
+                    }
+                }
             }
             Spacer(minLength: Space.m)
         }

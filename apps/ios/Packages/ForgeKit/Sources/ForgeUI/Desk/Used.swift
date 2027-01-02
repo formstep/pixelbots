@@ -9,7 +9,7 @@ struct DayBars: View {
         Grid(alignment: .leading, horizontalSpacing: Space.l, verticalSpacing: Space.m) {
             ForEach(used.days, id: \.name) { row($0) }
         }
-        .padding(.vertical, Space.m)
+        .padding(.top, Space.m)
     }
 
     private func row(_ day: UsedDays.Day) -> some View {

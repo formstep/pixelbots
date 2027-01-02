@@ -68,13 +68,10 @@ struct DeskFiles: View {
                 }
             }
         }
-        .underDeskHead("") {
+        .underDeskHead("Files", back: DeskBackButton(name: inALine(project)) {
+            if let back { back() } else { destination.does(.project(project)) }
+        }) {
             HStack {
-                if whereabouts.open[whereabouts.tab]?.isEmpty ?? true {
-                    DeskBackButton(name: inALine(project)) {
-                        if let back { back() } else { destination.does(.project(project)) }
-                    }
-                }
                 Spacer()
                 if store.isHere, let loaded {
                     DeskTalk(label: "Talk about \(inALine(project))", words: "\(project) ", file: FileContext(loaded))
@@ -140,7 +137,10 @@ struct DeskFiles: View {
                         Text(verbatim: "Version \(one.version), \(session.moment.when(one.atMs))")
                     }
                     if let card = one.card {
-                        Button("Open card #\(card)") { whereabouts.push(.originalCard(card)) }
+                        Button("Open card #\(card)", systemImage: "rectangle.on.rectangle") {
+                            whereabouts.push(.originalCard(card))
+                        }
+                        .labelStyle(.titleAndIcon)
                     }
                 }
             }

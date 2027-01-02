@@ -44,12 +44,12 @@ struct RoutinesScreen: View {
                     Task { _ = await store.set(routinesPaused: !on) }
                 }
             }
-            SectionLabel(name: "Routines")
             SettingsRows {
                 ForEach(list.routines, id: \.name) { routine in
                     SettingsRow(
                         symbol: .starts, look: look(routine), name: "\(readable(routine.name))",
-                        why: "\(details(routine, withFailure: true))"
+                        why: "\(details(routine))",
+                        failure: routine.switch == .known(.tripped) ? "Stopped after repeated failures" : nil
                     ) {
                         if case .other(let word) = routine.switch {
                             Text(verbatim: inALine(word)).type(.body).foregroundStyle(Paint.muted)
@@ -62,6 +62,7 @@ struct RoutinesScreen: View {
                     }
                 }
             }
+            .padding(.top, Space.l)
         } else {
             readOnly(list, paused: paused)
         }
@@ -107,12 +108,10 @@ struct RoutinesScreen: View {
                 Text(verbatim: details(routine)).type(.subheadline).foregroundStyle(Paint.muted)
                 if routine.switch == .known(.tripped) {
                     HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                        if !isDesk {
-                            Symbol.failed.drawn(marking: .footnote, measures)
-                                .foregroundStyle(Paint.failed)
-                                .accessibilityHidden(true)
-                        }
-                        Text("Stopped after repeated failures").foregroundStyle(isDesk ? Paint.failed : .muted)
+                        Symbol.failed.drawn(marking: .footnote, measures)
+                            .foregroundStyle(Paint.failed)
+                            .accessibilityHidden(true)
+                        Text("Stopped after repeated failures").foregroundStyle(Paint.muted)
                     }
                     .type(.footnote)
                 }
@@ -144,10 +143,8 @@ struct RoutinesScreen: View {
         return store.looks[bot]
     }
 
-    private func details(_ routine: RoutineInfo, withFailure: Bool = false) -> String {
-        var words = [routine.starts, routine.when.map(inALine)].compactMap(\.self)
-        if withFailure, routine.switch == .known(.tripped) { words.append("Stopped after repeated failures") }
-        return words.joined(separator: " · ")
+    private func details(_ routine: RoutineInfo) -> String {
+        [routine.starts, routine.when.map(inALine)].compactMap(\.self).joined(separator: " · ")
     }
 
     private func status(_ routine: RoutineInfo, paused: Bool) -> String {

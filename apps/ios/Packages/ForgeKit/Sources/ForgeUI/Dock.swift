@@ -198,6 +198,7 @@ struct Dock: View {
                 PhoneTabs().transition(.opacity.animation(Motion.fade))
             }
         }
+        .padding(.top, isDesk && hint != nil && questionContext == nil ? Space.m : 0)
         .padding(.bottom, isDesk ? Space.l : isRaised || !hasSafeFoot ? Space.s : 0)
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }

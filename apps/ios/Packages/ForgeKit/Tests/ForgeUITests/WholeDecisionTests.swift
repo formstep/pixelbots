@@ -44,7 +44,7 @@ import Testing
     }
 
     @Test(arguments: [true, false])
-    func scopePrecedesAnswersAndDetailsFollowThemInBothApps(_ desk: Bool) async throws {
+    func scopePrecedesAnswersAndOnlyThePhoneShowsTheRequestTime(_ desk: Bool) async throws {
         let ask = try #require(Asks.all["read_code"]?.first)
         let (stage, _, _) = try await stage(ask, desk: desk)
         let heard = try await stage.heard()

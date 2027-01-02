@@ -35,6 +35,7 @@ struct DeskReading<Items: View, Shown: View>: View {
                 reader
             }
         }
+        .padding(.top, Space.l)
         .scrollIndicators(.never)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onGeometryChange(for: CGFloat.self) {
@@ -115,7 +116,7 @@ struct DeskReadingRow: View {
                     Text(verbatim: under).lineLimit(2).multilineTextAlignment(.leading)
                 }
                 .type(.footnote)
-                .foregroundStyle(Paint.muted)
+                .foregroundStyle(isChosen ? Paint.text : .muted)
             }
         }
     }

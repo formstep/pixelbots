@@ -31,7 +31,8 @@ struct DeskCardPage: View {
                 DeskWorkPage(seen: seen, store: store, detail: detail)
             }
         }
-        .onDesk("", wide: Desk.workPage, saysName: false)
+        .onDesk(read.value?.card.isDone == true && store.shelf.result(ofCard: number) != nil
+                ? "Result" : "Card", wide: Desk.workPage)
     }
 }
 #endif

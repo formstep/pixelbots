@@ -414,6 +414,10 @@ final class ChatScroll {
         defer { if moved != 0 { placed = nil } }
         if let placed, moved != 0, placed.isWhere(now) { return }
         if moved < -1, now.offEnd - before.offEnd < -1, !now.isAtEnd {
+            // A lazy stack can revise a row’s height and move its origin in
+            // opposite directions as the last preview loads. A manual gesture
+            // has already taken over before this phase-less path.
+            if follows, !startsAtTop, now.contentSize.height > before.contentSize.height { return }
             // Until it once stood at the end it's still being opened.
             guard !follows || startsAtTop || abs(before.offEnd) <= 1 else { return }
             takesOver()

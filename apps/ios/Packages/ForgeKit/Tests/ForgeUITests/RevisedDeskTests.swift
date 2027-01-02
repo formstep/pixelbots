@@ -19,6 +19,37 @@ import Testing
         return (stage, session)
     }
 
+    @Test(arguments: [("files:shop", "Files"), ("done:shop", "Done"), ("card:80", "Result")])
+    func readerHeadingsIdentifyTheirPage(_ opening: String, heading: String) async throws {
+        let (stage, _) = try await stage(opening)
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.role == "AXHeading" && $0.label == heading && $0.frame.minY < Space.tap })
+    }
+
+    @Test func aRunOpensTheSameProjectAndHeaderAsItsCard() async throws {
+        let (stage, _) = try await stage("run:151")
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.role == "AXHeading" && $0.label == "Card" })
+        #expect(heard.contains { $0.label == "shop" && $0.isSelected })
+    }
+
+    @Test func aStoppedRoutineExplainsItsFailureSeparately() async throws {
+        let (stage, _) = try await stage("routines")
+        let heard = try await stage.heard()
+        #expect(heard.filter { $0.label == "Routines" }.count == 1)
+        #expect(heard.contains { $0.label == "Stopped after repeated failures" })
+    }
+
+    @Test func openingChatSettlesAtTheNewestMessage() async throws {
+        let (stage, session) = try await stage("chat")
+        await session.settled()
+        try await Task.sleep(for: .seconds(1))
+        try await stage.settle()
+        let heard = try await stage.heard()
+        try stage.picture().keep("desk-chat-settled")
+        #expect(!heard.contains { $0.label == "To the newest message" })
+    }
+
     @Test func quietBotsAreNamedAndFoldIndependentlyOfProjects() async throws {
         let (stage, _) = try await stage("chat")
         let before = try await stage.heard()
